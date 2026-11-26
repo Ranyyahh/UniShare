@@ -157,7 +157,7 @@ namespace UniShare.Controllers
             ObjectId ownerId;
             if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return Json(new { ok = false, message = "Please sign in again." });
             var saved = BorrowedItemsService.ConfirmReturnByOwner(ownerId, id);
-            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This rental is not awaiting your return confirmation." });
+            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "Confirm the payment and ensure the borrower has requested this return before completing the rental." });
         }
 
         internal static RentalRecordDto MapBooking(BsonDocument booking)

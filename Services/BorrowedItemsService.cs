@@ -165,6 +165,8 @@ namespace UniShare.Services
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             if (doc == null) return false;
+            var bookingIdValue = doc.GetValue("bookingId", doc.GetValue("_id", BsonNull.Value));
+            if (!bookingIdValue.IsObjectId || !PaymentFeeService.HasConfirmedPayment(bookingIdValue.AsObjectId)) return false;
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("returnedAt", now).Set("completedAt", now).Set("updatedAt", now);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.Eq("status", doc["status"]);

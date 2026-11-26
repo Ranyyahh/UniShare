@@ -68,7 +68,7 @@ namespace UniShare.Controllers
         {
             ObjectId ownerId;
             if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return Json(new { ok = false, message = "Please sign in again." });
-            return Run(() => BorrowedItemsService.ConfirmReturnByOwner(ownerId, id), "Return confirmed.", "This record is not awaiting your confirmation.");
+            return Run(() => BorrowedItemsService.ConfirmReturnByOwner(ownerId, id), "Return confirmed.", "Confirm the payment and ensure the borrower has requested this return before completing the rental.");
         }
 
         [HttpPost, ValidateAntiForgeryToken]

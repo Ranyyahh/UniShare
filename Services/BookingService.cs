@@ -50,19 +50,29 @@ namespace UniShare.Services
                 { "_id", ObjectId.GenerateNewId() }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
                 { "itemId", item.Id }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
                 { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours + " hours" },
-                { "estimatedFee", Math.Round(rate * durationHours, 2, MidpointRounding.AwayFromZero) }, { "status", "PENDING" }, { "lateGraceMinutes", 30 },
+                { "estimatedFee", Math.Round(rate * durationHours, 2, MidpointRounding.AwayFromZero) }, { "paymentMethod", "CASH" },
+                { "status", "PENDING" }, { "lateGraceMinutes", 30 },
                 { "createdAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
             };
             MongoDatabase.Bookings.InsertOne(doc);
-            // Create the unpaid ledger entry with the request so payment history and
-            // booking state stay linked from the start of the transaction.
-            MongoDatabase.Payments.InsertOne(new BsonDocument {
-                { "_id", ObjectId.GenerateNewId() }, { "bookingId", doc["_id"] }, { "payerId", renterId },
-                { "ownerId", item.OwnerId }, { "amount", doc["estimatedFee"] }, { "paymentMethod", "CASH" },
-                { "status", "UNPAID" }, { "createdAt", now }, { "updatedAt", now }
-            });
-            MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]),
-                Builders<BsonDocument>.Update.Set("paymentMethod", "CASH"));
+            try
+            {
+                // This app supports cash only. Keep the request and its ledger record
+                // linked, and remove the request if the payment insert fails.
+                PaymentFeeService.CreateUnpaidPayment(doc, renterId, item.OwnerId, now);
+            }
+            catch
+            {
+                var bookingRemoved = false;
+                try { bookingRemoved = MongoDatabase.Bookings.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"])).DeletedCount == 1; }
+                catch (MongoException) { /* Preserve the payment insert failure. */ }
+                if (bookingRemoved)
+                {
+                    try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", doc["_id"])); }
+                    catch (MongoException) { /* Preserve the payment insert failure. */ }
+                }
+                throw;
+            }
             return doc;
             }
             finally { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", item.Id) & Builders<BsonDocument>.Filter.Eq("token", lockToken)); }
