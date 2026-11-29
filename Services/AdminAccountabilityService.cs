@@ -10,6 +10,7 @@ namespace UniShare.Services
     public static class AdminAccountabilityService
     {
         private static readonly string[] OpenDisputeStatuses = { "OPEN", "UNDER_REVIEW", "INFO_REQUESTED" };
+        private static readonly string[] ResolvedDisputeStatuses = { "RESOLVED", "CLOSED" };
         private static readonly string[] BlockingRestrictionTypes = { "TEMPORARY_SUSPENSION", "PERMANENT_BAN" };
 
         public static void LogActivity(ObjectId actorId, string action, string entityType, ObjectId? entityId, BsonDocument details)
@@ -20,19 +21,81 @@ namespace UniShare.Services
         public static AdminDashboardViewModel GetDashboard()
         {
             ImportLegacyDisputes();
-            var now = DateTime.UtcNow;
+
+            var verifiedUsers = MongoDatabase.Users.CountDocuments(
+                Builders<UserDocument>.Filter.Eq(x => x.Role, "STUDENT") &
+                Builders<UserDocument>.Filter.Eq(x => x.VerificationStatus, "APPROVED") &
+                Builders<UserDocument>.Filter.Eq(x => x.Status, "ACTIVE"));
+            var approvedItems = MongoDatabase.Items.CountDocuments(
+                Builders<ItemDocument>.Filter.Eq(x => x.ApprovalStatus, "APPROVED"));
+            var pendingUsers = MongoDatabase.Users.CountDocuments(
+                Builders<UserDocument>.Filter.Eq(x => x.Role, "STUDENT") &
+                Builders<UserDocument>.Filter.Eq(x => x.VerificationStatus, "PENDING"));
+            var pendingItems = MongoDatabase.Items.CountDocuments(
+                Builders<ItemDocument>.Filter.Eq(x => x.ApprovalStatus, "PENDING"));
+
+            var bookingsPending = CountByStatus(MongoDatabase.Bookings, "PENDING");
+            var bookingsAccepted = CountByStatus(MongoDatabase.Bookings, "ACCEPTED");
+            var bookingsOngoing = CountByStatus(MongoDatabase.Bookings, "ONGOING");
+            var bookingsCompleted = CountByStatus(MongoDatabase.Bookings, "COMPLETED");
+            var bookingsCancelled = CountByStatus(MongoDatabase.Bookings, "CANCELLED");
+            var bookingsOverdue = CountByStatus(MongoDatabase.Bookings, "OVERDUE");
+            var bookingsReturnRequested = CountByStatus(MongoDatabase.Bookings, "RETURN_REQUESTED");
             var activeBookings = MongoDatabase.Bookings.CountDocuments(Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED" }));
+
+            var rentalsOngoing = CountByStatus(MongoDatabase.Rentals, "ONGOING");
+            var rentalsCompleted = CountByStatus(MongoDatabase.Rentals, "COMPLETED");
+            var rentalsLate = CountByStatus(MongoDatabase.Rentals, "OVERDUE");
+
+            var paymentsPaid = CountByStatus(MongoDatabase.Payments, "PAID");
+            var paymentsUnpaid = CountByStatus(MongoDatabase.Payments, "UNPAID");
+            var paymentsPending = CountByStatus(MongoDatabase.Payments, "PENDING");
+
+            var openDisputes = MongoDatabase.Disputes.CountDocuments(Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses));
+            var resolvedDisputes = MongoDatabase.Disputes.CountDocuments(Builders<BsonDocument>.Filter.In("status", ResolvedDisputeStatuses));
+            var pendingNoShowReports = CountByStatus(MongoDatabase.NoShowIncidents, "PENDING");
+            var reportedReviews = MongoDatabase.Ratings.CountDocuments(Builders<BsonDocument>.Filter.Eq("isReported", true));
+
             var recent = MongoDatabase.AuditLogs.Find(Builders<AuditLogDocument>.Filter.Empty).SortByDescending(x => x.CreatedAt).Limit(8).ToList();
             return new AdminDashboardViewModel
             {
                 RegisteredUsers = MongoDatabase.Users.CountDocuments(Builders<UserDocument>.Filter.Empty),
+                VerifiedUsers = verifiedUsers,
+                ApprovedItems = approvedItems,
+                PendingUserApprovals = pendingUsers,
+                PendingItemApprovals = pendingItems,
+                PendingApprovals = pendingUsers + pendingItems,
                 ActiveBookings = activeBookings,
-                OpenDisputes = MongoDatabase.Disputes.CountDocuments(Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses)),
-                PendingNoShowReports = MongoDatabase.NoShowIncidents.CountDocuments(Builders<BsonDocument>.Filter.Eq("status", "PENDING")),
-                ReportedReviews = MongoDatabase.Ratings.CountDocuments(Builders<BsonDocument>.Filter.Eq("isReported", true)),
+                BookingsPending = bookingsPending,
+                BookingsAccepted = bookingsAccepted,
+                BookingsOngoing = bookingsOngoing,
+                BookingsCompleted = bookingsCompleted,
+                BookingsCancelled = bookingsCancelled,
+                BookingsOverdue = bookingsOverdue,
+                BookingsReturnRequested = bookingsReturnRequested,
+                TotalTrackedBookings = bookingsPending + bookingsAccepted + bookingsOngoing + bookingsCompleted + bookingsCancelled + bookingsOverdue + bookingsReturnRequested,
+                RentalsOngoing = rentalsOngoing,
+                RentalsCompleted = rentalsCompleted,
+                RentalsLate = rentalsLate,
+                TotalTrackedRentals = rentalsOngoing + rentalsCompleted + rentalsLate,
+                PaymentsPaid = paymentsPaid,
+                PaymentsUnpaid = paymentsUnpaid,
+                PaymentsPending = paymentsPending,
+                TotalTrackedPayments = paymentsPaid + paymentsUnpaid + paymentsPending,
+                OpenDisputes = openDisputes,
+                ResolvedDisputes = resolvedDisputes,
+                TotalDisputes = openDisputes + resolvedDisputes,
+                PendingNoShowReports = pendingNoShowReports,
+                ReportedReviews = reportedReviews,
+                TotalReportedConcerns = pendingNoShowReports + reportedReviews,
                 ActiveRestrictions = MongoDatabase.AccountRestrictions.CountDocuments(Builders<BsonDocument>.Filter.Eq("status", "ACTIVE") & Builders<BsonDocument>.Filter.In("type", BlockingRestrictionTypes)),
                 RecentActivity = recent.Select(ToAuditRow).ToList()
             };
+        }
+
+        private static long CountByStatus(IMongoCollection<BsonDocument> collection, string status)
+        {
+            return collection.CountDocuments(Builders<BsonDocument>.Filter.Eq("status", status));
         }
 
         public static IList<DisputeViewModel> GetDisputes()

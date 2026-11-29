@@ -12,12 +12,66 @@
     </header>
     @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Dashboard data is unavailable. Check the database connection.</div> }
     <section class="aa-stats" aria-label="Platform summary">
-        <article class="aa-stat"><span>Registered users</span><strong>@Model.RegisteredUsers</strong><a href="@Url.Action("Index", "UserManagement")">Open directory →</a></article>
-        <article class="aa-stat"><span>Active bookings</span><strong>@Model.ActiveBookings</strong><a href="@Url.Action("Index", "AdminItemBooking")">Monitor bookings →</a></article>
-        <article class="aa-stat aa-stat--warn"><span>Open disputes</span><strong>@Model.OpenDisputes</strong><a href="@Url.Action("Index", "DisputeManagement")">Review disputes →</a></article>
-        <article class="aa-stat aa-stat--warn"><span>Pending no-show reports</span><strong>@Model.PendingNoShowReports</strong><a href="@Url.Action("Index", "NoShowReports")">Review reports →</a></article>
-        <article class="aa-stat"><span>Reported reviews</span><strong>@Model.ReportedReviews</strong><a href="@Url.Action("Index", "RatingsReviews", new { filter = "reported" })">Moderate reviews →</a></article>
-        <article class="aa-stat aa-stat--danger"><span>Active restrictions</span><strong>@Model.ActiveRestrictions</strong><a href="@Url.Action("Index", "AccountRestriction")">Manage restrictions →</a></article>
+        <article class="aa-stat" data-metric="verified-users">
+            <span>Verified users</span>
+            <strong>@Model.VerifiedUsers</strong>
+            <span class="aa-cell-sub">Registered users: @Model.RegisteredUsers</span>
+            <a href="@Url.Action("Index", "UserManagement")">Open directory →</a>
+        </article>
+        <article class="aa-stat" data-metric="items">
+            <span>Approved items</span>
+            <strong>@Model.ApprovedItems</strong>
+            <span class="aa-cell-sub">Marketplace-approved listings</span>
+            <a href="@Url.Action("Index", "AdminItemBooking")">Monitor items →</a>
+        </article>
+        <article class="aa-stat aa-stat--warn" data-metric="pending-approvals">
+            <span>Pending approvals</span>
+            <strong>@Model.PendingApprovals</strong>
+            <span class="aa-cell-sub">Users: @Model.PendingUserApprovals · Items: @Model.PendingItemApprovals</span>
+            <div class="aa-actions" style="margin-top:auto">
+                <a href="@Url.Action("Index", "AdminStudentVerification")" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">Students →</a>
+                <a href="@Url.Action("Index", "AdminItemBooking")" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">Items →</a>
+            </div>
+        </article>
+        <article class="aa-stat" data-metric="bookings">
+            <span>Bookings</span>
+            <strong>@Model.TotalTrackedBookings</strong>
+            <span class="aa-cell-sub">Pending: @Model.BookingsPending · Accepted: @Model.BookingsAccepted · Ongoing: @Model.BookingsOngoing · Completed: @Model.BookingsCompleted · Cancelled: @Model.BookingsCancelled · Overdue: @Model.BookingsOverdue · Return req: @Model.BookingsReturnRequested</span>
+            <a href="@Url.Action("Index", "AdminItemBooking")">Monitor bookings →</a>
+        </article>
+        <article class="aa-stat" data-metric="rentals">
+            <span>Rentals</span>
+            <strong>@Model.TotalTrackedRentals</strong>
+            <span class="aa-cell-sub">Ongoing: @Model.RentalsOngoing · Completed: @Model.RentalsCompleted · Late (Overdue): @Model.RentalsLate</span>
+            <a href="@Url.Action("Index", "AdminReportsAnalytics")">View analytics →</a>
+        </article>
+        <article class="aa-stat" data-metric="payments">
+            <span>Payments</span>
+            <strong>@Model.TotalTrackedPayments</strong>
+            <span class="aa-cell-sub">Paid: @Model.PaymentsPaid · Unpaid: @Model.PaymentsUnpaid · Pending: @Model.PaymentsPending</span>
+            <a href="@Url.Action("Index", "TransactionPaymentRecords")">View payments →</a>
+        </article>
+        <article class="aa-stat aa-stat--warn" data-metric="disputes">
+            <span>Disputes</span>
+            <strong>@Model.TotalDisputes</strong>
+            <span class="aa-cell-sub">Open: @Model.OpenDisputes · Resolved: @Model.ResolvedDisputes</span>
+            <a href="@Url.Action("Index", "DisputeManagement")">Review disputes →</a>
+        </article>
+        <article class="aa-stat aa-stat--warn" data-metric="reported-concerns">
+            <span>Reported concerns</span>
+            <strong>@Model.TotalReportedConcerns</strong>
+            <span class="aa-cell-sub">Pending no-show: @Model.PendingNoShowReports · Reported reviews: @Model.ReportedReviews</span>
+            <div class="aa-actions" style="margin-top:auto">
+                <a href="@Url.Action("Index", "NoShowReports")" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">No-shows →</a>
+                <a href="@Url.Action("Index", "RatingsReviews", new { filter = "reported" })" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">Reviews →</a>
+            </div>
+        </article>
+        <article class="aa-stat aa-stat--danger" data-metric="active-restrictions">
+            <span>Active restrictions</span>
+            <strong>@Model.ActiveRestrictions</strong>
+            <span class="aa-cell-sub">Active suspensions and bans</span>
+            <a href="@Url.Action("Index", "AccountRestriction")">Manage restrictions →</a>
+        </article>
     </section>
     <section class="aa-panel">
         <div class="aa-panel__head"><div><h2>Recent activity</h2><p>Recorded reports, reviews, and administrator decisions.</p></div><a class="aa-button aa-button--quiet" href="@Url.Action("Index", "AuditLogs")">Open audit log</a></div>
