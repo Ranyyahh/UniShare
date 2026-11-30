@@ -11,6 +11,7 @@ namespace UniShare.Services
     /// <summary>Booking persistence and state transitions for the MongoDB-backed MVC app.</summary>
     public static class BookingService
     {
+        private static readonly int[] PermittedDurationHours = { 1, 2, 3, 4, 6, 8, 12, 24 };
         private static readonly string[] NonBlockingStatuses = { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED" };
         private static readonly string[] AcceptedStatuses = { "ACCEPTED", "ACTIVE", "ONGOING", "OVERDUE" };
         private static readonly string[] HandoverSlots = { "09:00 AM", "10:00 AM", "11:00 AM", "12:00 PM", "01:00 PM", "02:00 PM", "03:00 PM", "04:00 PM" };
@@ -20,11 +21,13 @@ namespace UniShare.Services
             ExpirePending();
             ObjectId parsedItemId;
             if (!ObjectId.TryParse(itemId, out parsedItemId)) throw new BookingException("The selected item is invalid.");
-            if (durationHours != 1 && durationHours != 2 && durationHours != 3 && durationHours != 4 && durationHours != 6 && durationHours != 8 && durationHours != 12 && durationHours != 24)
+            if (!PermittedDurationHours.Contains(durationHours))
                 throw new BookingException("Choose one of the available rental durations.");
             DateTime time;
             if (!DateTime.TryParseExact(handoverTime, new[] { "hh:mm tt", "h:mm tt" }, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out time)) throw new BookingException("Choose a valid handover time.");
+            if (!HandoverSlots.Any(x => string.Equals(x, handoverTime.Trim(), StringComparison.OrdinalIgnoreCase)))
+                throw new BookingException("Choose one of the available handover times.");
             var start = DateTime.SpecifyKind(handoverDate.Date.Add(time.TimeOfDay), DateTimeKind.Local);
             if (start <= DateTime.Now) throw new BookingException("The handover schedule must be in the future.");
 
@@ -32,9 +35,9 @@ namespace UniShare.Services
             if (item == null || item.OwnerId == renterId || !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase))
                 throw new BookingException("This item is not available for rental.");
-            if (!IsWithinListingSchedule(item, start))
-                throw new BookingException("Choose a day and handover time within the owner's availability schedule.");
             var end = start.AddHours(durationHours);
+            if (!IsWithinListingSchedule(item, start, end))
+                throw new BookingException("Choose a day and handover time within the owner's availability schedule.");
             var rate = item.RentalDetails == null ? 0 : item.RentalDetails.HourlyRate;
             if (rate <= 0 && item.RentalDetails != null && item.RentalDetails.PricingUnitHours > 0)
                 rate = item.RentalDetails.PricePerDay / 24d;
@@ -83,7 +86,7 @@ namespace UniShare.Services
 
         public static List<string> GetUnavailableHandoverSlots(ObjectId itemId, DateTime date, int durationHours)
         {
-            if (!new[] { 1, 2, 3, 4, 6, 8, 12, 24 }.Contains(durationHours)) throw new BookingException("Choose one of the available rental durations.");
+            if (!PermittedDurationHours.Contains(durationHours)) throw new BookingException("Choose one of the available rental durations.");
             ExpirePending();
             var bookings = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("itemId", itemId)).ToList();
             var item = MongoDatabase.Items.Find(x => x.Id == itemId).FirstOrDefault();
@@ -93,9 +96,12 @@ namespace UniShare.Services
                 DateTime time;
                 if (!DateTime.TryParseExact(slot, new[] { "hh:mm tt", "h:mm tt" }, System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out time)) continue;
-                var start = date.Date.Add(time.TimeOfDay);
+                var start = DateTime.SpecifyKind(date.Date.Add(time.TimeOfDay), DateTimeKind.Local);
                 var end = start.AddHours(durationHours);
-                if (start <= DateTime.Now || item == null || !IsWithinListingSchedule(item, start) ||
+                if (start <= DateTime.Now || item == null ||
+                    !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ||
+                    !IsWithinListingSchedule(item, start, end) ||
                     bookings.Any(x => BlocksAvailability(x, DateTime.UtcNow) && Overlaps(x, start, end))) unavailable.Add(slot);
             }
             return unavailable;
@@ -139,6 +145,8 @@ namespace UniShare.Services
                 if (booking == null || IsExpired(booking, DateTime.UtcNow)) { ExpirePending(); return false; }
                 var start = Date(booking, "startDate", Date(booking, "handoverDate", DateTime.MinValue));
                 var end = Date(booking, "endDate", start.AddHours(Number(booking, "durationHours", 1)));
+                if (accept && (start <= DateTime.UtcNow || !PermittedDurationHours.Contains(Number(booking, "durationHours", 0)) ||
+                    !IsWithinListingSchedule(ownedItem, start, end))) return false;
                 if (accept && HasAcceptedConflict(itemId.AsObjectId, start, end, bookingId)) return false;
                 var update = accept
                     ? Builders<BsonDocument>.Update.Set("status", "ACCEPTED").Set("acceptedAt", DateTime.UtcNow)
@@ -192,18 +200,48 @@ namespace UniShare.Services
             var localEnd = end.Kind == DateTimeKind.Utc ? end.ToLocalTime() : end;
             return otherStart < localEnd && otherEnd > localStart;
         }
-        private static bool IsWithinListingSchedule(ItemDocument item, DateTime start)
+        private static bool IsWithinListingSchedule(ItemDocument item, DateTime start, DateTime end)
         {
+            start = ToLocalTime(start);
+            end = ToLocalTime(end);
             var availableDays = item.AvailableDays ?? new List<string>();
-            if (availableDays.Count > 0 && !availableDays.Any(x => String.Equals(x, start.ToString("dddd", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase))) return false;
-            DateTime earliest, latest;
-            if (!String.IsNullOrWhiteSpace(item.EarliestHandoverTime) &&
-                DateTime.TryParseExact(item.EarliestHandoverTime, new[] { "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out earliest) &&
-                start.TimeOfDay < earliest.TimeOfDay) return false;
-            if (!String.IsNullOrWhiteSpace(item.LatestReturnTime) &&
-                DateTime.TryParseExact(item.LatestReturnTime, new[] { "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out latest) &&
-                start.TimeOfDay > latest.TimeOfDay) return false;
+            if (availableDays.Count > 0 && !IsAvailableDay(availableDays, start.DayOfWeek)) return false;
+            if (end.Date != start.Date && availableDays.Count > 0 && !IsAvailableDay(availableDays, end.DayOfWeek)) return false;
+
+            TimeSpan earliest, latest;
+            if (!string.IsNullOrWhiteSpace(item.EarliestHandoverTime))
+            {
+                if (!TryParseScheduleTime(item.EarliestHandoverTime, out earliest) || start.TimeOfDay < earliest) return false;
+            }
+            if (!string.IsNullOrWhiteSpace(item.LatestReturnTime))
+            {
+                if (!TryParseScheduleTime(item.LatestReturnTime, out latest) || end.TimeOfDay > latest) return false;
+            }
             return true;
+        }
+        private static bool IsAvailableDay(IEnumerable<string> availableDays, DayOfWeek day)
+        {
+            var shortDay = day.ToString().Substring(0, 3);
+            return availableDays.Any(x => !string.IsNullOrWhiteSpace(x) &&
+                (string.Equals(x.Trim(), day.ToString(), StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(x.Trim(), shortDay, StringComparison.OrdinalIgnoreCase)));
+        }
+        private static bool TryParseScheduleTime(string value, out TimeSpan time)
+        {
+            DateTime parsed;
+            if (DateTime.TryParseExact(value.Trim(), new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out parsed))
+            {
+                time = parsed.TimeOfDay;
+                return true;
+            }
+            time = TimeSpan.Zero;
+            return false;
+        }
+        private static DateTime ToLocalTime(DateTime value)
+        {
+            if (value.Kind == DateTimeKind.Utc) return value.ToLocalTime();
+            return value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Local) : value;
         }
         private static bool IsExpired(BsonDocument d, DateTime now) { return Date(d, "expiresAt", Date(d, "createdAt", now).AddHours(24)) <= now; }
         private static DateTime Date(BsonDocument d, string key, DateTime fallback) { var v = d.GetValue(key, BsonNull.Value); return v.IsValidDateTime ? v.ToUniversalTime() : fallback; }

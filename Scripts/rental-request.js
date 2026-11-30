@@ -6,7 +6,7 @@
 
     var slots = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM'];
     var dayNumbers = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-    var configuredDays = (form.dataset.availableDays || '').split(',').map(function (day) { return dayNumbers[day]; }).filter(function (day) { return day !== undefined; });
+    var configuredDays = (form.dataset.availableDays || '').split(',').map(function (day) { return dayNumbers[day.trim().slice(0, 3)]; }).filter(function (day) { return day !== undefined; });
     var ownerDays = configuredDays.length ? configuredDays : [0, 1, 2, 3, 4, 5, 6];
     var selected = new Date(); selected.setHours(0, 0, 0, 0);
     var month = new Date(selected.getFullYear(), selected.getMonth(), 1);
