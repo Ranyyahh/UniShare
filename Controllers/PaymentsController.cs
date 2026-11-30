@@ -70,7 +70,7 @@ namespace UniShare.Controllers
             try
             {
                 var saved = PaymentFeeService.ConfirmReceipt(bookingId, ownerId);
-                return Json(new { ok = saved, message = saved ? "Payment receipt confirmed." : "No unpaid payment for this booking was found." });
+                return Json(new { ok = saved, message = saved ? "Payment receipt confirmed." : "Receipt could not be confirmed. Accept the request, select cash, and verify the amount matches the booking fee." });
             }
             catch (MongoException) { Response.StatusCode = 503; return Json(new { ok = false, message = "Payment could not be updated." }); }
         }

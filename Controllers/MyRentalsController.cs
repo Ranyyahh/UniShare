@@ -68,14 +68,16 @@ namespace UniShare.Controllers
             model.PaymentMethod = "Cash";
             model.PaymentStatus = payment == null ? "UNPAID" : payment.GetValue("status", "UNPAID").ToString();
             var amountValue = payment == null ? BsonNull.Value : payment.GetValue("amount", BsonNull.Value);
+            var methodSelected = payment != null && payment.GetValue("methodSelectedAt", BsonNull.Value).IsValidDateTime;
             model.PaymentAmount = amountValue.IsNumeric ? amountValue.ToDecimal() : model.RentalFee;
             model.EstimatedLateFee = lateFee != null && lateFee.GetValue("amount", BsonNull.Value).IsNumeric ? lateFee["amount"].ToDecimal() : 0m;
             model.FinalLateFee = lateFee != null && lateFee.GetValue("finalAmount", BsonNull.Value).IsNumeric ? (decimal?)lateFee["finalAmount"].ToDecimal() : null;
             model.LateFeeStatus = lateFee == null ? "" : lateFee.GetValue("status", "").ToString();
             model.CanFinalizeLateFee = isOwner && model.LateFeeStatus == "ESTIMATED";
             model.CanChoosePayment = !isOwner && (model.PaymentStatus == "UNPAID" || model.PaymentStatus == "PENDING") &&
-                !new[] { "CANCELLED", "CANCELED", "DECLINED", "REJECTED", "EXPIRED" }.Contains(booking.GetValue("status", "").ToString().ToUpperInvariant());
-            model.CanConfirmPayment = isOwner && (model.PaymentStatus == "UNPAID" || model.PaymentStatus == "PENDING") && !String.IsNullOrWhiteSpace(model.PaymentMethod);
+                PaymentFeeService.IsMethodSelectionAllowed(booking);
+            model.CanConfirmPayment = isOwner && (model.PaymentStatus == "UNPAID" || model.PaymentStatus == "PENDING") &&
+                methodSelected && PaymentFeeService.IsReceiptConfirmationAllowed(booking) && !String.IsNullOrWhiteSpace(model.PaymentMethod);
             var status = booking.GetValue("status", "").ToString().Trim().ToUpperInvariant();
             var isPast = new[] { "COMPLETED", "COMPLETE", "RETURNED", "CANCELLED", "CANCELED", "DECLINED", "REJECTED", "EXPIRED" }.Contains(status);
             model.BackAction = isOwner ? (isPast ? "PastTransactions" : "Ongoing") : "Index";
@@ -99,7 +101,7 @@ namespace UniShare.Controllers
             ObjectId ownerId;
             if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return new HttpStatusCodeResult(401);
             var saved = PaymentFeeService.ConfirmReceipt(bookingId, ownerId);
-            TempData[saved ? "Success" : "Error"] = saved ? "Payment receipt confirmed." : "No unpaid payment awaits confirmation.";
+            TempData[saved ? "Success" : "Error"] = saved ? "Payment receipt confirmed." : "Receipt could not be confirmed. Accept the request, select cash, and verify the amount matches the booking fee.";
             return RedirectToAction("Details", new { id = bookingId });
         }
 
