@@ -202,6 +202,7 @@
     <Compile Include="Controllers\ChatroomController.cs" />
     <Compile Include="Controllers\DashboardController.cs" />
     <Compile Include="Controllers\HomeController.cs" />
+    <Compile Include="Controllers\HomepageController.cs" />
     <Compile Include="Controllers\ItemsController.cs" />
     <Compile Include="Controllers\ListingsController.cs" />
     <Compile Include="Controllers\MessagesController.cs" />
@@ -254,6 +255,12 @@
     <Content Include="Content\bootstrap.min.css" />
     <Content Include="Content\engineering-mechanics-statics.jpg" />
     <Content Include="Content\Site.css" />
+    <Content Include="Content\css\glyphicons.css" />
+    <Content Include="Content\css\homepage.css" />
+    <Content Include="Content\fonts\glyphicons-halflings-regular.woff" />
+    <Content Include="Content\fonts\glyphicons-halflings-regular.woff2" />
+    <Content Include="Content\images\unishare-logo.svg" />
+    <Content Include="Content\images\unishare-logo-text.svg" />
     <Content Include="Content\MyRentals.css" />
     <Content Include="Content\ReportsAnalytics.css" />
     <Content Include="Content\admin-reports-analytics.css" />
@@ -325,6 +332,8 @@
     <Content Include="Views\Home\About.cshtml" />
     <Content Include="Views\Home\Contact.cshtml" />
     <Content Include="Views\Home\Index.cshtml" />
+    <Content Include="Views\Homepage\Index.cshtml" />
+    <Content Include="Views\Homepage\_HomepageLayout.cshtml" />
     <Content Include="Views\Home\Register.cshtml" />
     <Content Include="Views\Messages\Index.cshtml" />
     <Content Include="Views\MyListings\CreateListing.cshtml" />
