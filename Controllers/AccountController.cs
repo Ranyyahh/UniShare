@@ -69,12 +69,13 @@ namespace UniShare.Controllers
                 }
                 Session["UserStatus"] = user.Status;
                 Session["VerificationStatus"] = user.VerificationStatus;
+                var role = (user.Role ?? "STUDENT").Trim().ToUpperInvariant();
                 var ticket = new FormsAuthenticationTicket(1, user.Id.ToString(), DateTime.Now,
-                    DateTime.Now.Add(model.RememberMe ? TimeSpan.FromDays(14) : TimeSpan.FromHours(8)), model.RememberMe, user.Role);
+                    DateTime.Now.Add(model.RememberMe ? TimeSpan.FromDays(14) : TimeSpan.FromHours(8)), model.RememberMe, role);
                 Response.Cookies.Add(new HttpCookie(FormsAuthentication.FormsCookieName, FormsAuthentication.Encrypt(ticket))
-                { HttpOnly = true, Secure = Request.IsSecureConnection, SameSite = SameSiteMode.Lax });
+                { Path = FormsAuthentication.FormsCookiePath, HttpOnly = true, Secure = Request.IsSecureConnection, SameSite = SameSiteMode.Lax });
                 if (!String.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)) return Redirect(returnUrl);
-                if (user.Role == "ADMIN") return RedirectToAction("Index", "AdminDashboard");
+                if (role == "ADMIN") return RedirectToAction("Index", "AdminDashboard");
                 if (user.VerificationStatus == "APPROVED") return RedirectToAction("Index", "Dashboard");
                 return RedirectToAction("Status", "Verification");
             }
@@ -157,7 +158,8 @@ namespace UniShare.Controllers
                 var user = MongoDatabase.Users.Find(x => x.Id == ObjectId.Parse(User.Identity.Name)).FirstOrDefault();
                 if (user == null) return new HttpUnauthorizedResult();
 
-                if (user.Role == "ADMIN")
+                var role = (user.Role ?? "STUDENT").Trim().ToUpperInvariant();
+                if (role == "ADMIN")
                 {
                     var adminName = !string.IsNullOrWhiteSpace(user.Username) ? user.Username : "Administrator";
                     return Json(new
@@ -165,7 +167,7 @@ namespace UniShare.Controllers
                         displayName       = adminName,
                         initials          = "A",
                         email             = user.SchoolEmail,
-                        role              = user.Role,
+                        role              = role,
                         isAdmin           = true,
                         username          = user.Username ?? "admin",
                         contactNumber     = user.ContactNumber ?? user.Phone ?? "",
@@ -198,7 +200,7 @@ namespace UniShare.Controllers
                     displayName        = string.IsNullOrWhiteSpace(studentName) ? "Student" : studentName,
                     initials           = studentInitials,
                     email              = user.SchoolEmail,
-                    role               = user.Role,
+                    role               = role,
                     isAdmin            = false,
                     verificationStatus = user.VerificationStatus ?? "PENDING",
                     studentId          = user.StudentIdNumber ?? (verif != null ? verif.StudentIdNumber : ""),

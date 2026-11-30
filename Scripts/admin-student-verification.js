@@ -95,10 +95,18 @@
             var docs = page.querySelector('.asv-doc-panel'); docs.innerHTML = ''; docs.appendChild(docElement(student.documents && student.documents.id, 'Student ID'));
             docs.appendChild(docElement(student.documents && student.documents.form, 'Registration document'));
             docs.appendChild(docElement(student.documents && student.documents.photo, '1×1 photo'));
-            var pending = student.status === 'PENDING'; page.querySelector('[data-asv-action="approve"]').hidden = !pending; page.querySelector('[data-asv-action="reject"]').hidden = !pending;
+            var pending = student.status === 'PENDING';
+            var approveButton = page.querySelector('[data-asv-action="approve"]');
+            var rejectButton = page.querySelector('[data-asv-action="reject"]');
+            approveButton.hidden = !pending; approveButton.disabled = false;
+            rejectButton.hidden = !pending; rejectButton.disabled = false;
             overlay.style.display = 'block'; overlay.setAttribute('aria-hidden', 'false'); modal.style.display = 'flex'; modal.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden';
         }
-        function closeDossier() { overlay.style.display = 'none'; overlay.setAttribute('aria-hidden', 'true'); modal.style.display = 'none'; modal.setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; currentStudent = null; }
+        function closeDossier() {
+            overlay.style.display = 'none'; overlay.setAttribute('aria-hidden', 'true'); modal.style.display = 'none'; modal.setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; currentStudent = null;
+            page.querySelector('[data-asv-action="approve"]').disabled = false;
+            page.querySelector('[data-asv-action="reject"]').disabled = false;
+        }
         function postDecision(url, reason) {
             if (!currentStudent || currentStudent.status !== 'PENDING') return;
             var token = page.querySelector('input[name="__RequestVerificationToken"]');
