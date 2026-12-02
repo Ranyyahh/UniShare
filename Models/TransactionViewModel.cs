@@ -24,5 +24,8 @@ namespace UniShare.Models
         public string TotalAmount { get; set; }
         public string Method { get; set; }
         public string Status { get; set; }
+        public int DurationHours { get; set; }
+        public string PaidAt { get; set; }
+        public string ConfirmedAt { get; set; }
     }
 }

@@ -152,7 +152,7 @@ namespace UniShare.Services
         {
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var location = item.Location ?? new ItemLocationDocument();
-            var rate = details.HourlyRate > 0 ? (decimal)details.HourlyRate : (decimal)(details.PricePerDay / 24d);
+            var rate = (decimal)RentalPricing.GetHourlyRate(details);
             var ownerName = owner == null ? null : (owner.FirstName + " " + owner.LastName).Trim();
             var images = (item.Photos ?? new List<string>()).Select(ToImageUrl).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
             var rating = GetOwnerRatingSummary(item.OwnerId);

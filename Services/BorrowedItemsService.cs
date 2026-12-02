@@ -65,7 +65,16 @@ namespace UniShare.Services
             if (borrowerAlreadyConfirmed) return false;
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("borrowerHandoverConfirmed", true).Set("borrowerHandoverConfirmedAt", now).Set("updatedAt", now);
-            UpdateRecord(doc, isBooking, borrowerId, update);
+            var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
+            var borrowerFilter = Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId) |
+                Builders<BsonDocument>.Filter.Eq("renterId", borrowerId) |
+                Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId.ToString()) |
+                Builders<BsonDocument>.Filter.Eq("renterId", borrowerId.ToString());
+            var notYetConfirmed = Builders<BsonDocument>.Filter.Eq("borrowerHandoverConfirmed", false) |
+                Builders<BsonDocument>.Filter.Exists("borrowerHandoverConfirmed", false);
+            var changed = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & borrowerFilter &
+                Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")) & notYetConfirmed, update).ModifiedCount == 1;
+            if (!changed) return false;
             UpdateLinkedRental(doc, borrowerId, update);
             SaveHandover(doc, borrowerId, "BORROWER", now);
             AdminAccountabilityService.LogActivity(borrowerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "BORROWER" } });
@@ -165,6 +174,7 @@ namespace UniShare.Services
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             if (doc == null) return false;
+            if (!PaymentFeeService.HasConfirmedPayment(doc)) return false;
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("returnedAt", now).Set("completedAt", now).Set("updatedAt", now);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.Eq("status", doc["status"]);

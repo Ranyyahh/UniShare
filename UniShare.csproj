@@ -234,6 +234,7 @@
     <Compile Include="Services\NotificationService.cs" />
     <Compile Include="Services\MarketplaceService.cs" />
     <Compile Include="Services\BookingService.cs" />
+    <Compile Include="Services\RentalPricing.cs" />
     <Compile Include="Services\BorrowedItemsService.cs" />
     <Compile Include="Services\PasswordHasher.cs" />
     <Compile Include="Services\VerifiedStudentAttribute.cs" />

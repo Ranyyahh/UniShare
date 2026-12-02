@@ -35,9 +35,7 @@ namespace UniShare.Services
             if (!IsWithinListingSchedule(item, start))
                 throw new BookingException("Choose a day and handover time within the owner's availability schedule.");
             var end = start.AddHours(durationHours);
-            var rate = item.RentalDetails == null ? 0 : item.RentalDetails.HourlyRate;
-            if (rate <= 0 && item.RentalDetails != null && item.RentalDetails.PricingUnitHours > 0)
-                rate = item.RentalDetails.PricePerDay / 24d;
+            var rate = RentalPricing.GetHourlyRate(item.RentalDetails);
             if (rate <= 0) throw new BookingException("The owner has not configured a valid rental rate.");
             EnsureLockIndex();
             var lockToken = ObjectId.GenerateNewId();
@@ -50,22 +48,47 @@ namespace UniShare.Services
                 { "_id", ObjectId.GenerateNewId() }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
                 { "itemId", item.Id }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
                 { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours + " hours" },
-                { "estimatedFee", Math.Round(rate * durationHours, 2, MidpointRounding.AwayFromZero) }, { "status", "PENDING" }, { "lateGraceMinutes", 30 },
+                { "estimatedFee", RentalPricing.CalculateRentalFee(rate, durationHours) }, { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 30 },
                 { "createdAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
             };
-            MongoDatabase.Bookings.InsertOne(doc);
-            // Create the unpaid ledger entry with the request so payment history and
-            // booking state stay linked from the start of the transaction.
-            MongoDatabase.Payments.InsertOne(new BsonDocument {
+            var payment = new BsonDocument {
                 { "_id", ObjectId.GenerateNewId() }, { "bookingId", doc["_id"] }, { "payerId", renterId },
                 { "ownerId", item.OwnerId }, { "amount", doc["estimatedFee"] }, { "paymentMethod", "CASH" },
                 { "status", "UNPAID" }, { "createdAt", now }, { "updatedAt", now }
-            });
-            MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]),
-                Builders<BsonDocument>.Update.Set("paymentMethod", "CASH"));
+            };
+
+            // Persist the ledger row first so a payment save failure cannot leave a
+            // booking with no corresponding payment. If the booking write fails,
+            // remove the staged payment when the database confirms no booking exists.
+            try { MongoDatabase.Payments.InsertOne(payment); }
+            catch
+            {
+                try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", doc["_id"])); }
+                catch { /* Preserve the original write failure; no booking was created. */ }
+                throw;
+            }
+
+            try { MongoDatabase.Bookings.InsertOne(doc); }
+            catch (MongoException ex)
+            {
+                BsonDocument persisted = null;
+                try { persisted = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"])).FirstOrDefault(); }
+                catch { /* Keep the payment row if the booking write outcome is unknown. */ }
+                if (persisted != null) return persisted;
+                if (ex is MongoWriteException || ex is MongoCommandException)
+                {
+                    try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", doc["_id"])); }
+                    catch { /* A payment without a booking is safer than a booking without its payment. */ }
+                }
+                throw;
+            }
             return doc;
             }
-            finally { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", item.Id) & Builders<BsonDocument>.Filter.Eq("token", lockToken)); }
+            finally
+            {
+                try { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", item.Id) & Builders<BsonDocument>.Filter.Eq("token", lockToken)); }
+                catch (MongoException) { /* The lock has a TTL; cleanup failure must not mask the saved booking/payment pair. */ }
+            }
         }
 
         public static void ExpirePending()

@@ -20,10 +20,13 @@ namespace UniShare.Controllers
             return Json(rows.Select(x => new {
                 id = x.GetValue("_id", BsonNull.Value).ToString(),
                 bookingId = x.GetValue("bookingId", BsonNull.Value).ToString(),
-                amount = x.GetValue("amount", BsonNull.Value).IsNumeric ? x["amount"].ToDouble() : 0d,
-                method = "CASH",
+                amount = Number(x.GetValue("amount", BsonNull.Value)),
+                method = x.GetValue("paymentMethod", "CASH").ToString(),
                 status = x.GetValue("voidedAt", BsonNull.Value).IsValidDateTime ? "CANCELLED" : x.GetValue("status", "UNPAID").ToString(),
-                paidAt = x.GetValue("paidAt", BsonNull.Value).ToString()
+                createdAt = DateText(x, "createdAt"),
+                updatedAt = DateText(x, "updatedAt"),
+                paidAt = DateText(x, "paidAt"),
+                confirmedAt = DateText(x, "confirmedAt")
             }), JsonRequestBehavior.AllowGet);
         }
 
@@ -39,8 +42,9 @@ namespace UniShare.Controllers
             var lateFee = MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
             return Json(new {
                 bookingId = id.ToString(), status = payment.GetValue("status", "UNPAID").ToString(),
-                method = "CASH", amount = payment.GetValue("amount", 0).ToDouble(),
-                paidAt = payment.GetValue("paidAt", BsonNull.Value).ToString(),
+                method = payment.GetValue("paymentMethod", "CASH").ToString(), amount = Number(payment.GetValue("amount", BsonNull.Value)),
+                createdAt = DateText(payment, "createdAt"), updatedAt = DateText(payment, "updatedAt"),
+                paidAt = DateText(payment, "paidAt"), confirmedAt = DateText(payment, "confirmedAt"),
                 lateFee = lateFee == null ? (object)null : new {
                     estimatedAmount = lateFee.GetValue("amount", 0).ToDouble(),
                     finalAmount = lateFee.GetValue("finalAmount", BsonNull.Value).IsNumeric ? (double?)lateFee["finalAmount"].ToDouble() : null,
@@ -122,6 +126,13 @@ namespace UniShare.Controllers
                 return Json(new { ok = saved, message = saved ? "Late fee finalized." : "Only an estimated late fee can be finalized by the owner or an administrator." });
             }
             catch (MongoException) { Response.StatusCode = 503; return Json(new { ok = false, message = "Late fee could not be updated." }); }
+        }
+
+        private static double Number(BsonValue value) { return value.IsNumeric ? value.ToDouble() : 0d; }
+        private static string DateText(BsonDocument document, string field)
+        {
+            var value = document.GetValue(field, BsonNull.Value);
+            return value.IsValidDateTime ? value.ToUniversalTime().ToString("o") : null;
         }
     }
 }

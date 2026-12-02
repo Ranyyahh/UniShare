@@ -21,7 +21,9 @@
     <h2 style="margin-top:0">Payment</h2>
     <p>Rental fee: <strong>₱@Model.PaymentAmount.ToString("N2")</strong></p>
     <p>Status: <strong>@Model.PaymentStatus</strong></p>
-    <p>Mode of payment: <strong>Cash</strong></p>
+    <p>Mode of payment: <strong>@Model.PaymentMethod</strong></p>
+    @if (!string.IsNullOrWhiteSpace(Model.PaymentPaidAt)) { <p>Paid at: <strong>@Model.PaymentPaidAt</strong></p> }
+    @if (!string.IsNullOrWhiteSpace(Model.PaymentConfirmedAt)) { <p>Confirmed at: <strong>@Model.PaymentConfirmedAt</strong></p> }
     @if (Model.CanChoosePayment)
     {
         using (Html.BeginForm("ChoosePayment", "MyRentals", FormMethod.Post))

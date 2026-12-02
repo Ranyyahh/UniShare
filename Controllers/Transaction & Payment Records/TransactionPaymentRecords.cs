@@ -72,9 +72,13 @@ namespace UniShare.Controllers
                 OwnerCourse = owner == null ? "" : String.Join(" ", new[] { owner.Program, owner.YearLevel }.Where(x => !String.IsNullOrWhiteSpace(x))),
                 OwnerRating = "—",
                 BaseFee = Money(amount), LateFee = Money(lateAmount), TotalAmount = Money(amount + lateAmount),
-                Method = "Cash",
+                Method = String.Equals(payment.GetValue("paymentMethod", "CASH").ToString(), "CASH", StringComparison.OrdinalIgnoreCase)
+                    ? "Cash" : payment.GetValue("paymentMethod", "").ToString(),
                 Status = bookingClosed ? "Cancelled" : status == "PAID" ? "Confirmed" : status == "DISPUTED" ? "Disputed" : status == "REFUNDED" ? "Refunded" : "Awaiting Owner Confirmation",
-                RefundAvailable = status == "PAID" || status == "DISPUTED"
+                RefundAvailable = status == "PAID" || status == "DISPUTED",
+                DurationHours = booking == null ? 0 : (int)Number(booking, "durationHours"),
+                PaidAt = FormatDate(payment, "paidAt"),
+                ConfirmedAt = FormatDate(payment, "confirmedAt")
             };
         }
 
@@ -95,6 +99,11 @@ namespace UniShare.Controllers
         {
             var value = doc.GetValue(field, BsonNull.Value);
             return value.IsValidDateTime ? (DateTime?)value.ToUniversalTime() : null;
+        }
+        private static string FormatDate(BsonDocument doc, string field)
+        {
+            var value = ReadDate(doc, field);
+            return value.HasValue ? value.Value.ToLocalTime().ToString("MMM dd, yyyy - hh:mm tt", CultureInfo.InvariantCulture) : null;
         }
         private static string Money(double amount) { return "PHP " + amount.ToString("N2", CultureInfo.InvariantCulture); }
     }

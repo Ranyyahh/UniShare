@@ -65,10 +65,13 @@ namespace UniShare.Controllers
             ObjectId bookingObjectId;
             var lateFee = ObjectId.TryParse(id, out bookingObjectId)
                 ? MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingObjectId)).FirstOrDefault() : null;
-            model.PaymentMethod = "Cash";
+            var savedMethod = payment == null ? "CASH" : payment.GetValue("paymentMethod", "CASH").ToString();
+            model.PaymentMethod = String.Equals(savedMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : savedMethod;
             model.PaymentStatus = payment == null ? "UNPAID" : payment.GetValue("status", "UNPAID").ToString();
             var amountValue = payment == null ? BsonNull.Value : payment.GetValue("amount", BsonNull.Value);
             model.PaymentAmount = amountValue.IsNumeric ? amountValue.ToDecimal() : model.RentalFee;
+            model.PaymentPaidAt = PaymentDate(payment, "paidAt");
+            model.PaymentConfirmedAt = PaymentDate(payment, "confirmedAt");
             model.EstimatedLateFee = lateFee != null && lateFee.GetValue("amount", BsonNull.Value).IsNumeric ? lateFee["amount"].ToDecimal() : 0m;
             model.FinalLateFee = lateFee != null && lateFee.GetValue("finalAmount", BsonNull.Value).IsNumeric ? (decimal?)lateFee["finalAmount"].ToDecimal() : null;
             model.LateFeeStatus = lateFee == null ? "" : lateFee.GetValue("status", "").ToString();
@@ -81,6 +84,13 @@ namespace UniShare.Controllers
             model.BackAction = isOwner ? (isPast ? "PastTransactions" : "Ongoing") : "Index";
             model.BackController = isOwner ? "MyListings" : "MyRentals";
             return View(model);
+        }
+
+        private static string PaymentDate(BsonDocument payment, string field)
+        {
+            if (payment == null) return null;
+            var value = payment.GetValue(field, BsonNull.Value);
+            return value.IsValidDateTime ? value.ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy h:mm tt") : null;
         }
 
         [HttpPost, ValidateAntiForgeryToken, VerifiedStudent]
@@ -157,7 +167,7 @@ namespace UniShare.Controllers
             ObjectId ownerId;
             if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return Json(new { ok = false, message = "Please sign in again." });
             var saved = BorrowedItemsService.ConfirmReturnByOwner(ownerId, id);
-            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This rental is not awaiting your return confirmation." });
+            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "The return is not awaiting confirmation, or the rental payment is still unpaid." });
         }
 
         internal static RentalRecordDto MapBooking(BsonDocument booking)
