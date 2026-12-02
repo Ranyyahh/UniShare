@@ -1802,3 +1802,292 @@
         padding: 16px;
     }
 }
+
+/* =========================================
+   CHAT ATTACHMENTS
+========================================= */
+
+.cr-attach-btn {
+    width: 34px;
+    min-width: 34px;
+    padding: 0 !important;
+    font-size: 22px !important;
+    background: #f0f0ff !important;
+    color: #5146e5 !important;
+    border: 1px solid #dce0ff !important;
+    border-radius: 9px !important;
+}
+
+    .cr-attach-btn:hover:not(:disabled) {
+        background: #e5e5ff !important;
+    }
+
+.cr-attachment-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 8px 12px;
+    background: #fff;
+    border-top: 1px solid #edf0f5;
+}
+
+.cr-attachment-preview-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-width: 180px;
+    padding: 7px 10px;
+    border: 1px solid #dce0ef;
+    border-radius: 8px;
+    background: #fafaff;
+    overflow-wrap: anywhere;
+}
+
+    .cr-attachment-preview-item span {
+        font-size: 10px;
+        color: #344054;
+    }
+
+    .cr-attachment-preview-item small {
+        font-size: 9px;
+        color: #8992a5;
+    }
+
+.cr-chat-image {
+    display: block;
+    max-width: 240px;
+    max-height: 220px;
+    object-fit: contain;
+    border-radius: 9px;
+    margin-top: 7px;
+}
+
+.cr-chat-video {
+    display: block;
+    width: 240px;
+    max-width: 100%;
+    border-radius: 9px;
+    margin-top: 7px;
+}
+
+.cr-chat-file {
+    display: block;
+    margin-top: 7px;
+    padding: 9px;
+    border: 1px solid #dce0ef;
+    border-radius: 8px;
+    background: #fff;
+    color: #5146e5;
+    font-size: 10px;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
+
+    .cr-chat-file:hover {
+        background: #f0f0ff;
+        text-decoration: underline;
+    }
+
+.cr-message.mine .cr-chat-file {
+    color: #5146e5;
+}
+
+.cr-seen-status {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: #6b7280;
+    text-align: right;
+}
+
+
+/* =========================================
+   CHAT COMPOSER IMPROVEMENTS
+========================================= */
+
+/* Keep the native file input hidden */
+.cr-composer input[type="file"][hidden] {
+    display: none !important;
+}
+
+/* Make the message box more comfortable to use */
+.cr-composer textarea {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    height: 48px;
+    max-height: 120px;
+    padding: 12px 14px;
+    resize: none;
+    overflow-y: hidden;
+    line-height: 1.5;
+    font-size: 14px;
+    box-sizing: border-box;
+}
+
+/* Keep the attachment button compact */
+.cr-composer .cr-attach-btn {
+    flex: 0 0 42px;
+    width: 42px;
+    min-width: 42px;
+    height: 48px;
+    font-size: 23px !important;
+}
+
+/* Improve the Send button */
+.cr-composer #cr-send {
+    flex: 0 0 82px;
+    min-width: 82px;
+    height: 48px;
+    font-size: 14px;
+}
+
+/* Keep all composer controls aligned */
+.cr-composer {
+    align-items: flex-end;
+    gap: 10px;
+}
+
+/* Unsend message action - UniShare theme */
+.cr-message-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 5px;
+}
+
+.cr-message .cr-unsend-btn {
+    border: none;
+    background: transparent;
+    color: #64748b;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 5px;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: color 0.2s ease, background 0.2s ease;
+}
+
+    .cr-message .cr-unsend-btn:hover {
+        color: #dc2626;
+        background: rgba(220, 38, 38, 0.06);
+    }
+
+    .cr-message .cr-unsend-btn:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+    }
+
+/* =========================================
+   MESSAGE THREE-DOT MENU
+========================================= */
+
+.cr-message-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 4px;
+}
+
+.cr-message-menu {
+    position: relative;
+}
+
+.cr-message-menu-toggle {
+    border: none;
+    background: transparent;
+    color: #64748b;
+    font-family: inherit;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 2px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+    .cr-message-menu-toggle:hover {
+        background: rgba(100, 116, 139, 0.12);
+        color: inherit;
+    }
+
+.cr-message-menu-dropdown {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 5px);
+    z-index: 100;
+    min-width: 120px;
+    padding: 5px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+    .cr-message-menu-dropdown[hidden] {
+        display: none !important;
+    }
+
+.cr-message .cr-unsend-btn {
+    display: block;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: #dc2626;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+    .cr-message .cr-unsend-btn:hover {
+        background: rgba(220, 38, 38, 0.08);
+    }
+
+/* Position message options beside the sent message */
+.cr-message.mine .cr-message-actions {
+    align-self: center;
+    flex: 0 0 auto;
+    margin: 0 0 0 6px;
+}
+
+.cr-message-menu-toggle {
+    font-size: 20px;
+    padding: 4px 6px;
+}
+
+/* Messenger-style vertical three-dot icon */
+.cr-message-menu-toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 28px;
+    height: 32px;
+    padding: 5px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+    .cr-message-menu-toggle span {
+        display: block;
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: #64748b;
+    }
+
+    .cr-message-menu-toggle:hover {
+        background: rgba(100, 116, 139, 0.12);
+    }
+
+        .cr-message-menu-toggle:hover span {
+            background: #334155;
+        }
