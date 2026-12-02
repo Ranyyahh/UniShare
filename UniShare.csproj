@@ -96,6 +96,7 @@
       <HintPath>packages\Snappier.1.0.0\lib\netstandard2.0\Snappier.dll</HintPath>
       <Private>True</Private>
     </Reference>
+    <Reference Include="System.IO.Compression" />
     <Reference Include="ZstdSharp">
       <HintPath>packages\ZstdSharp.Port.0.7.3\lib\net461\ZstdSharp.dll</HintPath>
       <Private>True</Private>
@@ -212,6 +213,7 @@
     <Compile Include="Controllers\NotificationsController.cs" />
     <Compile Include="Controllers\ReportsAnalyticsController.cs" />
     <Compile Include="Controllers\AdminReportsAnalyticsController.cs" />
+    <Compile Include="Services\ChatAttachmentStorageService.cs" />
     <Compile Include="Services\MongoReportDataSource.cs" />
     <Compile Include="Controllers\SalesReportController.cs" />
     <Compile Include="Global.asax.cs">
@@ -283,6 +285,7 @@
     <Content Include="Scripts\admin-student-verification.js" />
     <Content Include="Scripts\bootstrap.js" />
     <Content Include="Scripts\bootstrap.min.js" />
+    <Content Include="Scripts\borrowed-items.js" />
     <Content Include="Scripts\chatroom.js" />
     <Content Include="Scripts\Design.md" />
     <Content Include="Content\fonts\InterVariable.ttf" />
