@@ -5,21 +5,18 @@
 
     var inputCls = "w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:ring-brand transition";
     var errCls = "mt-1 block text-xs text-red-600 font-medium";
-    var days = new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-    var units = new[] { new { V = 1, T = "per hour" }, new { V = 2, T = "per 2 hours" }, new { V = 4, T = "per 4 hours" }, new { V = 8, T = "per 8 hours" } };
+    var days = new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    var units = new[] { new { V = 1, T = "per 1 hour" }, new { V = 2, T = "per 2 hours" }, new { V = 3, T = "per 3 hours" }, new { V = 4, T = "per 4 hours" }, new { V = 6, T = "per 6 hours" }, new { V = 8, T = "per 8 hours" }, new { V = 12, T = "per 12 hours" }, new { V = 24, T = "per 24 hours" } };
     var conditions = new[]
     {
-        new { V = ConditionGrade.LikeNew,  Title = "Like New (9.5-10/10)",  Desc = "Zero scratches, fully responsive buttons, complete casing." },
-        new { V = ConditionGrade.Good,     Title = "Good (8-9/10)",         Desc = "Minor cosmetic wear, 100% operational functionality." },
-        new { V = ConditionGrade.Fair,     Title = "Fair (6.5-7.5/10)",     Desc = "Visible scratches or student markings, working perfectly." },
-        new { V = ConditionGrade.HeavyUse, Title = "Heavy Use (5-6/10)",    Desc = "Aesthetic blemishes; works for exams or quick sessions." }
+        new { V = ConditionGrade.LikeNew,  Title = "Like New",  Desc = "No visible wear; works as expected." },
+        new { V = ConditionGrade.Good,     Title = "Good",      Desc = "Light signs of use; works as expected." },
+        new { V = ConditionGrade.Fair,     Title = "Fair",      Desc = "Visible wear; describe any functional issues." },
+        new { V = ConditionGrade.HeavyUse, Title = "Heavy Use", Desc = "Significant wear; describe any functional issues." }
     };
 }
 
 @* ===== Page-scoped assets (loaded only on this page) ===== *@
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
 <script>
     tailwind.config = {
@@ -98,6 +95,7 @@
                     </p>
                     @Html.ValidationMessage("CategoryId", new { @class = errCls })
                 </div>
+                <div class="mt-5 max-w-xl"><label for="Campus" class="block text-sm font-medium text-slate-700">Campus <span class="text-red-500">*</span></label><select id="Campus" name="Campus" required class="@inputCls mt-1.5"><option value="">Select a campus</option>@foreach (var campus in new[] { "San Bartolome", "San Francisco", "Batasan" }) { <option value="@campus" selected="@(Model.Campus == campus)">@campus</option> }</select>@Html.ValidationMessage("Campus", new { @class = errCls })</div>
             </div>
 
             @* Condition *@
@@ -141,6 +139,14 @@
                     <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please provide a description of the item.</span>
                 </p>
                 @Html.ValidationMessage("Description", new { @class = errCls })
+            </div>
+
+            <div class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="Accessories" class="block text-sm font-semibold text-slate-900">Included Accessories</label>
+                    <input type="text" id="Accessories" name="Accessories" maxlength="500" value="@Model.Accessories" class="@inputCls mt-2" placeholder="e.g. case, charger, cables" />
+                    @Html.ValidationMessage("Accessories", new { @class = errCls })
+                </div>
             </div>
 
             @* Photos *@
@@ -196,22 +202,6 @@
                     @Html.ValidationMessage("Price", new { @class = errCls })
                 </div>
 
-                @* Full day bundle *@
-                <div>
-                    <p class="text-sm font-semibold text-slate-900">Full-Day Rental Option</p>
-                    <label class="mt-2 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-3 cursor-pointer">
-                        <input type="checkbox" id="EnableFullDayBundle" name="EnableFullDayBundle" value="true" checked="@Model.EnableFullDayBundle" class="w-4 h-4 rounded border-slate-300 text-brand focus:ring-brand" />
-                        <input type="hidden" name="EnableFullDayBundle" value="false" />
-                        <span class="flex-1">
-                            <span class="block text-sm font-medium text-slate-900">Enable full day bundle</span>
-                            <span id="bundle-text" class="block text-xs text-slate-600">&#8369;0 / whole day (max 24 hrs)</span>
-                        </span>
-                        <span id="bundle-badge" class="bg-indigo-50 text-brand text-[11px] font-semibold px-2.5 py-1 rounded">Active Bundle</span>
-                    </label>
-                    <p class="mt-2 flex items-center gap-1.5 text-xs text-slate-600">
-                        <i data-lucide="shield" class="w-3.5 h-3.5"></i>UniShare enforces a maximum 24-hour rental period per student booking.
-                    </p>
-                </div>
             </div>
 
             @* Weekly availability *@
@@ -238,7 +228,7 @@
                 <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label for="EarliestHandoverTime" class="block text-xs font-medium text-slate-700">Earliest Handover Time <span class="text-red-500">*</span></label>
-                        <input type="time" id="EarliestHandoverTime" name="EarliestHandoverTime" value="@Model.EarliestHandoverTime" required class="@inputCls mt-1.5" />
+                        <input type="time" id="EarliestHandoverTime" name="EarliestHandoverTime" value="@Model.EarliestHandoverTime" min="06:00" max="21:00" required class="@inputCls mt-1.5" />
                         <p id="earliest-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
                             <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please set an earliest handover time.</span>
                         </p>
@@ -246,7 +236,7 @@
                     </div>
                     <div>
                         <label for="LatestReturnTime" class="block text-xs font-medium text-slate-700">Latest Return Time <span class="text-red-500">*</span></label>
-                        <input type="time" id="LatestReturnTime" name="LatestReturnTime" value="@Model.LatestReturnTime" required class="@inputCls mt-1.5" />
+                        <input type="time" id="LatestReturnTime" name="LatestReturnTime" value="@Model.LatestReturnTime" min="06:00" max="21:00" required class="@inputCls mt-1.5" />
                         <p id="latest-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
                             <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Latest return must be set and after earliest handover.</span>
                         </p>
@@ -284,9 +274,8 @@
     var catErr = document.getElementById('cat-error');
     var descEl = document.getElementById('Description'), descCount = document.getElementById('desc-count');
     var descErr = document.getElementById('desc-error');
-    var priceEl = document.getElementById('Price'), bundleEl = document.getElementById('EnableFullDayBundle');
+    var priceEl = document.getElementById('Price');
     var priceErr = document.getElementById('price-error');
-    var bundleText = document.getElementById('bundle-text'), bundleBadge = document.getElementById('bundle-badge');
     var earliestEl = document.getElementById('EarliestHandoverTime'), earliestErr = document.getElementById('earliest-error');
     var latestEl = document.getElementById('LatestReturnTime'), latestErr = document.getElementById('latest-error');
     var condGroup = document.getElementById('condition-group'), condErr = document.getElementById('cond-error');
@@ -317,10 +306,8 @@
                 if (descErr) descErr.classList.add('hidden');
             }
         }
-        if (priceEl && bundleText && bundleBadge && bundleEl) {
+        if (priceEl) {
             var price = parseFloat(priceEl.value) || 0;
-            bundleText.textContent = '\u20B1' + (price * 2) + ' / whole day (max 24 hrs)';
-            bundleBadge.classList.toggle('hidden', !bundleEl.checked);
             if (price > 0 && price <= 10000) {
                 priceEl.classList.remove('broken-red-border');
                 if (priceErr) priceErr.classList.add('hidden');

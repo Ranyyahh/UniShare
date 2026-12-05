@@ -1,13 +1,10 @@
-﻿@model UniShare.Models.BrowseItemsViewModel
+@model UniShare.Models.BrowseItemsViewModel
 @{
     ViewBag.Title = "Browse Items";
 }
 
 @section Styles {
     <!-- If your _Layout already loads Bootstrap 5 + Bootstrap Icons, remove those two links. -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="@Url.Content("~/Content/items.css")" rel="stylesheet">
@@ -36,11 +33,11 @@
         <div class="d-flex align-items-center gap-3">
             <i class="bi bi-search"></i>
             <div>
-                <span id="banner-title" class="fw-bold" style="font-family:'Plus Jakarta Sans',sans-serif;"></span>
+                <span id="banner-title" class="browse-emphasis"></span>
                 <span id="banner-count" class="ms-2 small text-secondary"></span>
             </div>
         </div>
-        <a href="#" id="back-to-all"><i class="bi bi-arrow-left me-1"></i>Back to all items</a>
+        <a href="@Url.Action("Index", "BrowseItems")" id="back-to-all"><i class="bi bi-arrow-left me-1"></i>Back to all items</a>
     </div>
 
     <!-- Category tabs -->
@@ -63,7 +60,7 @@
         <div class="d-flex align-items-center gap-3 flex-wrap">
             <span class="small text-secondary">
                 <span id="showing-text">Showing <strong>8</strong> items</span>
-                <span id="avail-badge" class="results-badge ms-1">All Available</span>
+                <span id="avail-badge" class="results-badge ms-1">All Items</span>
             </span>
 
             <label class="sort-box mb-0">
@@ -89,19 +86,6 @@
                     <button type="button" id="clear-all" class="clear-all">Clear All</button>
                 </div>
 
-                <!-- Availability -->
-                <div class="filter-group">
-                    <h3>Availability</h3>
-                    <div class="filter-row">
-                        <input class="form-check-input" type="radio" name="availability" id="av-available" value="available" checked>
-                        <label for="av-available"><span class="dot dot-green"></span>Available Now</label>
-                    </div>
-                    <div class="filter-row">
-                        <input class="form-check-input" type="radio" name="availability" id="av-all" value="all">
-                        <label for="av-all"><span class="dot dot-grey"></span>Include Currently Rented</label>
-                    </div>
-                </div>
-
                 <!-- Campus -->
                 <div class="filter-group">
                     <h3>Campus Handover</h3>
@@ -124,7 +108,7 @@
                 <div class="filter-group">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h3 class="mb-0">Rental Rate (PHP)</h3>
-                        <span id="price-label" class="price-range-label">₱0 – ₱100 / day</span>
+                        <span id="price-label" class="price-range-label">₱0 – ₱100 / hr</span>
                     </div>
 
                     <div class="dual-range">
@@ -169,7 +153,7 @@
 
             <div id="empty-state" class="empty-state text-center py-5 d-none">
                 <i class="bi bi-search"></i>
-                <h3 class="h5 fw-bold mt-3">No items found</h3>
+                <h3 class="h5 mt-3 browse-emphasis">No items found</h3>
                 <p class="small text-secondary mb-3">Try changing your search or filters.</p>
                 <button type="button" id="empty-reset" class="btn btn-brand px-4">Clear search &amp; filters</button>
             </div>
@@ -188,99 +172,38 @@
             "use strict";
 
             /* ===================== DATA ===================== */
-            // Static sample data. Replace with Model data / an API call when the backend is ready.
             var DETAILS_URL = "@Url.Action("ItemDetails", "BrowseItems")?id=__ID__";
             var PAGE_SIZE = 8;
-            var PRICE_MIN = 0, PRICE_MAX = 100;
+            var PRICE_MIN = 0, PRICE_MAX = @(Model.Items.Count == 0 ? 100 : Math.Max(100, Math.Ceiling((double)Model.Items.Max(i => i.HourlyRate) / 100) * 100));
+            document.getElementById("range-min").max = PRICE_MAX;
+            document.getElementById("range-max").max = PRICE_MAX;
+            document.getElementById("min-price").max = PRICE_MAX;
+            document.getElementById("max-price").max = PRICE_MAX;
 
-            var CATEGORIES = [
-                { key: "Electronics", label: "Electronics" },
-                { key: "Books", label: "Textbooks & Reviewers" },
-                { key: "School Supplies", label: "School Supplies" },
-                { key: "Sports Equipment", label: "Sports Equipment" },
-                { key: "Other Items", label: "Other Items" }
-            ];
+            var CATEGORIES = @Html.Raw(Json.Encode(new[] { "Electronics & Gadgets", "Books & Learning Materials", "School Supplies", "Clothing & Uniforms", "Sports & Recreation", "Others" }.Select(c => new { key = c, label = c })));
 
-            var CAMPUSES = [
-                { key: "San Bartolome", label: "San Bartolome (Main)" },
-                { key: "Quirino", label: "Quirino Campus" },
-                { key: "San Francisco", label: "San Francisco" },
-                { key: "Batasan", label: "Batasan" }
-            ];
+            var CAMPUSES = @Html.Raw(Json.Encode(new[] { "San Bartolome", "San Francisco", "Batasan" }.Select(c => new { key = c, label = c })));
 
-            var CONDITIONS = ["Like New", "Excellent", "Good", "Fair"];
+            var CONDITIONS = ["Like New", "Good", "Fair", "Heavy Use"];
 
-            var ITEMS = [
-                {
-                    id: 1, name: "Casio fx-991EX ClassWiz Calculator", category: "Electronics", campus: "San Bartolome",
-                    condition: "Like New", hour4: 25, day: 50, rating: 4.9, reviews: 18, available: true, popular: 1, newest: 8,
-                    keywords: "casio scientific calculator fx-991ex classwiz math engineering exam",
-                    desc: "Non-programmable scientific calculator approved for most QCU exams. Fresh batteries and hard case included.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuD43NDeaCI8F4hBx3FLTNk0uwj5y5SboznXM6ER4GsM08TZZDMYIrzZaRAGaSg9FeuvvyaDtKs_TRTmbeoITdxLzKYsJrrGA2RWPzHjD2XQAo965xacYbseOWJFHVDdOrviIMi_331wbAh0tQZCnImV3TbrDl7HiZ4iygl9A8kRdoFJ3jYFMSBY35a-hI4eEmymArheje_VRBYvB-GH0P1HRypI9Q79sU7vurcfl8U"
-                },
-                {
-                    id: 2, name: "Logitech M590 Silent Mouse", category: "Electronics", campus: "Quirino",
-                    condition: "Excellent", hour4: 15, day: 35, rating: 4.8, reviews: 14, available: true, popular: 2, newest: 7,
-                    keywords: "logitech mouse wireless silent bluetooth computer peripheral",
-                    desc: "Quiet-click wireless mouse with Bluetooth and USB receiver. Great for long laptop sessions in the library.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuAeqNCyhCudAPDf6GioorIUM7OJRABvY4OPE7o-AtOSGLSKVTz4eCnYFwLQx447-bdZWiSeoOjyM2qrHU2AAjiH9FGz3J55IlDjOH_D4LNkG35uf6pA6qHlNHtDj1XdJsO2__ZsCtMeafbDSmBklGqyCDvbZDjbyKdLDtwoWM7Hf6eaXsGMSQLpmxhvndzMj0tgm5bXu-4BFpK95tlnl_d8gwGP4o3Q9pNuEtF8LVo"
-                },
-                {
-                    id: 3, name: "Anker 7-in-1 USB-C Hub", category: "Electronics", campus: "San Bartolome",
-                    condition: "Like New", hour4: 20, day: 45, rating: 4.9, reviews: 21, available: true, popular: 3, newest: 6,
-                    keywords: "anker usb hub usb-c adapter hdmi card reader laptop dongle",
-                    desc: "HDMI, USB-A, SD/microSD and USB-C power passthrough. Handy for presentations and project demos.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuA14k44VRTZh1TLEpfoOTL9DDpZqp3lScIsxbMbpQHBR7btU6kSZsMmwzq0n6gHS-pSCHydbiDC8BlRgErvoxGtWvpQWiHlU2ehmU8e2ec6Qp5hAq6mXl3hvmKSw5PWUb8ft1XMj_rXgGBMC9onN-zzBYeAZVIZDQ0N95KU4f_XPIqS5xFkQCQfTNz3pqHoeWjhr4xsfMh2wTnFNxkezqckLoEjGANJx1rP47hW__w"
-                },
-                {
-                    id: 4, name: "SanDisk Extreme 128GB SD Card", category: "Electronics", campus: "Quirino",
-                    condition: "Excellent", hour4: 15, day: 30, rating: 5.0, reviews: 11, available: true, popular: 4, newest: 5,
-                    keywords: "sandisk sd card memory storage dslr camera photography 128gb",
-                    desc: "Fast UHS-I card for DSLR and mirrorless cameras. Formatted and ready to shoot.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuB8kRvGBOF0Ly9h7ENtF1PtW1f9TD-pk0kmcCnP5TU2dvphy8FjuvQSf8JftokhIKIByLa6GCmjmz0Lw37EUyzYvjCp6jo_X-XkpVeG0OFHS97sRELoSkSlJLtT93Gd8XfO-Jtykx_fGDbslIpnJ_bQFRM_e_MuNaf8XbnMK7QGXtOcrcFXWpCEG2AFHtB5QQcoFGseq9Uv0M5kbgSUS03SGc_rpggMWQWo4Z9adXA"
-                },
-                {
-                    id: 5, name: "Sony WH-CH520 Wireless Headset", category: "Electronics", campus: "San Bartolome",
-                    condition: "Excellent", hour4: 30, day: 60, rating: 4.8, reviews: 16, available: true, popular: 5, newest: 4,
-                    keywords: "sony headset headphones wireless bluetooth audio online class",
-                    desc: "Lightweight Bluetooth headset with built-in mic. Good for online classes and group calls.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuBJu54DB8y0iKBOHnb08fQjPnxuvssuqm-yU_h686n07NJgbhp7Z1QyK1Th2Y_-mLUX95z2lgw3JG4p4aJVSQksakOYM-tGaKqOhK4kwwEsrh7_mKtvv0lfFKSk7gpsQvyZRIhCPcxzV36qnr1B0iJxCpa34UWRyHcE-l5L2q6KtSQaJO0pVNxEhHtnqTupgAc4lPrl_-jmKemoAG_FZ5WBtW53ZCRb-TBZsqbv4Q0"
-                },
-                {
-                    id: 6, name: "Rotring 300 Drafting Pencil", category: "School Supplies", campus: "San Bartolome",
-                    condition: "Like New", hour4: 10, day: 20, rating: 4.9, reviews: 9, available: true, popular: 6, newest: 3,
-                    keywords: "rotring drafting pencil engineering architecture t-square mechanical pencil",
-                    desc: "0.5 mm mechanical drafting pencil with a knurled grip. Perfect for plates and technical drawing.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuBASRK8_HeIEBdBkPhK9e9usdsEYGcL3Ff6ZAJ_i-Ks9Yd7l3zd0fim7TV7PEze0EbivXH8EwdnIEBuJmdcJnjY6qNeA8KsuUZbSaK4TkIwTqsX_bII7VHPPkw_qYoPqCrfT1UQ568tFL_ultk_feehMD9tw-xFsYFYtOUs6fsXPs6Li3mEdyBPoS5UD0DTb9mpauycIyDIMbfVWe_qfSurFS4fUpgY9RIG-lv4AVY"
-                },
-                {
-                    id: 7, name: "White Lab Coat (Size M)", category: "Other Items", campus: "Quirino",
-                    condition: "Good", hour4: 20, day: 40, rating: 4.7, reviews: 24, available: true, popular: 7, newest: 2,
-                    keywords: "lab coat laboratory uniform white medtech nursing chemistry",
-                    desc: "Clean, pressed white lab coat, size Medium. Required for most laboratory classes.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuA9WdwOWagw7kH2v-OmWqDqxnUfADFR5p8GfOpPI1FFZ2LTiu3mfxHMb9TlTvcq7xppAN9ixvnWbJ_r9dJLdw65I2XS0UA6z2oyHZxg5Ns5rmGBywtSyXabaUE2x6LeiqGYE49FiybG6D289iNcEPXvAp7O7E8zDvYJs7BowDg5sFRYr17pQ6wYBkYQxtD6hXdqQLLmzyLTVFl4ONN9IDOObCLGtNko-y1aja16pcI"
-                },
-                {
-                    id: 8, name: "Casio fx-991ES PLUS 2nd Ed.", category: "Electronics", campus: "San Bartolome",
-                    condition: "Good", hour4: 20, day: 40, rating: 4.6, reviews: 13, available: true, popular: 8, newest: 1,
-                    keywords: "casio scientific calculator fx-991es plus second edition math exam",
-                    desc: "Reliable scientific calculator with natural textbook display. Light wear on the case, works perfectly.",
-                    img: "https://lh3.googleusercontent.com/aida-public/AB6AXuDJ6LsA9K4An3KGvF56ga1WHFDdSQQlnx94Q8Snfl1yd_PZWnS1HuZibAq01seL1mu_DlDvAy9t2CschJF7iNagN4zLBpmi3-zDnsXp96NRuxdX5J91XiF3SzUb3CadOS4eH_6mIIjLjTBr-WHOvSpHSgekmSeqYJmVmrJCqzGbKs34VDLy-zabxENKjEoIeMrn1clujsUJ0VfPPUxI7aatkvBc7ObEcpMDr7w2g8Y"
-                }
-            ];
+            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.HourlyRate, 0), rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl })));
 
             /* ===================== STATE ===================== */
+            var initialCategory = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Request.QueryString["category"] ?? ""));
+            var initialApplied = defaultApplied();
+            if (CATEGORIES.some(function (category) { return category.key === initialCategory; })) initialApplied.categories = [initialCategory];
+
             var state = {
                 search: "",
                 sort: "popular",
                 view: "grid",
                 page: 1,
                 filtersOpen: false,
-                applied: defaultApplied()
+                applied: initialApplied
             };
 
             function defaultApplied() {
-                return { availability: "available", categories: [], campuses: [], conditions: [], min: PRICE_MIN, max: PRICE_MAX };
+                return { categories: [], campuses: [], conditions: [], min: PRICE_MIN, max: PRICE_MAX };
             }
 
             /* ===================== HELPERS ===================== */
@@ -303,7 +226,7 @@
             }
 
             function priceText(i) {
-                return "₱" + i.hour4 + " / 4 hrs • ₱" + i.day + " / day";
+                return "₱" + Number(i.rate).toFixed(0) + " / hr";
             }
 
 
@@ -330,18 +253,17 @@
             function matches(i, skip) {
                 var a = state.applied;
                 if (!matchesSearch(i)) return false;
-                if (a.availability === "available" && !i.available) return false;
                 if (skip !== "category" && a.categories.length && a.categories.indexOf(i.category) === -1) return false;
                 if (a.campuses.length && a.campuses.indexOf(i.campus) === -1) return false;
                 if (a.conditions.length && a.conditions.indexOf(i.condition) === -1) return false;
-                if (i.day < a.min || i.day > a.max) return false;
+                if (i.rate < a.min || i.rate > a.max) return false;
                 return true;
             }
 
             function sortItems(list) {
                 var s = state.sort;
                 return list.slice().sort(function (a, b) {
-                    if (s === "price") return a.day - b.day;
+                    if (s === "price") return a.rate - b.rate;
                     if (s === "rating") return (b.rating - a.rating) || (b.reviews - a.reviews);
                     if (s === "newest") return b.newest - a.newest;
                     if (s === "relevance") return (relevance(b) - relevance(a)) || (a.popular - b.popular);
@@ -355,7 +277,6 @@
                 a.campuses.forEach(function (c) { chips.push({ label: "Campus: " + campusLabel(c), type: "campuses", value: c }); });
                 a.conditions.forEach(function (c) { chips.push({ label: "Condition: " + c, type: "conditions", value: c }); });
                 if (a.min > PRICE_MIN || a.max < PRICE_MAX) chips.push({ label: "Rate: ₱" + a.min + " – ₱" + a.max, type: "price" });
-                if (a.availability === "all") chips.push({ label: "Including rented", type: "availability" });
                 return chips;
             }
 
@@ -411,7 +332,6 @@
                 hi = Math.max(PRICE_MIN, Math.min(hi, PRICE_MAX));
                 if (lo > hi) { var t = lo; lo = hi; hi = t; }
                 return {
-                    availability: document.querySelector('input[name="availability"]:checked').value,
                     categories: checkedValues("category-filter"),
                     campuses: checkedValues("campus-filter"),
                     conditions: checkedValues("condition-filter"),
@@ -422,7 +342,6 @@
 
             function writeSidebar() {
                 var a = state.applied;
-                document.querySelector('input[name="availability"][value="' + a.availability + '"]').checked = true;
                 ["category-filter", "campus-filter", "condition-filter"].forEach(function (cls) {
                     var list = cls === "category-filter" ? a.categories : cls === "campus-filter" ? a.campuses : a.conditions;
                     Array.prototype.forEach.call(document.querySelectorAll("." + cls), function (el) {
@@ -437,7 +356,7 @@
                 $("max-price").value = hi;
                 $("range-min").value = lo;
                 $("range-max").value = hi;
-                $("price-label").textContent = "₱" + lo + " – ₱" + hi + " / day";
+                $("price-label").textContent = "₱" + lo + " – ₱" + hi + " / hr";
                 var span = PRICE_MAX - PRICE_MIN;
                 $("range-fill").style.left = ((lo - PRICE_MIN) / span * 100) + "%";
                 $("range-fill").style.width = ((hi - lo) / span * 100) + "%";
@@ -464,7 +383,7 @@
                     $("banner-count").textContent = results.length + (results.length === 1 ? " item" : " items") + " found matching your query across QCU campuses";
                 }
 
-                renderTabs(searching || applied);
+                renderTabs(applied);
                 renderChips(chips);
 
                 // Control bar
@@ -472,7 +391,7 @@
                 $("filter-label").textContent = state.filtersOpen ? "Hide Filters" : "Show Filters";
                 $("filter-state").textContent = state.filtersOpen ? "Expanded" : "Collapsed";
                 $("showing-text").innerHTML = "Showing <strong>" + results.length + "</strong> " + (searching ? "matching " : "") + (results.length === 1 ? "item" : "items");
-                $("avail-badge").textContent = a.availability === "available" ? "All Available" : "Incl. Rented";
+                $("avail-badge").textContent = "All Items";
 
                 renderSortOptions(searching);
                 updateSidebarCounts();
@@ -508,14 +427,15 @@
                 return '<div class="' + colClass + '">' +
                     '<article class="item-card">' +
                     '<div class="item-media">' +
-                    '<img src="' + esc(i.img) + '" alt="' + esc(i.name) + '" loading="lazy">' +
+                    (i.img ? '<img src="' + esc(i.img) + '" alt="' + esc(i.name) + '" loading="lazy">' : '<div class="item-photo-empty" role="img" aria-label="No photo uploaded"><i class="bi bi-camera"></i><span>No photo uploaded</span></div>') +
                     '<span class="cond-pill">Condition: ' + esc(i.condition) + '</span>' +
                     (i.available ? '' : '<span class="rented-pill">Rented</span>') +
                     '</div>' +
                     '<div class="item-body">' +
                     '<h3 class="item-title">' + esc(i.name) + '</h3>' +
                     '<div class="item-price">' + priceText(i) + '</div>' +
-                    '<div class="item-rating"><i class="bi bi-star-fill"></i> <strong>' + i.rating.toFixed(1) + '</strong> (' + i.reviews + ' reviews)</div>' +
+                    '<div class="item-campus"><i class="bi bi-geo-alt-fill"></i> ' + esc(i.campus) + ' Campus</div>' +
+                    '<div class="item-rating">' + (i.rating == null ? '<span class="text-secondary">No owner ratings yet</span>' : '<i class="bi bi-star-fill"></i> <strong>' + Number(i.rating).toFixed(1) + '</strong> (' + i.reviews + ' reviews)') + '</div>' +
                     '<a class="btn btn-soft view-details" href="' + DETAILS_URL.replace("__ID__", i.id) + '">View Details <i class="bi bi-arrow-right"></i></a>' +
                     '</div></article></div>';
             }
@@ -681,7 +601,6 @@
                 var chip = getChips()[parseInt(btn.getAttribute("data-chip"), 10)];
                 var a = state.applied;
                 if (chip.type === "price") { a.min = PRICE_MIN; a.max = PRICE_MAX; }
-                else if (chip.type === "availability") { a.availability = "available"; }
                 else { a[chip.type] = a[chip.type].filter(function (v) { return v !== chip.value; }); }
                 state.page = 1;
                 writeSidebar();
@@ -724,3 +643,4 @@
         })();
     </script>
 }
+

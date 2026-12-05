@@ -5,95 +5,118 @@ using System.Globalization;
 using System.Linq;
 using System.Web;
 using System.Web.Mvc;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using UniShare.Models;
+using UniShare.Services;
 
 namespace UniShare.Controllers
 {
+    public class RentalRecordsPageViewModel
+    {
+        public string Title { get; set; }
+        public string ActiveTab { get; set; }
+        public List<RentalRecordDto> Rentals { get; set; }
+    }
+
+    [Authorize]
     public class MyListingsController : Controller
     {
-        private static readonly object _lock = new object();
-        private static List<ListingItemViewModel> _listings;
-
-        internal static List<ListingItemViewModel> GetOrCreateListings()
-        {
-            if (_listings == null)
-            {
-                lock (_lock)
-                {
-                    if (_listings == null)
-                    {
-                        const string img = "~/Content/img/placeholder.png";
-                        _listings = new List<ListingItemViewModel>
-                        {
-                            new ListingItemViewModel { Id = 1, Title = "Casio fx-991EX ClassWiz Scientific Calculator", CategoryLabel = "Electronic Gadgets", CategoryBadge = "Gadgets", CategoryId = 1, ImageUrl = img, Condition = "Like New", ConditionScore = 9.5m, Price = 25, PriceNote = "\u20B150 whole day", Location = "CEA Building Lobby (San Bartolome Campus)", Status = ListingStatus.Available },
-                            new ListingItemViewModel { Id = 2, Title = "Engineering Mechanics: Statics & Dynamics", CategoryLabel = "Books & References", CategoryBadge = "Books", ImageUrl = img, Condition = "Excellent", ConditionScore = 9m, Price = 15, PriceNote = "\u20B130 whole day", Location = "University Library Front Desk", Status = ListingStatus.Available },
-                            new ListingItemViewModel { Id = 3, Title = "Rotring Isograph Junior Pen Set (0.2, 0.3, 0.5)", CategoryLabel = "School Supplies (Drafting)", CategoryBadge = "Drafting", ImageUrl = img, Condition = "Like New", ConditionScore = 10m, Price = 30, PriceNote = "\u20B160 whole day", Location = "CEA Drafting Studio Room 304", Status = ListingStatus.Available },
-                            new ListingItemViewModel { Id = 4, Title = "Casio Calculator Hard Slide-on Case", CategoryLabel = "Electronic Accessories", CategoryBadge = "Accessories", CategoryId = 2, ImageUrl = img, Condition = "Good", ConditionScore = 8m, Price = 10, PriceNote = "Fixed flat rate", Location = "Student Canteen Guard Station", Status = ListingStatus.Rented },
-                            new ListingItemViewModel { Id = 5, Title = "Molten GG7X Official Indoor/Outdoor Basketball", CategoryLabel = "Sports Equipment", CategoryBadge = "Sports", ImageUrl = img, Condition = "Good", ConditionScore = 8.5m, Price = 20, PriceNote = "Standard match ball", Location = "QCU Gymnasium Entrance", Status = ListingStatus.Available }
-                        };
-                    }
-                }
-            }
-            return _listings;
-        }
+        private ObjectId CurrentOwnerId { get { return ObjectId.Parse(User.Identity.Name); } }
 
         // ===================== LIST =====================
 
         // GET: MyListings / Listings
-        public ActionResult Index(bool empty = false)
+        public ActionResult Index()
         {
-            return RedirectToAction("ItemListings", new { empty });
+            return RedirectToAction("ItemListings");
         }
 
         // GET: MyListings/ItemListings
-        // TEMP: /MyListings/ItemListings?empty=true previews the empty state. Remove the parameter once real data is wired up.
-        public ActionResult ItemListings(bool empty = false)
+        public ActionResult ItemListings()
         {
             var vm = new ListingsPageViewModel();
-
-            if (!empty)
-            {
-                lock (_lock)
-                {
-                    vm.Listings = GetOrCreateListings().ToList();
-                }
-            }
+            vm.Listings = MarketplaceService.GetOwnerListings(CurrentOwnerId);
+            var ownerBookings = BookingService.ForOwner(CurrentOwnerId);
+            vm.PendingRequestCount = ownerBookings.Count(x => new[] { "PENDING", "REQUESTED" }
+                .Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
+            vm.ActiveRentalCount = ownerBookings.Count(x => new[] { "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "DISPUTED" }
+                .Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
 
             return View("~/Views/MyListings/ItemListings.cshtml", vm);
         }
 
+        [HttpGet]
+        public ActionResult Details(string id)
+        {
+            var document = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (document == null) return HttpNotFound();
+            return View("~/Views/MyListings/ListingDetails.cshtml", MarketplaceService.ToListing(document));
+        }
+
+        [HttpGet]
+        public ActionResult Ongoing()
+        {
+            BorrowedItemsService.RefreshOverdue(CurrentOwnerId);
+            var rentals = BookingService.ForOwner(CurrentOwnerId)
+                .Where(x => new[] { "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "DISPUTED" }
+                    .Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
+                .Select(MyRentalsController.MapBooking).ToList();
+            return View("~/Views/MyListings/RentalRecords.cshtml", new RentalRecordsPageViewModel { Title = "Ongoing Rentals", ActiveTab = "ongoing", Rentals = rentals });
+        }
+
+        [HttpGet]
+        public ActionResult PastTransactions()
+        {
+            var rentals = BookingService.ForOwner(CurrentOwnerId)
+                .Where(x => new[] { "COMPLETED", "COMPLETE", "RETURNED", "CANCELLED", "CANCELED", "DECLINED", "REJECTED", "EXPIRED" }
+                    .Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
+                .Select(MyRentalsController.MapBooking).ToList();
+            return View("~/Views/MyListings/RentalRecords.cshtml", new RentalRecordsPageViewModel { Title = "Past Transactions", ActiveTab = "past", Rentals = rentals });
+        }
+
         // POST: MyListings/ToggleAvailability/5  (pause / resume)
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult ToggleAvailability(int id)
+        [VerifiedStudent]
+        public ActionResult ToggleAvailability(string id)
         {
-            lock (_lock)
+            var item = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (item != null && !string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase))
             {
-                var item = GetOrCreateListings().FirstOrDefault(l => l.Id == id);
-                if (item != null)
-                {
-                    item.Status = (item.Status == ListingStatus.Available) ? ListingStatus.Paused : ListingStatus.Available;
-                }
+                var next = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ? "PAUSED" : "AVAILABLE";
+                MongoDatabase.Items.UpdateOne(x => x.Id == item.Id && x.OwnerId == CurrentOwnerId,
+                    Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, next).Set(x => x.UpdatedAt, DateTime.UtcNow));
             }
             return RedirectToAction("ItemListings");
         }
 
+        // Keep the earlier action name as an alias while the UI uses ToggleAvailability.
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult ToggleVisibility(string id)
+        {
+            return ToggleAvailability(id);
+        }
+
         // POST: MyListings/Delete   (id comes from the delete dialog's hidden field)
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult Delete(int id)
+        [VerifiedStudent]
+        public ActionResult Delete(string id)
         {
-            lock (_lock)
+            var item = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (item != null)
             {
-                var item = GetOrCreateListings().FirstOrDefault(l => l.Id == id);
-                if (item != null)
+                if (string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(item.Id))
                 {
-                    if (item.Status == ListingStatus.Rented)
-                    {
-                        TempData["Error"] = "Cannot delete a listing with an active rental.";
-                        return RedirectToAction("ItemListings");
-                    }
-                    GetOrCreateListings().Remove(item);
+                    TempData["Error"] = "Cannot delete a listing with an active rental or reservation.";
+                    return RedirectToAction("ItemListings");
+                }
+                var deleted = MongoDatabase.Items.DeleteOne(x => x.Id == item.Id && x.OwnerId == CurrentOwnerId && x.AvailabilityStatus != "RENTED");
+                if (deleted.DeletedCount > 0)
+                {
+                    DeletePhotos(item.Photos);
                     TempData["Message"] = "Listing deleted.";
                 }
+                else TempData["Error"] = "The listing could not be deleted. It may now be rented.";
             }
             return RedirectToAction("ItemListings");
         }
@@ -102,18 +125,17 @@ namespace UniShare.Controllers
 
         // GET: MyListings/Create
         [HttpGet]
+        [VerifiedStudent]
         public ActionResult Create()
         {
-            var model = new CreateListingViewModel
-            {
-                AvailableDays = new List<string> { "Mon", "Tue", "Wed", "Thu", "Fri" }
-            };
+            var model = new CreateListingViewModel();
             PopulateOptions(model);
             return View("~/Views/MyListings/CreateListing.cshtml", model);
         }
 
         // GET: MyListings/CreateListing
         [HttpGet]
+        [VerifiedStudent]
         public ActionResult CreateListing()
         {
             return RedirectToAction("Create");
@@ -121,10 +143,14 @@ namespace UniShare.Controllers
 
         // POST: MyListings/Create
         [HttpPost, ValidateAntiForgeryToken]
+        [VerifiedStudent]
         public ActionResult Create(CreateListingViewModel model)
         {
             ValidatePhotos(GetUploadedFiles(model), 0, 5);
             ValidateSchedule(model);
+            var catOptions = GetCategoryOptions();
+            var selectedCat = model.CategoryId.HasValue ? catOptions.FirstOrDefault(c => c.Id == model.CategoryId.Value) : null;
+            if (selectedCat == null) ModelState.AddModelError("CategoryId", "Choose a valid category.");
 
             if (!ModelState.IsValid)
             {
@@ -132,127 +158,85 @@ namespace UniShare.Controllers
                 return View("~/Views/MyListings/CreateListing.cshtml", model);
             }
 
-            // Save first photo as cover photo
-            string imageUrl = "~/Content/img/placeholder.png";
             var photos = GetUploadedFiles(model);
-            if (photos.Count > 0 && photos[0] != null)
+            List<string> savedPhotos;
+            try
             {
-                try
-                {
-                    var uploadDir = Server.MapPath("~/Uploads");
-                    if (!Directory.Exists(uploadDir))
-                    {
-                        Directory.CreateDirectory(uploadDir);
-                    }
-                    var ext = Path.GetExtension(photos[0].FileName);
-                    if (string.IsNullOrEmpty(ext)) ext = ".jpg";
-                    var fileName = Guid.NewGuid().ToString("N") + ext;
-                    var filePath = Path.Combine(uploadDir, fileName);
-                    photos[0].SaveAs(filePath);
-                    imageUrl = "~/Uploads/" + fileName;
-                }
-                catch
-                {
-                    imageUrl = "~/Content/img/placeholder.png";
-                }
+                savedPhotos = SavePhotos(photos);
+            }
+            catch (IOException)
+            {
+                ModelState.AddModelError("Photos", "The uploaded photos could not be saved. Please try again.");
+                PopulateOptions(model);
+                return View("~/Views/MyListings/CreateListing.cshtml", model);
             }
 
-            var catOptions = GetCategoryOptions();
-            var selectedCat = catOptions.FirstOrDefault(c => c.Id == model.CategoryId);
-            var catLabel = selectedCat != null ? selectedCat.Name : "Academic Supplies";
-            var catBadge = selectedCat != null ? selectedCat.Group : "Supplies";
-
-            var cpOptions = GetCheckpointOptions();
-            var selectedCp = cpOptions.FirstOrDefault(c => c.Value == model.Checkpoint);
-            var location = selectedCp != null ? $"{selectedCp.Name} ({selectedCp.Detail})" : "CEA Building Lobby (San Bartolome Campus)";
-
-            string conditionStr = "Good";
-            decimal conditionScore = 8.5m;
-            if (model.Condition.HasValue)
+            var now = DateTime.UtcNow;
+            var rate = model.Price.GetValueOrDefault();
+            var unitHours = model.PricingUnitHours > 0 ? model.PricingUnitHours : 4;
+            var dailyRate = model.EnableFullDayBundle ? rate * 2 : rate * 24 / unitHours;
+            var item = new ItemDocument
             {
-                switch (model.Condition.Value)
+                Id = ObjectId.GenerateNewId(),
+                OwnerId = CurrentOwnerId,
+                Name = model.ItemName.Trim(),
+                Description = model.Description.Trim(),
+                Category = selectedCat != null ? selectedCat.Name : "Others",
+                Photos = savedPhotos,
+                Condition = ToStoredCondition(model.Condition),
+                AvailabilityStatus = "AVAILABLE",
+                ApprovalStatus = "PENDING",
+                AvailableDays = model.AvailableDays ?? new List<string>(),
+                EarliestHandoverTime = model.EarliestHandoverTime,
+                LatestReturnTime = model.LatestReturnTime,
+                Accessories = model.Accessories,
+                RentalDetails = new ItemRentalDetailsDocument
                 {
-                    case ConditionGrade.LikeNew:
-                        conditionStr = "Like New";
-                        conditionScore = 9.8m;
-                        break;
-                    case ConditionGrade.Good:
-                        conditionStr = "Good";
-                        conditionScore = 8.5m;
-                        break;
-                    case ConditionGrade.Fair:
-                        conditionStr = "Fair";
-                        conditionScore = 7.0m;
-                        break;
-                    case ConditionGrade.HeavyUse:
-                        conditionStr = "Heavy Use";
-                        conditionScore = 5.5m;
-                        break;
-                }
+                    PricePerDay = (double)dailyRate,
+                    DailyRate = (double)dailyRate,
+                    HourlyRate = (double)(rate / unitHours),
+                    PricingUnitHours = unitHours,
+                    SecurityDeposit = (double)model.SecurityDeposit.GetValueOrDefault(),
+                    ReplacementValue = (double)model.ReplacementValue.GetValueOrDefault(),
+                    MinimumRentalDays = 1,
+                    MaximumRentalDays = 7,
+                    EnableFullDayBundle = model.EnableFullDayBundle
+                },
+                Location = new ItemLocationDocument
+                {
+                    Campus = model.Campus.Trim(),
+                    Building = "",
+                    Room = null,
+                    HandoverLocation = SafeTrim(model.HandoverLocation).Length > 0 ? SafeTrim(model.HandoverLocation) : SafeTrim(model.Campus)
+                },
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            try
+            {
+                MongoDatabase.Items.InsertOne(item);
+            }
+            catch (MongoException)
+            {
+                DeletePhotos(savedPhotos);
+                ModelState.AddModelError("", "The listing could not be saved. Check the database connection and try again.");
+                PopulateOptions(model);
+                return View("~/Views/MyListings/CreateListing.cshtml", model);
             }
 
-            var rate = model.Price ?? 0;
-            var priceNote = model.EnableFullDayBundle ? $"\u20B1{(rate * 2):0.##} whole day" : "Fixed rate";
-
-            int newId;
-            lock (_lock)
-            {
-                var list = GetOrCreateListings();
-                newId = list.Count > 0 ? list.Max(x => x.Id) + 1 : 1;
-                list.Insert(0, new ListingItemViewModel
-                {
-                    Id = newId,
-                    Title = model.ItemName,
-                    CategoryLabel = catLabel,
-                    CategoryBadge = catBadge,
-                    ImageUrl = imageUrl,
-                    Condition = conditionStr,
-                    ConditionScore = conditionScore,
-                    Price = rate,
-                    PerHours = model.PricingUnitHours > 0 ? model.PricingUnitHours : 4,
-                    PriceNote = priceNote,
-                    Location = location,
-                    Status = ListingStatus.Available,
-                    // store the handover times
-                    EarliestHandoverTime = model.EarliestHandoverTime,
-                    LatestReturnTime = model.LatestReturnTime,
-                    CategoryId = model.CategoryId ?? 1,
-                    Description = model.Description,
-                    EnableFullDayBundle = model.EnableFullDayBundle,
-                    AvailableDays = new List<string>(model.AvailableDays ?? new List<string>()),
-                    Checkpoint = selectedCp != null ? selectedCp.Value : "cea-lobby"
-                });
-            }
-
-            return RedirectToAction("Created", new { id = newId });
+            return RedirectToAction("Created", new { id = item.Id.ToString() });
         }
 
         // GET: MyListings/Created/5  (success screen shown after Create)
         [HttpGet]
-        public ActionResult Created(int id)
+        public ActionResult Created(string id)
         {
-            ListingItemViewModel item;
-            lock (_lock)
-            {
-                item = GetOrCreateListings().FirstOrDefault(l => l.Id == id);
-            }
-
+            var document = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (document == null) return HttpNotFound();
+            var item = MarketplaceService.ToListing(document);
             if (item == null)
-            {
-                item = new ListingItemViewModel
-                {
-                    Id = id,
-                    Title = "Academic Course Gear",
-                    CategoryLabel = "Electronic Gadgets",
-                    CategoryBadge = "Gadgets",
-                    ImageUrl = "~/Content/img/placeholder.png",
-                    Condition = "Like New",
-                    Price = 25,
-                    PerHours = 4,
-                    PriceNote = "\u20B150 whole day",
-                    Location = "CEA Building Lobby (San Bartolome Campus)"
-                };
-            }
+                return HttpNotFound();
 
             decimal? wholeDayPrice = null;
             if (item.PriceNote != null && item.PriceNote.Contains("whole day"))
@@ -263,16 +247,17 @@ namespace UniShare.Controllers
             var vm = new ListingCreatedViewModel
             {
                 Id = item.Id,
-                ListingCode = $"QCU-EL-{item.Id + 8840}",
+                ListingCode = "QCU-" + item.Id.Substring(item.Id.Length - 6).ToUpperInvariant(),
                 ItemName = item.Title,
                 CategoryBadge = item.CategoryLabel ?? item.CategoryBadge,
-                Campus = "San Bartolome",
+                Campus = document.Location != null ? document.Location.Campus : null,
                 Condition = item.Condition,
                 ImageUrl = item.ImageUrl,
                 Price = item.Price,
                 PerHours = item.PerHours,
                 WholeDayPrice = wholeDayPrice,
-                AvailabilityText = $"Available Weekdays {FormatTimeForDisplay(item.EarliestHandoverTime)} \u2013 {FormatTimeForDisplay(item.LatestReturnTime)}",
+                AvailabilityText = (item.AvailableDays == null || item.AvailableDays.Count == 0 ? "Schedule not provided" : string.Join(", ", item.AvailableDays)) +
+                    (string.IsNullOrWhiteSpace(item.EarliestHandoverTime) || string.IsNullOrWhiteSpace(item.LatestReturnTime) ? "" : " · " + FormatTimeForDisplay(item.EarliestHandoverTime) + " – " + FormatTimeForDisplay(item.LatestReturnTime)),
                 Location = item.Location
             };
 
@@ -283,7 +268,8 @@ namespace UniShare.Controllers
 
         // GET: MyListings/Edit/5
         [HttpGet]
-        public ActionResult Edit(int id)
+        [VerifiedStudent]
+        public ActionResult Edit(string id)
         {
             var model = LoadEditModel(id);
             if (model == null)
@@ -295,109 +281,161 @@ namespace UniShare.Controllers
 
         // POST: MyListings/Edit/5
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult Edit(int id, EditListingViewModel model)
+        [VerifiedStudent]
+        public ActionResult Edit(string id, EditListingViewModel model)
         {
             model.Id = id;
             var original = LoadEditModel(id);
             if (original == null)
                 return HttpNotFound();
 
-            var kept = model.KeptPhotoIds ?? new List<int>();
+            var validPhotoIds = new HashSet<int>(original.ExistingPhotos.Select(p => p.Id));
+            var kept = (model.KeptPhotoIds ?? new List<int>()).Where(validPhotoIds.Contains).Distinct().ToList();
 
-            ValidatePhotos(GetUploadedFiles(model), kept.Count, 10);
+            ValidatePhotos(GetUploadedFiles(model), kept.Count, 10, false);
             ValidateSchedule(model);
+            var validCategory = model.CategoryId.HasValue && GetCategoryOptions().Any(c => c.Id == model.CategoryId.Value);
+            if (!validCategory) ModelState.AddModelError("CategoryId", "Choose a valid category.");
 
             if (!ModelState.IsValid)
             {
                 model.Status = original.Status;
                 model.CoverImageUrl = original.CoverImageUrl;
                 model.PriceSummary = original.PriceSummary;
-                model.CategoryApprovalNote = original.CategoryApprovalNote;
-                model.ExamSuitabilityLabel = original.ExamSuitabilityLabel;
-                model.ExamSuitabilityBadge = original.ExamSuitabilityBadge;
-                model.ExamSuitabilityNote = original.ExamSuitabilityNote;
                 model.ExistingPhotos = original.ExistingPhotos.Where(p => kept.Contains(p.Id)).ToList();
                 PopulateOptions(model);
                 return View("~/Views/MyListings/EditListing.cshtml", model);
             }
 
-            // Update the in-memory item
-            lock (_lock)
+            var existing = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (existing == null) return HttpNotFound();
+            if (string.Equals(existing.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(existing.Id))
             {
-                var item = GetOrCreateListings().FirstOrDefault(l => l.Id == id);
-                if (item != null)
-                {
-                    item.Title = model.ItemName;
-                    item.Description = model.Description;
-                    item.CategoryId = model.CategoryId ?? item.CategoryId;
-                    item.EnableFullDayBundle = model.EnableFullDayBundle;
-                    item.AvailableDays = new List<string>(model.AvailableDays ?? new List<string>());
-                    item.EarliestHandoverTime = model.EarliestHandoverTime;
-                    item.LatestReturnTime = model.LatestReturnTime;
-                    item.Checkpoint = model.Checkpoint;
-                    var cat = GetCategoryOptions().FirstOrDefault(c => c.Id == model.CategoryId);
-                    if (cat != null)
-                    {
-                        item.CategoryLabel = cat.Name;
-                        item.CategoryBadge = cat.Group;
-                    }
-
-                    if (model.Condition.HasValue)
-                    {
-                        switch (model.Condition.Value)
-                        {
-                            case ConditionGrade.LikeNew:
-                                item.Condition = "Like New";
-                                item.ConditionScore = 9.8m;
-                                break;
-                            case ConditionGrade.Good:
-                                item.Condition = "Good";
-                                item.ConditionScore = 8.5m;
-                                break;
-                            case ConditionGrade.Fair:
-                                item.Condition = "Fair";
-                                item.ConditionScore = 7.0m;
-                                break;
-                            case ConditionGrade.HeavyUse:
-                                item.Condition = "Heavy Use";
-                                item.ConditionScore = 5.5m;
-                                break;
-                        }
-                    }
-
-                    item.Price = model.Price ?? 0;
-                    item.PerHours = model.PricingUnitHours > 0 ? model.PricingUnitHours : 4;
-                    item.PriceNote = model.EnableFullDayBundle
-                        ? $"\u20B1{((model.Price ?? 0) * 2):0.##} whole day"
-                        : "Fixed flat rate";
-
-                    var cp = GetCheckpointOptions().FirstOrDefault(c => c.Value == model.Checkpoint);
-                    if (cp != null)
-                    {
-                        item.Location = $"{cp.Name} ({cp.Detail})";
-                    }
-
-                    // If new photo was uploaded, save it
-                    var newFiles = GetUploadedFiles(model);
-                    if (newFiles.Count > 0 && newFiles[0] != null)
-                    {
-                        try
-                        {
-                            var uploadDir = Server.MapPath("~/Uploads");
-                            if (!Directory.Exists(uploadDir)) Directory.CreateDirectory(uploadDir);
-                            var ext = Path.GetExtension(newFiles[0].FileName);
-                            if (string.IsNullOrEmpty(ext)) ext = ".jpg";
-                            var fileName = Guid.NewGuid().ToString("N") + ext;
-                            newFiles[0].SaveAs(Path.Combine(uploadDir, fileName));
-                            item.ImageUrl = "~/Uploads/" + fileName;
-                        }
-                        catch { }
-                    }
-                }
+                TempData["Error"] = "A listing cannot be changed during an active rental or reservation.";
+                return RedirectToAction("ItemListings");
             }
 
-            TempData["Message"] = "Listing updated.";
+            var category = GetCategoryOptions().FirstOrDefault(c => c.Id == model.CategoryId);
+            var retainedPhotos = (existing.Photos ?? new List<string>()).Where((photo, index) => kept.Contains(index + 1)).ToList();
+            List<string> addedPhotos;
+            try { addedPhotos = SavePhotos(GetUploadedFiles(model)); }
+            catch (IOException)
+            {
+                ModelState.AddModelError("Photos", "The uploaded photos could not be saved. Please try again.");
+                model.ExistingPhotos = original.ExistingPhotos.Where(p => kept.Contains(p.Id)).ToList();
+                PopulateOptions(model);
+                return View("~/Views/MyListings/EditListing.cshtml", model);
+            }
+            var newPhotos = retainedPhotos.Concat(addedPhotos).ToList();
+            var price = model.Price.GetValueOrDefault();
+            var unitHours = model.PricingUnitHours > 0 ? model.PricingUnitHours : 4;
+            var dailyRate = model.EnableFullDayBundle ? price * 2 : price * 24 / unitHours;
+            var requiresReview = string.Equals(existing.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase) ||
+                (string.Equals(existing.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
+                 HasImportantChanges(existing, model, category.Name, newPhotos, price, unitHours, dailyRate));
+            var update = Builders<ItemDocument>.Update
+                .Set(x => x.Name, model.ItemName.Trim())
+                .Set(x => x.Description, model.Description.Trim())
+                .Set(x => x.Category, category != null ? category.Name : "Others")
+                .Set(x => x.Condition, ToStoredCondition(model.Condition))
+                .Set(x => x.Photos, newPhotos)
+                .Set(x => x.AvailableDays, model.AvailableDays ?? new List<string>())
+                .Set(x => x.EarliestHandoverTime, model.EarliestHandoverTime)
+                .Set(x => x.LatestReturnTime, model.LatestReturnTime)
+                .Set(x => x.Accessories, model.Accessories)
+                .Set(x => x.RentalDetails, new ItemRentalDetailsDocument
+                {
+                    PricePerDay = (double)dailyRate, DailyRate = (double)dailyRate,
+                    HourlyRate = (double)(price / unitHours), PricingUnitHours = unitHours,
+                    SecurityDeposit = (double)model.SecurityDeposit.GetValueOrDefault(),
+                    ReplacementValue = (double)model.ReplacementValue.GetValueOrDefault(),
+                    MinimumRentalDays = 1, MaximumRentalDays = 7,
+                    EnableFullDayBundle = model.EnableFullDayBundle
+                })
+                .Set(x => x.Location, new ItemLocationDocument
+                {
+                    Campus = SafeTrim(model.Campus),
+                    Building = SafeTrim(model.Building),
+                    Room = string.IsNullOrWhiteSpace(model.Room) ? null : model.Room.Trim(),
+                    HandoverLocation = SafeTrim(model.HandoverLocation).Length > 0 ? SafeTrim(model.HandoverLocation) : SafeTrim(model.Campus)
+                })
+                .Set(x => x.UpdatedAt, DateTime.UtcNow);
+            if (requiresReview)
+            {
+                update = update.Set(x => x.ApprovalStatus, "PENDING")
+                    .Unset(x => x.ApprovalRejectionReason)
+                    .Unset(x => x.ApprovalReviewedAt)
+                    .Unset(x => x.ApprovalReviewedBy);
+            }
+            var result = MongoDatabase.Items.UpdateOne(x => x.Id == existing.Id && x.OwnerId == CurrentOwnerId && x.AvailabilityStatus != "RENTED", update);
+            if (result.MatchedCount == 0)
+            {
+                DeletePhotos(addedPhotos);
+                TempData["Error"] = "The listing was not updated. It may have changed or be rented.";
+                return RedirectToAction("ItemListings");
+            }
+            DeletePhotos((existing.Photos ?? new List<string>()).Except(newPhotos));
+
+            TempData["Message"] = requiresReview
+                ? "Listing changes submitted for admin review. The listing will remain hidden until approved."
+                : "Listing updated.";
             return RedirectToAction("ItemListings");
+        }
+
+        private static bool HasImportantChanges(ItemDocument existing, EditListingViewModel model, string category,
+            IList<string> photos, decimal price, int unitHours, decimal dailyRate)
+        {
+            var details = existing.RentalDetails ?? new ItemRentalDetailsDocument();
+            var location = existing.Location ?? new ItemLocationDocument();
+            var oldDays = (existing.AvailableDays ?? new List<string>()).OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+            var newDays = (model.AvailableDays ?? new List<string>()).OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
+            return !string.Equals(existing.Name, model.ItemName.Trim(), StringComparison.Ordinal) ||
+                !string.Equals(existing.Description, model.Description.Trim(), StringComparison.Ordinal) ||
+                !string.Equals(existing.Category, category, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(existing.Condition, ToStoredCondition(model.Condition), StringComparison.OrdinalIgnoreCase) ||
+                !(existing.Photos ?? new List<string>()).SequenceEqual(photos, StringComparer.OrdinalIgnoreCase) ||
+                Math.Abs(details.HourlyRate - (double)(price / unitHours)) > 0.0001 ||
+                Math.Abs(details.DailyRate - (double)dailyRate) > 0.0001 ||
+                Math.Abs(details.SecurityDeposit - (double)model.SecurityDeposit.GetValueOrDefault()) > 0.0001 ||
+                Math.Abs(details.ReplacementValue - (double)model.ReplacementValue.GetValueOrDefault()) > 0.0001 ||
+                details.PricingUnitHours != unitHours || details.EnableFullDayBundle != model.EnableFullDayBundle ||
+                !oldDays.SequenceEqual(newDays, StringComparer.OrdinalIgnoreCase) ||
+                !string.Equals(existing.EarliestHandoverTime, model.EarliestHandoverTime, StringComparison.Ordinal) ||
+                !string.Equals(existing.LatestReturnTime, model.LatestReturnTime, StringComparison.Ordinal) ||
+                !string.Equals(existing.Accessories, model.Accessories, StringComparison.Ordinal) ||
+                !string.Equals(location.Campus, SafeTrim(model.Campus), StringComparison.Ordinal) ||
+                !string.Equals(location.Building, SafeTrim(model.Building), StringComparison.Ordinal) ||
+                !string.Equals(location.Room, string.IsNullOrWhiteSpace(model.Room) ? null : model.Room.Trim(), StringComparison.Ordinal) ||
+                !string.Equals(location.HandoverLocation, SafeTrim(model.HandoverLocation), StringComparison.Ordinal);
+        }
+
+        private static string SafeTrim(string value) { return (value ?? "").Trim(); }
+
+        private static string NormalizeCampus(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "San Bartolome";
+            var campus = value.Trim();
+            if (campus.IndexOf("San Francisco", StringComparison.OrdinalIgnoreCase) >= 0) return "San Francisco";
+            if (campus.IndexOf("Batasan", StringComparison.OrdinalIgnoreCase) >= 0) return "Batasan";
+            return "San Bartolome";
+        }
+
+        private static List<string> NormalizeAvailableDays(IEnumerable<string> values)
+        {
+            var days = new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+            var normalized = (values ?? Enumerable.Empty<string>()).Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(value => days.FirstOrDefault(day => day.StartsWith(value.Trim().Substring(0, Math.Min(3, value.Trim().Length)), StringComparison.OrdinalIgnoreCase)))
+                .Where(day => day != null).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return normalized.Count > 0 ? normalized : new List<string> { "Mon", "Tue", "Wed", "Thu", "Fri" };
+        }
+
+        private static bool HasBlockingBooking(ObjectId itemId)
+        {
+            BookingService.ExpirePending();
+            var activeStatuses = new[] { "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "DISPUTED" };
+            var filter = Builders<BsonDocument>.Filter.Eq("itemId", itemId) &
+                         Builders<BsonDocument>.Filter.In("status", activeStatuses);
+            return MongoDatabase.Bookings.Find(filter).Limit(1).Any() || MongoDatabase.Rentals.Find(filter).Limit(1).Any();
         }
 
         private static string FormatTimeForDisplay(string value)
@@ -416,10 +454,10 @@ namespace UniShare.Controllers
                 .Where(f => f != null && f.ContentLength > 0).ToList();
         }
 
-        private void ValidatePhotos(List<HttpPostedFileBase> newFiles, int keptCount, int maxMb)
+        private void ValidatePhotos(List<HttpPostedFileBase> newFiles, int keptCount, int maxMb, bool requireAtLeastOne = true)
         {
             int total = keptCount + newFiles.Count;
-            if (total == 0)
+            if (requireAtLeastOne && total == 0)
                 ModelState.AddModelError("Photos", "Keep or upload at least one photo.");
             else if (total > 4)
                 ModelState.AddModelError("Photos", "A listing can have up to 4 photos.");
@@ -433,30 +471,33 @@ namespace UniShare.Controllers
                 ModelState.AddModelError("AvailableDays", "Select at least one handover day.");
 
             TimeSpan from, to;
+            if (TimeSpan.TryParse(model.EarliestHandoverTime, out from) && from < new TimeSpan(6, 0, 0))
+                ModelState.AddModelError("EarliestHandoverTime", "Earliest handover cannot be before 6:00 AM.");
+            if (TimeSpan.TryParse(model.LatestReturnTime, out to) && to > new TimeSpan(21, 0, 0))
+                ModelState.AddModelError("LatestReturnTime", "Latest return cannot be after 9:00 PM.");
             if (TimeSpan.TryParse(model.EarliestHandoverTime, out from) &&
                 TimeSpan.TryParse(model.LatestReturnTime, out to) && to <= from)
                 ModelState.AddModelError("LatestReturnTime", "Latest return must be after the earliest handover.");
         }
 
         // Load existing data for Edit page
-        private static EditListingViewModel LoadEditModel(int id)
+        private EditListingViewModel LoadEditModel(string id)
         {
-            ListingItemViewModel item;
-            lock (_lock)
-            {
-                item = GetOrCreateListings().FirstOrDefault(l => l.Id == id);
-            }
-
-            if (item == null) return null;
+            var document = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (document == null) return null;
+            var item = MarketplaceService.ToListing(document);
 
             int catId = item.CategoryId > 0 ? item.CategoryId : 1;
-            var cat = GetCategoryOptions().FirstOrDefault(c => c.Id == catId || c.Name.Equals(item.CategoryLabel, StringComparison.OrdinalIgnoreCase));
+            var canonicalCategory = ItemCategoryCatalog.Normalize(item.CategoryLabel);
+            var cat = GetCategoryOptions().FirstOrDefault(c => c.Name.Equals(canonicalCategory, StringComparison.OrdinalIgnoreCase));
             if (cat != null) catId = cat.Id;
 
             ConditionGrade cond = ConditionGrade.Good;
             if (item.Condition != null)
             {
-                if (item.Condition.IndexOf("Like New", StringComparison.OrdinalIgnoreCase) >= 0) cond = ConditionGrade.LikeNew;
+                if (item.Condition.IndexOf("Like New", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    item.Condition.IndexOf("Excellent", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    item.Condition.IndexOf("New", StringComparison.OrdinalIgnoreCase) >= 0) cond = ConditionGrade.LikeNew;
                 else if (item.Condition.IndexOf("Fair", StringComparison.OrdinalIgnoreCase) >= 0) cond = ConditionGrade.Fair;
                 else if (item.Condition.IndexOf("Heavy", StringComparison.OrdinalIgnoreCase) >= 0) cond = ConditionGrade.HeavyUse;
             }
@@ -469,56 +510,95 @@ namespace UniShare.Controllers
                 ItemName = item.Title,
                 CategoryId = catId,
                 Condition = cond,
-                Description = item.Description ?? "Official QCU compliant equipment in great condition. Perfect for engineering, math, and coursework sessions. Maintained carefully with high performance.",
+                Description = item.Description ?? "",
                 Price = item.Price,
                 PricingUnitHours = item.PerHours,
+                ReplacementValue = item.ReplacementValue,
+                SecurityDeposit = item.SecurityDeposit,
+                Accessories = item.Accessories,
                 EnableFullDayBundle = item.EnableFullDayBundle || fullDay,
-                AvailableDays = item.AvailableDays != null && item.AvailableDays.Count > 0 ? new List<string>(item.AvailableDays) : new List<string> { "Mon", "Tue", "Wed", "Thu", "Fri" },
-                EarliestHandoverTime = item.EarliestHandoverTime,
-                LatestReturnTime = item.LatestReturnTime ?? "17:30",
-                Checkpoint = item.Checkpoint ?? "cea-lobby",
+                AvailableDays = NormalizeAvailableDays(item.AvailableDays),
+                EarliestHandoverTime = string.IsNullOrWhiteSpace(item.EarliestHandoverTime) ? "08:00" : item.EarliestHandoverTime,
+                LatestReturnTime = string.IsNullOrWhiteSpace(item.LatestReturnTime) ? "17:30" : item.LatestReturnTime,
+                Campus = NormalizeCampus(document.Location != null ? document.Location.Campus : null),
+                Building = document.Location != null ? document.Location.Building : null,
+                Room = document.Location != null ? document.Location.Room : null,
+                HandoverLocation = document.Location != null && !string.IsNullOrWhiteSpace(document.Location.HandoverLocation)
+                    ? document.Location.HandoverLocation : NormalizeCampus(document.Location != null ? document.Location.Campus : null),
                 Status = item.Status,
                 CoverImageUrl = item.ImageUrl,
                 PriceSummary = $"\u20B1{item.Price:0.##} / {item.PerHours} hrs ({(fullDay ? "\u20B1" + (item.Price * 2).ToString("0.##") + " whole day" : item.PriceNote)})",
-                CategoryApprovalNote = "College of Engineering & Architecture (CEA) approved.",
-                ExamSuitabilityLabel = "PRC & QCU Exam Legal",
-                ExamSuitabilityBadge = "Non-Programmable",
-                ExamSuitabilityNote = "Verified against latest PRC non-programmable list for 2024\u20132025.",
-                ExistingPhotos = new List<ListingPhotoViewModel>
+                ExistingPhotos = (document.Photos ?? new List<string>()).Select((photo, index) => new ListingPhotoViewModel
                 {
-                    new ListingPhotoViewModel { Id = 101, Url = item.ImageUrl, Label = "Cover Photo", Caption = "Angle: Main Front Setup" },
-                    new ListingPhotoViewModel { Id = 102, Url = item.ImageUrl, Label = "Detail View", Caption = "Screen and Buttons" }
-                }
+                    Id = index + 1, Url = MarketplaceService.ToImageUrl(photo),
+                    Label = index == 0 ? "Cover Photo" : "Photo " + (index + 1), Caption = "Listing photo"
+                }).ToList()
             };
+        }
+
+        private List<string> SavePhotos(IEnumerable<HttpPostedFileBase> files)
+        {
+            var saved = new List<string>();
+            var uploadDir = Server.MapPath("~/Uploads");
+            Directory.CreateDirectory(uploadDir);
+            try
+            {
+                foreach (var file in files ?? Enumerable.Empty<HttpPostedFileBase>())
+                {
+                    if (file == null || file.ContentLength <= 0) continue;
+                    var extension = Path.GetExtension(Path.GetFileName(file.FileName)).ToLowerInvariant();
+                    if (!new[] { ".jpg", ".jpeg", ".png", ".webp" }.Contains(extension))
+                        throw new IOException("Unsupported image format.");
+                    var fileName = Guid.NewGuid().ToString("N") + extension;
+                    file.SaveAs(Path.Combine(uploadDir, fileName));
+                    saved.Add(fileName);
+                }
+                return saved;
+            }
+            catch { DeletePhotos(saved); throw; }
+        }
+
+        private void DeletePhotos(IEnumerable<string> photos)
+        {
+            var uploadDir = Server.MapPath("~/Uploads");
+            foreach (var photo in photos ?? Enumerable.Empty<string>())
+            {
+                if (string.IsNullOrWhiteSpace(photo) || photo.Contains("/") || photo.Contains("\\") || !Directory.Exists(uploadDir)) continue;
+                var fileName = Path.GetFileName(photo);
+                Guid generatedName;
+                if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(fileName), "N", out generatedName)) continue;
+                var path = Path.Combine(uploadDir, fileName);
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            }
+        }
+
+        private static string ToStoredCondition(ConditionGrade? condition)
+        {
+            switch (condition.GetValueOrDefault(ConditionGrade.Good))
+            {
+                case ConditionGrade.LikeNew: return "LIKE_NEW";
+                case ConditionGrade.Good: return "GOOD";
+                case ConditionGrade.Fair: return "FAIR";
+                default: return "HEAVY_USE";
+            }
         }
 
         internal static List<CategoryOptionViewModel> GetCategoryOptions()
         {
             return new List<CategoryOptionViewModel>
             {
-                new CategoryOptionViewModel { Id = 1, Name = "Electronic Gadgets",          Group = "Gadgets" },
-                new CategoryOptionViewModel { Id = 2, Name = "Electronic Accessories",      Group = "Accessories" },
-                new CategoryOptionViewModel { Id = 3, Name = "Books & References",          Group = "Books" },
-                new CategoryOptionViewModel { Id = 4, Name = "School Supplies (Drafting)",  Group = "School Supplies" },
-                new CategoryOptionViewModel { Id = 5, Name = "Sports Equipment",            Group = "Sports" },
-                new CategoryOptionViewModel { Id = 6, Name = "Other Items",                 Group = "Other" }
-            };
-        }
-
-        internal static List<CheckpointOptionViewModel> GetCheckpointOptions()
-        {
-            return new List<CheckpointOptionViewModel>
-            {
-                new CheckpointOptionViewModel { Value = "cea-lobby",     Name = "CEA Building Lobby",            Detail = "San Bartolome Campus \u2022 Main Gate 1 Access",   IconName = "building-2", Feature = "Guard Desk CCTV Active" },
-                new CheckpointOptionViewModel { Value = "library-front", Name = "University Library Front",      Detail = "San Bartolome Campus \u2022 2nd Floor Mezzanine",  IconName = "library",    Feature = "Quiet Zone Turnstiles" },
-                new CheckpointOptionViewModel { Value = "canteen-guard", Name = "Student Canteen Guard Station", Detail = "San Bartolome Campus \u2022 Gazebo Area",        IconName = "store",      Feature = "High Foot Traffic Zone" }
+                new CategoryOptionViewModel { Id = 1, Name = "Electronics & Gadgets", Group = "Electronics & Gadgets" },
+                new CategoryOptionViewModel { Id = 2, Name = "Books & Learning Materials", Group = "Books & Learning Materials" },
+                new CategoryOptionViewModel { Id = 3, Name = "School Supplies", Group = "School Supplies" },
+                new CategoryOptionViewModel { Id = 4, Name = "Clothing & Uniforms", Group = "Clothing & Uniforms" },
+                new CategoryOptionViewModel { Id = 5, Name = "Sports & Recreation", Group = "Sports & Recreation" },
+                new CategoryOptionViewModel { Id = 6, Name = "Others", Group = "Others" }
             };
         }
 
         internal static void PopulateOptions(CreateListingViewModel model)
         {
             model.Categories = GetCategoryOptions();
-            model.Checkpoints = GetCheckpointOptions();
         }
     }
 }
