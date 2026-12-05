@@ -10,6 +10,15 @@
         var form = document.getElementById('cr-form');
         var input = document.getElementById('cr-input');
         var send = document.getElementById('cr-send');
+        // Expanded video viewer
+        var videoModal = document.getElementById('cr-video-modal');
+        var expandedVideo = document.getElementById('cr-expanded-video');
+        var videoClose = document.getElementById('cr-video-close');
+        var videoBackdrop = document.getElementById('cr-video-backdrop');
+        var videoFilename = document.getElementById('cr-video-filename');
+        var attachButton = document.getElementById('cr-attach');
+        var attachmentInput = document.getElementById('cr-attachments');
+        var attachmentPreview = document.getElementById('cr-attachment-preview');
         var selectedId = page.getAttribute('data-initial-id') || '';
         var selectedThread = null;
         var lastMessageId = '';
@@ -17,6 +26,92 @@
 
         function prop(obj, upper, lower) { return obj ? (obj[upper] !== undefined ? obj[upper] : obj[lower]) : undefined; }
         function text(value) { return value == null ? '' : String(value); }
+        function selectedFiles() {
+            return attachmentInput ? Array.prototype.slice.call(attachmentInput.files) : [];
+        }
+
+        function updateSendButton() {
+            var hasText = input && input.value.trim().length > 0;
+            var hasFiles = selectedFiles().length > 0;
+
+            if (send) {
+                send.disabled = !selectedId || (!hasText && !hasFiles) || isSending;
+            }
+        }
+
+        function clearAttachments() {
+            if (attachmentInput) attachmentInput.value = '';
+
+            if (attachmentPreview) {
+                attachmentPreview.innerHTML = '';
+                attachmentPreview.hidden = true;
+            }
+
+            updateSendButton();
+        }
+
+        function renderAttachmentPreview() {
+            if (!attachmentPreview || !attachmentInput) return;
+
+            var files = selectedFiles();
+
+            attachmentPreview.innerHTML = '';
+            attachmentPreview.hidden = files.length === 0;
+
+            files.forEach(function (file) {
+                var entry = make('div', 'cr-attachment-preview-item');
+
+                entry.appendChild(make('span', '', file.name));
+
+                var size = (file.size / (1024 * 1024)).toFixed(2);
+                entry.appendChild(make('small', '', size + ' MB'));
+
+                attachmentPreview.appendChild(entry);
+            });
+
+            updateSendButton();
+        }
+
+        function validateSelectedFiles(files) {
+            var allowedExtensions = [
+                'jpg', 'jpeg', 'png', 'gif', 'webp',
+                'mp4', 'webm',
+                'pdf', 'doc', 'docx', 'xls', 'xlsx',
+                'ppt', 'pptx', 'txt'
+            ];
+
+            if (files.length > 5) {
+                toast('You can attach up to 5 files per message.', true);
+                return false;
+            }
+
+            var totalSize = 0;
+
+            for (var i = 0; i < files.length; i++) {
+                var file = files[i];
+                totalSize += file.size;
+
+                if (file.size > 10 * 1024 * 1024) {
+                    toast('Each attachment must be 10 MB or smaller.', true);
+                    return false;
+                }
+
+                var extension = file.name.split('.').pop().toLowerCase();
+
+                if (allowedExtensions.indexOf(extension) === -1) {
+                    toast('This file type is not supported.', true);
+                    return false;
+                }
+            }
+
+            if (totalSize > 25 * 1024 * 1024) {
+                toast('The combined attachment size cannot exceed 25 MB.', true);
+                return false;
+            }
+
+            return true;
+        }
+
         function make(tag, className, value) {
             var node = document.createElement(tag);
             if (className) node.className = className;
@@ -51,6 +146,7 @@
             selectedThread = null;
             lastMessageId = '';
             if (send) send.disabled = true;
+            if (attachButton) attachButton.disabled = true;
             if (input) {
                 input.disabled = true;
                 input.placeholder = 'Select a conversation first...';
@@ -84,11 +180,18 @@
             }
             if (status) status.textContent = 'About: ' + itemName;
         }
+        function getMessageState(messages) {
+            return messages.map(function (message) {
+                return text(prop(message, 'Id', 'id')) + ':' +
+                    (!!prop(message, 'IsUnsent', 'isUnsent')) + ':' +
+                    (!!prop(message, 'IsSeen', 'isSeen'));
+            }).join('|');
+        }
         function renderMessages(thread, forceScroll) {
             var messages = prop(thread, 'Messages', 'messages') || [];
-            var newestId = messages.length ? text(prop(messages[messages.length - 1], 'Id', 'id')) : '';
+            var messageState = getMessageState(messages);
             var nearBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
-            var shouldScroll = forceScroll || newestId !== lastMessageId || nearBottom;
+            var shouldScroll = forceScroll || messageState !== lastMessageId || nearBottom;
             history.innerHTML = '';
             if (!messages.length) {
                 history.appendChild(make('div', 'cr-no-results', 'Start the conversation with a message about this item.'));
@@ -103,19 +206,160 @@
                         history.appendChild(dateRow);
                     }
                     var mine = !!prop(message, 'Mine', 'mine');
+                    var isUnsent = !!prop(message, 'IsUnsent', 'isUnsent');
+
                     var row = make('div', 'cr-message ' + (mine ? 'mine' : 'theirs'));
+
+                    if (isUnsent) {
+                        row.classList.add('is-unsent');
+                    }
                     if (!mine) row.appendChild(make('span', 'cr-avatar lavender', text(prop(thread, 'Initials', 'initials'))));
                     var bubble = make('div');
-                    bubble.appendChild(make('p', '', text(prop(message, 'Text', 'text'))));
+
+                    var messageText = text(prop(message, 'Text', 'text'));
+
+                    if (isUnsent) {
+                        bubble.appendChild(make('p', 'cr-unsent-notice', 'This message was unsent.'));
+                    }
+                    else {
+                        if (messageText) {
+                            bubble.appendChild(make('p', '', messageText));
+                        }
+
+                        var attachments = prop(message, 'Attachments', 'attachments') || [];
+
+                        attachments.forEach(function (attachment) {
+                            var attachmentType = text(
+                                prop(attachment, 'Type', 'type')
+                            );
+
+                            var attachmentUrl = text(
+                                prop(attachment, 'Url', 'url')
+                            );
+
+                            var fileName = text(
+                                prop(attachment, 'FileName', 'fileName')
+                            );
+
+                            if (!attachmentUrl) return;
+
+                            if (attachmentType === 'image') {
+                                var image = make('img', 'cr-chat-image');
+                                image.src = attachmentUrl;
+                                image.alt = fileName;
+                                image.loading = 'lazy';
+
+                                bubble.appendChild(image);
+                            }
+                            else if (attachmentType === 'video') {
+                                var video = make('video', 'cr-chat-video');
+                                video.src = attachmentUrl;
+                                video.controls = true;
+                                video.playsInline = true;
+                                video.preload = 'metadata';
+
+                                bubble.appendChild(video);
+                            }
+                            else {
+                                var link = make('a', 'cr-chat-file', fileName || 'Download attachment');
+
+                                link.href = attachmentUrl;
+                                link.setAttribute('download', fileName || 'attachment');
+
+                                bubble.appendChild(link);
+                            }
+                        });
+                    }
+
                     var time = make('small');
                     time.appendChild(make('time', '', text(prop(message, 'Time', 'time'))));
                     bubble.appendChild(time);
+
+                    var isSeen = !!prop(message, 'IsSeen', 'isSeen');
+
+                    if (mine && !isUnsent && isSeen) {
+                        bubble.appendChild(make('small', 'cr-seen-status', 'Seen'));
+                    }
+                    if (mine && !isUnsent) {
+                        var messageId = text(prop(message, 'Id', 'id'));
+
+                        var actions = make('div', 'cr-message-actions');
+
+                        var menuWrapper = make('div', 'cr-message-menu');
+
+                        var menuToggle = make('button', 'cr-message-menu-toggle', '');
+                        menuToggle.innerHTML = '<span></span><span></span><span></span>';
+                        menuToggle.type = 'button';
+                        menuToggle.setAttribute('aria-label', 'Message options');
+
+                        var menuDropdown = make('div', 'cr-message-menu-dropdown');
+                        menuDropdown.hidden = true;
+
+                        var unsendButton = make('button', 'cr-unsend-btn', 'Unsend');
+                        unsendButton.type = 'button';
+
+                        menuToggle.addEventListener('click', function () {
+                            menuDropdown.hidden = !menuDropdown.hidden;
+                        });
+
+                        unsendButton.addEventListener('click', function () {
+                            menuDropdown.hidden = true;
+                            unsendMessage(messageId, unsendButton);
+                        });
+
+                        menuDropdown.appendChild(unsendButton);
+                        menuWrapper.appendChild(menuToggle);
+                        menuWrapper.appendChild(menuDropdown);
+                        actions.appendChild(menuWrapper);
+
+                    }
                     row.appendChild(bubble);
+
+                    if (mine && !isUnsent && actions) {
+                        row.appendChild(actions);
+                    }
+
                     history.appendChild(row);
                 });
             }
-            lastMessageId = newestId;
+            lastMessageId = messageState;
             if (shouldScroll) history.scrollTop = history.scrollHeight;
+        }
+
+        function unsendMessage(messageId, button) {
+            var confirmed = window.confirm(
+                'Unsend this message? Its text and attachments will be removed for everyone in this conversation.'
+            );
+
+            if (!confirmed) {
+                return;
+            }
+
+            button.disabled = true;
+
+            var formData = new FormData();
+            formData.append('id', messageId);
+
+            var token = form.querySelector('input[name="__RequestVerificationToken"]');
+
+            if (token) {
+                formData.append('__RequestVerificationToken', token.value);
+            }
+
+            api(page.getAttribute('data-unsend-url'), {
+                method: 'POST',
+                credentials: 'same-origin',
+                body: formData
+            })
+                .then(function () {
+                    toast('This message was unsent.', false);
+
+                    return loadThread(selectedId, false);
+                })
+                .catch(function (error) {
+                    toast(error.message || 'The message could not be unsent.', true);
+                    button.disabled = false;
+                });
         }
         function loadThread(id, forceScroll) {
             if (!id) return Promise.resolve();
@@ -130,8 +374,23 @@
                 if (person) person.textContent = text(prop(thread, 'With', 'with')) || 'Student';
                 if (avatar) avatar.textContent = text(prop(thread, 'Initials', 'initials')) || 'ST';
                 setItem(thread);
-                renderMessages(thread, forceScroll);
+
+                var messages = prop(thread, 'Messages', 'messages') || [];
+
+                var messageState = getMessageState(messages);
+
+                var shouldRenderMessages =
+                    forceScroll ||
+                    messageState !== lastMessageId ||
+                    !history.dataset.hasRendered;
+
+                if (shouldRenderMessages) {
+                    renderMessages(thread, forceScroll);
+                    history.dataset.hasRendered = 'true';
+                }
+
                 if (send) send.disabled = false;
+                if (attachButton) attachButton.disabled = false;
                 if (input) {
                     input.disabled = false;
                     input.placeholder = 'Type a message...';
@@ -190,6 +449,7 @@
         function selectConversation(id) {
             selectedId = id;
             lastMessageId = '';
+            history.dataset.hasRendered = '';
             Array.prototype.forEach.call(list.children, function (button) {
                 button.classList.toggle('selected', button.getAttribute('data-id') === selectedId);
             });
@@ -228,27 +488,103 @@
                 input.focus();
             });
         });
-        input.addEventListener('input', function () { send.disabled = !selectedId || !input.value.trim() || isSending; });
+
+        input.addEventListener('input', updateSendButton);
+
+
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                if (event.isComposing) return;
+
+                event.preventDefault();
+
+                if (send && !send.disabled) {
+                    form.requestSubmit(send);
+                }
+            }
+        });
+
+
+        if (attachButton && attachmentInput) {
+            attachButton.addEventListener('click', function () {
+                if (!selectedId || isSending) return;
+                attachmentInput.click();
+            });
+
+            attachmentInput.addEventListener('change', function () {
+                var files = selectedFiles();
+
+                if (!validateSelectedFiles(files)) {
+                    clearAttachments();
+                    return;
+                }
+
+                renderAttachmentPreview();
+            });
+        }
+
+
         form.addEventListener('submit', function (event) {
             event.preventDefault();
-            var body = new URLSearchParams();
+
+            var files = selectedFiles();
+            var messageText = input.value.trim();
+
+            if (!selectedId || isSending) return;
+            if (!messageText && !files.length) return;
+
+            if (files.length && !validateSelectedFiles(files)) return;
+
+            var body = new FormData();
+
             body.append('id', selectedId);
-            body.append('text', input.value);
-            var token = form.querySelector('input[name="__RequestVerificationToken"]');
-            if (token) body.append('__RequestVerificationToken', token.value);
-            if (!selectedId || !input.value.trim() || isSending) return;
+            body.append('text', messageText);
+
+            var token = form.querySelector(
+                'input[name="__RequestVerificationToken"]'
+            );
+
+            if (token) {
+                body.append('__RequestVerificationToken', token.value);
+            }
+
+            files.forEach(function (file) {
+                body.append('attachments', file);
+            });
+
             isSending = true;
-            send.disabled = true;
-            api(page.getAttribute('data-send-url'), {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString()
-            }).then(function (data) {
+            updateSendButton();
+
+            if (attachButton) attachButton.disabled = true;
+
+            api(
+                page.getAttribute(
+                    files.length ? 'data-upload-url' : 'data-send-url'
+                ),
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: body
+                }
+            ).then(function () {
                 input.value = '';
-                input.dispatchEvent(new Event('input'));
+                clearAttachments();
+
                 return loadThread(selectedId, true).then(loadConversations);
-            }).catch(function (error) { toast(error.message, true); })
-              .then(function () { isSending = false; send.disabled = !selectedId || !input.value.trim(); });
+            }).catch(function (error) {
+                toast(error.message, true);
+            }).then(function () {
+                isSending = false;
+
+                if (attachButton) {
+                    attachButton.disabled = !selectedId;
+                }
+
+                updateSendButton();
+            });
         });
+
+
         document.getElementById('cr-back').addEventListener('click', function () {
             var inbox = document.querySelector('.cr-inbox');
             if (inbox) inbox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -258,7 +594,6 @@
         if (notice) toast(notice, true);
         loadConversations();
         window.setInterval(function () {
-            if (selectedId) loadThread(selectedId, false).catch(function () { });
             loadConversations();
         }, 6000);
     });
