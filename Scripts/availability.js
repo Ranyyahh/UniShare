@@ -11,7 +11,7 @@
     var cfg = modal.dataset;
 
     var dayNumbers = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-    var availableDays = (cfg.availableDays || "").split(",").map(function (d) { return dayNumbers[d]; }).filter(function (d) { return d !== undefined; });
+    var availableDays = (cfg.availableDays || "").split(",").map(function (d) { return dayNumbers[d.trim().slice(0, 3)]; }).filter(function (d) { return d !== undefined; });
     var MAX_MONTHS_AHEAD = 3;
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var cal = { y: 0, m: 0, sel: null };

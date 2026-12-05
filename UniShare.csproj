@@ -96,6 +96,7 @@
       <HintPath>packages\Snappier.1.0.0\lib\netstandard2.0\Snappier.dll</HintPath>
       <Private>True</Private>
     </Reference>
+    <Reference Include="System.IO.Compression" />
     <Reference Include="ZstdSharp">
       <HintPath>packages\ZstdSharp.Port.0.7.3\lib\net461\ZstdSharp.dll</HintPath>
       <Private>True</Private>
@@ -192,6 +193,7 @@
     <Compile Include="App_Start\FilterConfig.cs" />
     <Compile Include="App_Start\RouteConfig.cs" />
     <Compile Include="Controllers\AccountController.cs" />
+    <Compile Include="Controllers\HomepageController.cs" />
     <Compile Include="Controllers\VerificationController.cs" />
     <Compile Include="Controllers\AdminController.cs" />
     <Compile Include="Controllers\AdminDashboardController.cs" />
@@ -212,6 +214,7 @@
     <Compile Include="Controllers\NotificationsController.cs" />
     <Compile Include="Controllers\ReportsAnalyticsController.cs" />
     <Compile Include="Controllers\AdminReportsAnalyticsController.cs" />
+    <Compile Include="Services\ChatAttachmentStorageService.cs" />
     <Compile Include="Services\MongoReportDataSource.cs" />
     <Compile Include="Controllers\SalesReportController.cs" />
     <Compile Include="Global.asax.cs">
@@ -253,7 +256,11 @@
     <Content Include="Content\bootstrap-theme.min.css" />
     <Content Include="Content\bootstrap.css" />
     <Content Include="Content\bootstrap.min.css" />
+    <Content Include="Content\css\glyphicons.css" />
+    <Content Include="Content\css\homepage.css" />
     <Content Include="Content\engineering-mechanics-statics.jpg" />
+    <Content Include="Content\images\unishare-logo-text.svg" />
+    <Content Include="Content\images\unishare-logo.svg" />
     <Content Include="Content\Site.css" />
     <Content Include="Content\css\glyphicons.css" />
     <Content Include="Content\css\homepage.css" />
@@ -285,6 +292,7 @@
     <Content Include="Scripts\admin-student-verification.js" />
     <Content Include="Scripts\bootstrap.js" />
     <Content Include="Scripts\bootstrap.min.js" />
+    <Content Include="Scripts\borrowed-items.js" />
     <Content Include="Scripts\chatroom.js" />
     <Content Include="Scripts\Design.md" />
     <Content Include="Content\fonts\InterVariable.ttf" />
@@ -371,6 +379,8 @@
     <Content Include="Views\UserManagement\Index.cshtml" />
     <Content Include="Views\MyRentals\Details.cshtml" />
     <Content Include="Views\MyRentals\History.cshtml" />
+    <Content Include="Views\Homepage\Index.cshtml" />
+    <Content Include="Views\Shared\_HomepageLayout.cshtml" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="App_Data\" />

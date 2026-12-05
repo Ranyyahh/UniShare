@@ -1,3 +1,10 @@
+@font-face {
+    font-family: 'Plus Jakarta Sans';
+    src: url('../fonts/PlusJakartaSans-Variable.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+}
+
 /* CSS Variables */
 :root {
     --bg-dark: #0b1120;
@@ -229,9 +236,23 @@ nav {
     width: max-content;
 }
 
-.card-1 { top: 10%; left: 10%; animation: float 6s ease-in-out infinite; }
-.card-2 { bottom: 15%; right: 5%; animation: float 8s ease-in-out infinite reverse; }
-.card-3 { top: 40%; right: 15%; animation: float 7s ease-in-out infinite 1s; }
+.card-1 {
+    top: 8%;
+    left: 2%;
+    animation: float 6s ease-in-out infinite;
+}
+
+.card-2 {
+    bottom: 5%;
+    right: 0;
+    animation: float 8s ease-in-out infinite reverse;
+}
+
+.card-3 {
+    top: 35%;
+    right: 30%;
+    animation: float 7s ease-in-out infinite 1s;
+}
 
 /* --- ORGANIZED FEATURES GRID --- */
 .features-section {
@@ -527,4 +548,19 @@ footer .logo-image {
     .cta h2 { font-size: 32px; }
     .product-card-float img { width: 100px; height: 100px; }
     .visual-bg-circle { width: 300px; height: 300px; }
+    .card-1 {
+        top: 0;
+        left: 0;
+    }
+
+    .card-2 {
+        bottom: 0;
+        left: 0;
+        right: auto;
+    }
+
+    .card-3 {
+        top: 35%;
+        right: 0;
+    }
 }

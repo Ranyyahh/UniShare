@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Web.Mvc;
 using MongoDB.Bson;
@@ -23,100 +24,332 @@ namespace UniShare.Controllers
         }
 
         [HttpGet]
-        public ActionResult Data(string period = "monthly")
+        public ActionResult Data(string from = null, string to = null, string status = "", string reportType = "all", string period = "monthly")
         {
-            if (!new[] { "daily", "weekly", "monthly", "yearly" }.Contains((period ?? "").ToLowerInvariant()))
+            DateTime? fromDate, toDate;
+            if (!TryDate(from, out fromDate) || !TryDate(to, out toDate) || (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value))
+                return new HttpStatusCodeResult(400, "Choose a valid date range.");
+            var selectedType = (reportType ?? "all").Trim().ToLowerInvariant();
+            if (!new[] { "all", "rentals", "bookings", "payments", "item-performance", "late-returns", "disputes" }.Contains(selectedType))
+                return new HttpStatusCodeResult(400, "Choose a valid report.");
+            var selectedPeriod = (period ?? "monthly").Trim().ToLowerInvariant();
+            if (!new[] { "daily", "weekly", "monthly", "yearly" }.Contains(selectedPeriod))
                 return new HttpStatusCodeResult(400, "Choose a valid reporting period.");
+            var selectedStatus = (status ?? "").Trim();
+
             try
             {
-                var usersFilter = Builders<UserDocument>.Filter.Eq(x => x.VerificationStatus, "APPROVED") &
-                                  Builders<UserDocument>.Filter.Eq(x => x.Status, "ACTIVE") &
-                                  Builders<UserDocument>.Filter.Ne(x => x.Role, "ADMIN");
-                var verifiedUsers = (int)MongoDatabase.Users.CountDocuments(usersFilter);
-                var items = MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.Empty)
-                    .Project(x => new ItemDocument { Id = x.Id, Name = x.Name, ApprovalStatus = x.ApprovalStatus }).ToList();
-                var bookingProjection = Builders<BsonDocument>.Projection.Include("_id").Include("requestId")
-                    .Include("itemId").Include("itemName").Include("status").Include("createdAt").Include("requestedAt")
-                    .Include("startDate").Include("borrowerId").Include("renterId").Include("ownerId");
-                var bookings = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).Project(bookingProjection).ToList()
-                    .GroupBy(BookingKey, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                var bookingDocuments = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+                var bookings = bookingDocuments
+                    .GroupBy(RecordKey, StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToList();
+                var legacyRentals = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+                var bookingCollectionCount = MongoDatabase.Bookings.CountDocuments(Builders<BsonDocument>.Filter.Empty);
+                var rentalCollectionCount = MongoDatabase.Rentals.CountDocuments(Builders<BsonDocument>.Filter.Empty);
+                var legacyBookingKeys = new HashSet<string>(bookings.SelectMany(IdentityKeys), StringComparer.OrdinalIgnoreCase);
+                var canonicalRows = bookings.Select(x => ToRow(x, "booking", "BOOKING"))
+                    .Concat(legacyRentals.Where(x => !IdentityKeys(x).Any(legacyBookingKeys.Contains)).Select(x => ToRow(x, "rental", "LEGACY RENTAL")))
+                    .GroupBy(x => x["id"].ToString(), StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToList();
+
+                var bookingRows = bookingDocuments.Select(x => ToRow(x, "booking", "BOOKING")).ToList();
+                var rentalRows = FilterRows(canonicalRows, fromDate, toDate, selectedStatus);
+                bookingRows = FilterRows(bookingRows, fromDate, toDate, selectedStatus);
+
+                var paymentDocs = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+                var bookingById = bookingDocuments.Where(x => x.GetValue("_id", BsonNull.Value).IsObjectId)
+                    .ToDictionary(x => x["_id"].AsObjectId.ToString(), x => x, StringComparer.OrdinalIgnoreCase);
+                var payments = paymentDocs.Select(x => PaymentRow(x, bookingById)).ToList();
+                var paymentRows = FilterRows(payments, fromDate, toDate, selectedStatus);
+
+                var itemDocs = MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.Empty).ToList();
+                var itemNames = itemDocs.ToDictionary(x => x.Id.ToString(), x => String.IsNullOrWhiteSpace(x.Name) ? "Untitled item" : x.Name, StringComparer.OrdinalIgnoreCase);
+                var paidByBooking = paymentDocs.Where(x => Status(x) == "PAID")
+                    .GroupBy(x => IdText(x, "bookingId"), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(x => x.Key, x => Number(x.OrderByDescending(y => ReadDate(y, "paidAt", "createdAt")).First(), "amount"), StringComparer.OrdinalIgnoreCase);
+                var performance = PerformanceRows(rentalRows, itemNames, paidByBooking);
+
+                var lateRows = LateRows(legacyRentals);
+                lateRows = FilterRows(lateRows, fromDate, toDate, selectedStatus);
+
+                var disputeDocs = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+                var disputeBookingIds = new HashSet<string>(disputeDocs.SelectMany(IdentityKeys), StringComparer.OrdinalIgnoreCase);
+                var disputes = disputeDocs.Select(x => DisputeRow(x, bookingById))
+                    .Concat(bookings.Where(x => Status(x) == "DISPUTED" && !disputeBookingIds.Contains(IdText(x, "_id"))).Select(x => ToRow(x, "dispute", "LEGACY DISPUTE")))
+                    .ToList();
+                disputes = FilterRows(disputes, fromDate, toDate, selectedStatus);
+
+                var filteredItems = itemDocs.Where(x => InRange(x.CreatedAt, fromDate, toDate) &&
+                    MatchesStatus(String.IsNullOrWhiteSpace(x.ApprovalStatus) ? "UNKNOWN" : x.ApprovalStatus, selectedStatus)).ToList();
                 var listingStatuses = new
                 {
-                    pending = items.Count(x => StatusIs(x.ApprovalStatus, "PENDING")),
-                    approved = items.Count(x => StatusIs(x.ApprovalStatus, "APPROVED")),
-                    rejected = items.Count(x => StatusIs(x.ApprovalStatus, "REJECTED")),
-                    total = items.Count
+                    pending = filteredItems.Count(x => StatusIs(x.ApprovalStatus, "PENDING")),
+                    approved = filteredItems.Count(x => StatusIs(x.ApprovalStatus, "APPROVED")),
+                    rejected = filteredItems.Count(x => StatusIs(x.ApprovalStatus, "REJECTED")),
+                    unknown = filteredItems.Count(x => String.IsNullOrWhiteSpace(x.ApprovalStatus)),
+                    total = filteredItems.Count
                 };
-                var rentalsByDate = bookings.Select(x => new { booking = x, date = ReadDate(x, "createdAt") ?? ReadDate(x, "requestedAt") ?? ReadDate(x, "startDate") })
-                    .Where(x => x.date.HasValue).GroupBy(x => Bucket(x.date.Value, period.ToLowerInvariant()))
+                var rentalsByDate = rentalRows.Where(x => !String.IsNullOrEmpty(x["date"].ToString()))
+                    .Select(x => new { date = DateTime.ParseExact(x["date"].ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture), row = x })
+                    .GroupBy(x => Bucket(x.date, selectedPeriod))
                     .OrderBy(x => x.Key).Select(x => new { label = x.Key.ToString("yyyy-MM-dd"), count = x.Count() }).ToList();
-                var itemNames = items.ToDictionary(x => x.Id.ToString(), x => x.Name ?? "Untitled item", StringComparer.OrdinalIgnoreCase);
-                var topItems = bookings.Where(x => !ExcludedStatuses.Contains(Status(x)))
-                    .GroupBy(x => x.GetValue("itemId", BsonNull.Value).ToString())
-                    .Select(g => new { name = itemNames.ContainsKey(g.Key) ? itemNames[g.Key] : g.First().GetValue("itemName", "Unknown item").ToString(), count = g.Count() })
-                    .OrderByDescending(x => x.count).ThenBy(x => x.name).Take(10).ToList();
-
-                var userCounts = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
-                foreach (var booking in bookings)
-                {
-                    var renter = IdValue(booking, "borrowerId", "renterId");
-                    var owner = IdValue(booking, "ownerId");
-                    AddCount(userCounts, renter, 0);
-                    AddCount(userCounts, owner, 1);
-                }
-                var userIds = userCounts.Keys.Select(TryObjectId).Where(x => x.HasValue).Select(x => x.Value).ToList();
-                var userNames = MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, userIds)).ToList()
-                    .ToDictionary(x => x.Id.ToString(), x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim(), StringComparer.OrdinalIgnoreCase);
-                var activity = userCounts.Select(x => new { user = userNames.ContainsKey(x.Key) && userNames[x.Key].Length > 0 ? userNames[x.Key] : "User " + x.Key.Substring(0, Math.Min(6, x.Key.Length)), renting = x.Value[0], borrowing = x.Value[1] })
-                    .OrderByDescending(x => x.renting + x.borrowing).Take(12).ToList();
+                var topItems = rentalRows.Where(x => !ExcludedStatuses.Contains(x["status"].ToString().ToUpperInvariant()))
+                    .GroupBy(x => x["itemKey"].ToString(), StringComparer.OrdinalIgnoreCase)
+                    .Select(g => new { name = itemNames.ContainsKey(g.Key) ? itemNames[g.Key] : g.First()["item"].ToString(), count = g.Count() }).OrderByDescending(x => x.count).ThenBy(x => x.name).Take(10).ToList();
+                var activity = ActivityRows(rentalRows);
+                var statusOptions = bookingDocuments.Select(Status).Concat(paymentDocs.Select(Status)).Concat(disputeDocs.Select(Status))
+                    .Concat(legacyRentals.Select(Status)).Concat(itemDocs.Select(x => (x.ApprovalStatus ?? "").Trim().ToUpperInvariant()))
+                    .Concat(new[] { "LATE", "OVERDUE", "UNKNOWN" }).Where(x => x.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
 
                 return Json(new
                 {
-                    cards = new { platformRevenue = (decimal?)null, totalRentals = bookings.Count, totalUsers = verifiedUsers, totalItems = items.Count },
-                    revenueAvailable = false,
-                    revenueNote = "Platform fees or commission are not recorded in the current payment data.",
+                    cards = new { rentals = rentalRows.Count, bookings = bookingRows.Count, payments = paymentRows.Count,
+                        lateReturns = lateRows.Count, disputes = disputes.Count, itemPerformance = performance.Count },
+                    reconciliation = new { bookingRecords = bookingCollectionCount, legacyRentalRecords = rentalCollectionCount,
+                        matchedLegacyRecords = legacyRentals.Count(x => IdentityKeys(x).Any(legacyBookingKeys.Contains)),
+                        uniqueRentalTransactions = canonicalRows.Count },
+                    rows = new { rentals = rentalRows, bookings = bookingRows, payments = paymentRows,
+                        itemPerformance = performance, lateReturns = lateRows, disputes = disputes },
                     rentalsByDate, listingStatuses, topItems, activity,
-                    activityNote = "Renting counts requests initiated by the renter. Borrowing counts transactions for which the user is the item owner.",
-                    period = period.ToLowerInvariant()
+                    bookingStatuses = StatusCounts(bookingRows), paymentStatuses = StatusCounts(paymentRows),
+                    lateReturnStatuses = StatusCounts(lateRows), disputeStatuses = StatusCounts(disputes),
+                    statusOptions, period = selectedPeriod
                 }, JsonRequestBehavior.AllowGet);
             }
-            catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is FormatException)
+            catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is FormatException || ex is KeyNotFoundException || ex is ArgumentException)
             {
                 Response.StatusCode = 503;
                 return Json(new { error = "Analytics could not be loaded. Check the database connection and try again." }, JsonRequestBehavior.AllowGet);
             }
         }
 
-        private static string BookingKey(BsonDocument booking) { return booking.GetValue("_id", booking.GetValue("requestId", BsonNull.Value)).ToString(); }
-        private static string Status(BsonDocument booking) { return booking.GetValue("status", "").ToString().Trim().ToUpperInvariant(); }
-        private static bool StatusIs(string status, string expected) { return string.Equals(status, expected, StringComparison.OrdinalIgnoreCase); }
-        private static string IdValue(BsonDocument doc, params string[] fields)
+        private static Dictionary<string, object> ToRow(BsonDocument doc, string type, string source)
         {
-            foreach (var field in fields) { var v = doc.GetValue(field, BsonNull.Value); if (!v.IsBsonNull && !string.IsNullOrWhiteSpace(v.ToString())) return v.ToString(); }
-            return null;
+            var amount = Number(doc, "estimatedFee", Number(doc, "rentalFee", Number(doc, "totalFee", Number(doc, "amount", 0))));
+            return new Dictionary<string, object>
+            {
+                { "type", type }, { "id", FirstText(doc, "requestId", "_id") },
+                { "date", DateText(ReadDate(doc, "createdAt", "requestedAt", "startDate")) },
+                { "item", FirstText(doc, "itemName", "name", "itemId", "Rental item") },
+                { "itemKey", FirstText(doc, "itemId", "itemName", "Rental item") },
+                { "bookingKey", FirstText(doc, "bookingId", "_id") },
+                { "renter", FirstText(doc, "borrowerId", "renterId") }, { "owner", FirstText(doc, "ownerId") },
+                { "status", String.IsNullOrWhiteSpace(Status(doc)) ? "UNKNOWN" : Status(doc) },
+                { "amount", amount }, { "source", source },
+                { "category", FirstText(doc, "category", "disputeCategory", "—") },
+                { "details", FirstText(doc, "details", "disputeDetails", "") },
+                { "dueDate", "" }, { "returnedDate", "" }, { "bookings", 0 }, { "completed", 0 }, { "revenue", 0d }
+            };
         }
-        private static void AddCount(Dictionary<string, int[]> counts, string id, int index)
+
+        private static Dictionary<string, object> PaymentRow(BsonDocument payment, IDictionary<string, BsonDocument> bookingById)
         {
-            if (string.IsNullOrWhiteSpace(id)) return;
+            var row = ToRow(payment, "payment", "PAYMENT");
+            row["paymentId"] = FirstText(payment, "_id");
+            var bookingId = IdText(payment, "bookingId");
+            BsonDocument booking;
+            if (bookingById.TryGetValue(bookingId, out booking))
+            {
+                row["item"] = FirstText(booking, "itemName", "itemId", "Rental item");
+                row["id"] = FirstText(booking, "requestId", "_id");
+                row["date"] = DateText(ReadDate(payment, "paidAt", "createdAt"));
+            }
+            else row["date"] = DateText(ReadDate(payment, "paidAt", "createdAt"));
+            return row;
+        }
+
+        private static Dictionary<string, object> DisputeRow(BsonDocument dispute, IDictionary<string, BsonDocument> bookingById)
+        {
+            var row = ToRow(dispute, "dispute", "DISPUTE");
+            row["date"] = DateText(ReadDate(dispute, "createdAt", "reportedAt"));
+            var bookingId = IdText(dispute, "bookingId");
+            BsonDocument booking;
+            if (bookingById.TryGetValue(bookingId, out booking))
+            {
+                row["item"] = FirstText(dispute, "itemName", "") == "" ? FirstText(booking, "itemName", "itemId", "Rental item") : dispute["itemName"].ToString();
+                row["id"] = FirstText(dispute, "requestId", "") == "" ? FirstText(booking, "requestId", "_id") : dispute["requestId"].ToString();
+            }
+            return row;
+        }
+
+        private static List<Dictionary<string, object>> PerformanceRows(IList<Dictionary<string, object>> rows, IDictionary<string, string> itemNames, IDictionary<string, double> paidByBooking)
+        {
+            return rows.GroupBy(x => x["itemKey"].ToString(), StringComparer.OrdinalIgnoreCase).Select(g =>
+            {
+                var completed = g.Where(x => new[] { "COMPLETED", "COMPLETE", "RETURNED" }.Contains(x["status"].ToString().ToUpperInvariant())).ToList();
+                var revenue = completed.Sum(x =>
+                {
+                    double paid;
+                    return paidByBooking.TryGetValue(x["bookingKey"].ToString(), out paid) ? paid : Convert.ToDouble(x["amount"], CultureInfo.InvariantCulture);
+                });
+                return new Dictionary<string, object>
+                {
+                { "type", "item-performance" }, { "id", "" }, { "date", "" }, { "item", itemNames.ContainsKey(g.Key) ? itemNames[g.Key] : g.First()["item"].ToString() }, { "itemKey", g.Key }, { "status", "" },
+                    { "bookingKey", "" }, { "paymentId", "" }, { "renter", "" }, { "owner", "" }, { "amount", 0d }, { "source", "BOOKINGS + LEGACY RENTALS" }, { "category", "" }, { "details", "" },
+                    { "dueDate", "" }, { "returnedDate", "" }, { "bookings", g.Count() }, { "completed", completed.Count }, { "revenue", revenue }
+                };
+            }).OrderByDescending(x => Convert.ToInt32(x["bookings"])).ThenBy(x => x["item"].ToString()).ToList();
+        }
+
+        private static List<Dictionary<string, object>> LateRows(IList<BsonDocument> legacyRentals)
+        {
+            var bookingDocs = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+            var returnDocs = MongoDatabase.Returns.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+            var feeDocs = MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+            var rows = new List<Dictionary<string, object>>();
+            foreach (var doc in bookingDocs.Concat(legacyRentals.Where(x => !bookingDocs.Any(b => IdentityKeys(b).Intersect(IdentityKeys(x), StringComparer.OrdinalIgnoreCase).Any()))))
+            {
+                var bookingKey = FirstText(doc, "bookingId", "_id");
+                var fee = feeDocs.FirstOrDefault(x => IdText(x, "bookingId").Equals(bookingKey, StringComparison.OrdinalIgnoreCase));
+                var due = ReadDate(doc, "dueAt", "expectedReturnDate", "endDate") ?? (fee == null ? (DateTime?)null : ReadDate(fee, "dueAt"));
+                if (!due.HasValue)
+                {
+                    var start = ReadDate(doc, "handoverAt", "handoverDate", "startDate");
+                    if (start.HasValue) due = start.Value.AddHours(Math.Max(1, Number(doc, "durationHours", 1)));
+                }
+                if (!due.HasValue) continue;
+                var returnDoc = returnDocs.FirstOrDefault(x => IdText(x, "bookingId", "rentalId").Equals(bookingKey, StringComparison.OrdinalIgnoreCase));
+                var returned = ReadDate(doc, "returnedAt", "actualReturnAt", "actualReturnDate") ??
+                    (returnDoc == null ? (fee == null ? (DateTime?)null : ReadDate(fee, "returnedAt")) : ReadDate(returnDoc, "returnedAt", "returnDate", "confirmedAt"));
+                var grace = Math.Max(0, Math.Min(60, Number(doc, "lateGraceMinutes", fee == null ? 30 : Number(fee, "graceMinutes", 30))));
+                var threshold = due.Value.AddMinutes(grace);
+                var currentStatus = Status(doc);
+                var lateFlag = returnDoc == null ? BsonNull.Value : returnDoc.GetValue("lateReturn", BsonNull.Value);
+                var explicitlyLate = lateFlag.IsBoolean && lateFlag.AsBoolean;
+                var isLate = explicitlyLate || (returned.HasValue ? returned.Value > threshold : (currentStatus == "OVERDUE" || (currentStatus == "ONGOING" || currentStatus == "ACTIVE" || currentStatus == "RETURN_REQUESTED" || currentStatus == "RETURN PENDING") && DateTime.Now > threshold));
+                if (!isLate) continue;
+                var row = ToRow(doc, "late-return", "BOOKING");
+                var returnFee = returnDoc == null ? BsonNull.Value : returnDoc.GetValue("lateFee", BsonNull.Value);
+                row["status"] = returned.HasValue ? "LATE" : "OVERDUE";
+                row["date"] = DateText(returned ?? due);
+                row["dueDate"] = DateText(due);
+                row["returnedDate"] = DateText(returned);
+                row["amount"] = fee == null ? (returnFee.IsNumeric ? returnFee.ToDouble() : 0d) : Number(fee, fee.Contains("finalAmount") ? "finalAmount" : "amount", 0);
+                row["source"] = fee == null ? "BOOKINGS / RETURNS" : "LATE FEES";
+                rows.Add(row);
+            }
+            return rows.GroupBy(x => x["id"].ToString(), StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToList();
+        }
+
+        private static List<Dictionary<string, object>> ActivityRows(IList<Dictionary<string, object>> rows)
+        {
+            var counts = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
+            {
+                AddActivity(counts, row["renter"].ToString(), 0);
+                AddActivity(counts, row["owner"].ToString(), 1);
+            }
+            var ids = counts.Keys.Select(TryObjectId).Where(x => x.HasValue).Select(x => x.Value).ToList();
+            var names = ids.Count == 0 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) :
+                MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, ids)).ToList()
+                    .ToDictionary(x => x.Id.ToString(), x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim(), StringComparer.OrdinalIgnoreCase);
+            return counts.Select(x => new Dictionary<string, object>
+                {
+                    { "user", names.ContainsKey(x.Key) && names[x.Key].Length > 0 ? names[x.Key] : "User " + x.Key.Substring(0, Math.Min(6, x.Key.Length)) },
+                    { "renting", x.Value[0] }, { "borrowing", x.Value[1] }
+                }).OrderByDescending(x => Convert.ToInt32(x["renting"]) + Convert.ToInt32(x["borrowing"])).Take(12).ToList();
+        }
+
+        private static void AddActivity(IDictionary<string, int[]> counts, string id, int index)
+        {
+            if (String.IsNullOrWhiteSpace(id)) return;
             if (!counts.ContainsKey(id)) counts[id] = new int[2];
             counts[id][index]++;
         }
-        private static ObjectId? TryObjectId(string value)
+
+        private static List<object> StatusCounts(IEnumerable<Dictionary<string, object>> rows)
         {
-            ObjectId id;
-            return ObjectId.TryParse(value, out id) ? (ObjectId?)id : null;
+            return rows.GroupBy(x => x["status"].ToString(), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.Key).Select(x => (object)new { status = x.Key, count = x.Count() }).ToList();
         }
-        private static DateTime? ReadDate(BsonDocument doc, string field)
+
+        private static List<Dictionary<string, object>> FilterRows(IEnumerable<Dictionary<string, object>> rows, DateTime? from, DateTime? to, string status)
         {
-            var value = doc.GetValue(field, BsonNull.Value);
-            return value.IsValidDateTime ? (DateTime?)value.ToUniversalTime().ToLocalTime() : null;
+            var toExclusive = to.HasValue ? to.Value.Date.AddDays(1) : (DateTime?)null;
+            return rows.Where(x =>
+            {
+                var rowDate = ParseRowDate(x["date"].ToString());
+                if ((from.HasValue || toExclusive.HasValue) && !rowDate.HasValue) return false;
+                if (from.HasValue && rowDate.Value.Date < from.Value.Date) return false;
+                if (toExclusive.HasValue && rowDate.Value >= toExclusive.Value) return false;
+                return MatchesStatus(x["status"].ToString(), status);
+            }).ToList();
         }
+
+        private static bool InRange(DateTime date, DateTime? from, DateTime? to)
+        {
+            return (!from.HasValue || date.Date >= from.Value.Date) && (!to.HasValue || date < to.Value.Date.AddDays(1));
+        }
+
+        private static bool MatchesStatus(string value, string selected)
+        {
+            return String.IsNullOrWhiteSpace(selected) || String.Equals((value ?? "").Trim(), selected.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool TryDate(string value, out DateTime? result)
+        {
+            result = null;
+            if (String.IsNullOrWhiteSpace(value)) return true;
+            DateTime parsed;
+            if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed)) return false;
+            result = parsed.Date;
+            return true;
+        }
+
+        private static DateTime? ParseRowDate(string value)
+        {
+            DateTime parsed;
+            return DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed) ? (DateTime?)parsed : null;
+        }
+
+        private static DateTime? ReadDate(BsonDocument doc, params string[] fields)
+        {
+            foreach (var field in fields)
+            {
+                var value = doc.GetValue(field, BsonNull.Value);
+                if (value.IsValidDateTime) return value.ToUniversalTime().ToLocalTime();
+            }
+            return null;
+        }
+
+        private static string DateText(DateTime? value) { return value.HasValue ? value.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ""; }
         private static DateTime Bucket(DateTime date, string period)
         {
             if (period == "daily") return date.Date;
             if (period == "weekly") return date.Date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
             if (period == "yearly") return new DateTime(date.Year, 1, 1);
             return new DateTime(date.Year, date.Month, 1);
+        }
+
+        private static string RecordKey(BsonDocument doc) { return FirstText(doc, "requestId", "_id"); }
+        private static IEnumerable<string> IdentityKeys(BsonDocument doc)
+        {
+            foreach (var key in new[] { "_id", "bookingId", "requestId" })
+            {
+                var value = doc.GetValue(key, BsonNull.Value);
+                if (!value.IsBsonNull && !String.IsNullOrWhiteSpace(value.ToString())) yield return value.ToString();
+            }
+        }
+        private static string FirstText(BsonDocument doc, params string[] fields)
+        {
+            foreach (var field in fields)
+            {
+                var value = doc.GetValue(field, BsonNull.Value);
+                if (!value.IsBsonNull && !String.IsNullOrWhiteSpace(value.ToString())) return value.ToString();
+            }
+            return "";
+        }
+        private static string IdText(BsonDocument doc, params string[] fields) { return FirstText(doc, fields); }
+        private static string Status(BsonDocument doc) { return FirstText(doc, "status").Trim().ToUpperInvariant(); }
+        private static bool StatusIs(string value, string expected) { return String.Equals(value, expected, StringComparison.OrdinalIgnoreCase); }
+        private static ObjectId? TryObjectId(string value)
+        {
+            ObjectId id;
+            return ObjectId.TryParse(value, out id) ? (ObjectId?)id : null;
+        }
+        private static double Number(BsonDocument doc, string field, double fallback = 0)
+        {
+            var value = doc.GetValue(field, BsonNull.Value);
+            return value.IsNumeric ? value.ToDouble() : fallback;
         }
     }
 }

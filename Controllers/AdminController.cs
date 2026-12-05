@@ -36,10 +36,17 @@ namespace UniShare.Controllers
                 var result = MongoDatabase.Verifications.UpdateOne(x => x.Id == verificationId && x.Status == "PENDING",
                     Builders<VerificationApplicationDocument>.Update.Set(x => x.Status, status).Set(x => x.ReviewNotes, reviewNotes).Set(x => x.ReviewedAt, now).Set(x => x.ReviewedBy, adminId));
                 if (result.ModifiedCount != 1) return new HttpStatusCodeResult(409, "This application is no longer pending review.");
-                MongoDatabase.Users.UpdateOne(x => x.Id == application.UserId,
+                var userResult = MongoDatabase.Users.UpdateOne(x => x.Id == application.UserId && x.Role == "STUDENT",
                     Builders<UserDocument>.Update.Set(x => x.VerificationStatus, status)
                         .Set(x => x.Status, status == "APPROVED" ? "ACTIVE" : "PENDING")
                         .Set(x => x.UpdatedAt, now));
+                if (userResult.MatchedCount != 1)
+                {
+                    MongoDatabase.Verifications.UpdateOne(x => x.Id == verificationId && x.UserId == application.UserId && x.Status == status && x.ReviewedBy == adminId,
+                        Builders<VerificationApplicationDocument>.Update.Set(x => x.Status, "PENDING")
+                            .Unset(x => x.ReviewNotes).Unset(x => x.ReviewedAt).Unset(x => x.ReviewedBy));
+                    return new HttpStatusCodeResult(409, "The student account changed while the decision was being saved. Reload and try again.");
+                }
                 try
                 {
                     MongoDatabase.AuditLogs.InsertOne(new AuditLogDocument
