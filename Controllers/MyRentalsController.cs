@@ -239,6 +239,24 @@ namespace UniShare.Controllers
             return RedirectToAction("Index");
         }
 
+        [HttpPost, ValidateAntiForgeryToken, VerifiedStudent]
+        public ActionResult CancelAccepted(string id)
+        {
+            ObjectId bookingId, ownerId;
+            if (!ObjectId.TryParse(id, out bookingId) || !ObjectId.TryParse(User.Identity.Name, out ownerId))
+                return Json(new { ok = false, message = "Please sign in again." });
+
+            var cancelled = BookingService.CancelAcceptedByOwner(bookingId, ownerId);
+            if (!cancelled) Response.StatusCode = 409;
+            return Json(new
+            {
+                ok = cancelled,
+                message = cancelled
+                    ? "The accepted rental has been cancelled."
+                    : "This rental can no longer be cancelled. It may have started or already changed state."
+            });
+        }
+
     }
 }
 

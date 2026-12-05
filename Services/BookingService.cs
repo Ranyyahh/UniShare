@@ -199,6 +199,31 @@ namespace UniShare.Services
             return cancelled;
         }
 
+        public static bool CancelAcceptedByOwner(ObjectId bookingId, ObjectId ownerId)
+        {
+            var now = DateTime.UtcNow;
+            var filter = Builders<BsonDocument>.Filter.Eq("_id", bookingId) &
+                Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) &
+                Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED" }) &
+                Builders<BsonDocument>.Filter.Ne("ownerHandoverConfirmed", true) &
+                Builders<BsonDocument>.Filter.Ne("borrowerHandoverConfirmed", true) &
+                Builders<BsonDocument>.Filter.Ne("handoverConfirmed", true);
+            var update = Builders<BsonDocument>.Update.Set("status", "CANCELLED")
+                .Set("cancelledAt", now).Set("cancelledBy", ownerId).Set("cancelReason", "OWNER_CANCELLED_BEFORE_HANDOVER")
+                .Set("updatedAt", now);
+            if (MongoDatabase.Bookings.UpdateOne(filter, update).ModifiedCount != 1) return false;
+
+            MongoDatabase.Payments.UpdateMany(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
+                Builders<BsonDocument>.Update.Set("voidedAt", now).Set("voidReason", "BOOKING_CANCELLED_BY_OWNER").Set("updatedAt", now));
+            MongoDatabase.Rentals.UpdateMany(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED" }), update);
+            AdminAccountabilityService.LogActivity(ownerId, "BOOKING_CANCELLED_BY_OWNER", "BOOKING", bookingId, new BsonDocument());
+            return true;
+        }
+
         private static bool HasAcceptedConflict(ObjectId itemId, DateTime start, DateTime end, ObjectId? except = null)
         {
             var f = Builders<BsonDocument>.Filter.Eq("itemId", itemId) & Builders<BsonDocument>.Filter.Nin("status", NonBlockingStatuses);

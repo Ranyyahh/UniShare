@@ -6,7 +6,7 @@
 
 <link rel="stylesheet" href="~/Content/MyRentals.css" />
 
-<div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
+<div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
     @Html.AntiForgeryToken()
     <!-- A. Page Header -->
     <header class="my-rentals-header">
@@ -1285,7 +1285,7 @@
                 </section>
             </div>
             <footer class="my-rentals-modal__footer">
-                <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnAcceptedClose">Close</button>
+                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnAcceptedCancelRental">Cancel Rental</button>
                 <button type="button" class="my-rentals-btn rm-btn-accept" id="btnAcceptedConfirmHandover">&#10003; Confirm Handover</button>
             </footer>
         </div>

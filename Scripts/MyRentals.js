@@ -126,7 +126,7 @@
         // Accepted / Declined / Disputed / Completed modals and the shared confirmation step
         acceptedModal: document.getElementById('modalAccepted'),
         btnCloseAcceptedModal: document.getElementById('btnCloseAcceptedModal'),
-        btnAcceptedClose: document.getElementById('btnAcceptedClose'),
+        btnAcceptedCancelRental: document.getElementById('btnAcceptedCancelRental'),
         btnAcceptedConfirmHandover: document.getElementById('btnAcceptedConfirmHandover'),
         declinedModal: document.getElementById('modalDeclined'),
         btnCloseDeclinedModal: document.getElementById('btnCloseDeclinedModal'),
@@ -1210,6 +1210,35 @@
         btn.disabled = ownerDone;
         btn.textContent = ownerDone ? '\u2713 Handover Confirmed' : '\u2713 Confirm Handover';
         btn.title = ownerDone ? 'You have already confirmed. Waiting for the borrower to confirm.' : '';
+        var cancelButton = elements.btnAcceptedCancelRental;
+        cancelButton.hidden = !rental.CanManageRequest;
+        cancelButton.disabled = !rental.CanManageRequest || ownerDone || borrowerDone;
+        cancelButton.title = cancelButton.disabled && rental.CanManageRequest
+            ? 'Cancellation is available before either party confirms the handover.' : '';
+    }
+
+    function cancelAcceptedRental() {
+        var rental = flow.rental;
+        if (!rental || rental.Status !== 'Accepted') {
+            window.alert('Only an accepted booking can be cancelled here.');
+            return;
+        }
+        if (rental.OwnerHandoverConfirmed || rental.BorrowerHandoverConfirmed) {
+            window.alert('This rental can no longer be cancelled because a handover confirmation has been recorded.');
+            return;
+        }
+        if (!window.confirm('Cancel this accepted rental? This will cancel the booking and void any unpaid payment entry.')) return;
+
+        var button = elements.btnAcceptedCancelRental;
+        button.disabled = true;
+        postRentalAction('data-cancel-accepted-url', rental.BookingObjectId, function (result) {
+            if (!result || !result.ok) {
+                button.disabled = false;
+                window.alert(result && result.message ? result.message : 'The rental could not be cancelled. Refresh and try again.');
+                return;
+            }
+            window.location.reload();
+        });
     }
 
     // The rental stays Accepted until BOTH parties have confirmed. Only then does it become Ongoing
@@ -2032,9 +2061,9 @@
             e.preventDefault();
             endFlow(true);
         });
-        elements.btnAcceptedClose.addEventListener('click', function (e) {
+        elements.btnAcceptedCancelRental.addEventListener('click', function (e) {
             e.preventDefault();
-            endFlow(true);
+            cancelAcceptedRental();
         });
         elements.btnAcceptedConfirmHandover.addEventListener('click', function (e) {
             e.preventDefault();
