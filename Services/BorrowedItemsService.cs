@@ -79,18 +79,25 @@ namespace UniShare.Services
             ObjectId id;
             if (!ObjectId.TryParse(recordId, out id)) return false;
             var ownerFilter = Builders<BsonDocument>.Filter.Eq("ownerId", ownerId);
-            var allowed = Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED", "ONGOING", "ACTIVE" });
-            var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter & allowed).FirstOrDefault();
+            var allowedStatuses = new[] { "ACCEPTED", "APPROVED", "ONGOING", "ACTIVE" };
+            var allowed = Builders<BsonDocument>.Filter.In("status", allowedStatuses);
+            var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter).FirstOrDefault();
             var isBooking = doc != null;
-            if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter & allowed).FirstOrDefault();
-            if (doc == null || doc.GetValue("ownerHandoverConfirmed", false).ToBoolean()) return false;
+            if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter).FirstOrDefault();
+            if (doc == null) return false;
+            if (doc.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True) return true;
+            if (!allowedStatuses.Contains(Status(doc))) return false;
 
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("ownerHandoverConfirmed", true).Set("ownerHandoverConfirmedAt", now).Set("updatedAt", now);
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
-            var ownerNotConfirmed = Builders<BsonDocument>.Filter.Eq("ownerHandoverConfirmed", false) | Builders<BsonDocument>.Filter.Exists("ownerHandoverConfirmed", false);
+            var ownerNotConfirmed = Builders<BsonDocument>.Filter.Ne("ownerHandoverConfirmed", true);
             var result = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter & allowed & ownerNotConfirmed, update);
-            if (result.ModifiedCount != 1) return false;
+            if (result.ModifiedCount != 1)
+            {
+                var latest = collection.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter).FirstOrDefault();
+                return latest != null && latest.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True;
+            }
             UpdateLinkedRental(doc, ownerId, update);
             SaveHandover(doc, ownerId, "OWNER", now);
             AdminAccountabilityService.LogActivity(ownerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "OWNER" } });
