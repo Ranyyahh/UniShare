@@ -38,9 +38,6 @@ namespace UniShare.Services
             var rate = RentalPricing.GetHourlyRate(item.RentalDetails);
             if (!IsWithinListingSchedule(item, start, end))
                 throw new BookingException("Choose a day and handover time within the owner's availability schedule.");
-            var rate = item.RentalDetails == null ? 0 : item.RentalDetails.HourlyRate;
-            if (rate <= 0 && item.RentalDetails != null && item.RentalDetails.PricingUnitHours > 0)
-                rate = item.RentalDetails.PricePerDay / 24d;
             if (rate <= 0) throw new BookingException("The owner has not configured a valid rental rate.");
             EnsureLockIndex();
             var lockToken = ObjectId.GenerateNewId();
