@@ -20,13 +20,11 @@ namespace UniShare.Services
         public static BsonDocument Submit(ObjectId renterId, string itemId, DateTime handoverDate, string handoverTime, int durationHours, string notes)
         {
             ExpirePending();
-            ObjectId parsedItemId;
-            if (!ObjectId.TryParse(itemId, out parsedItemId)) throw new BookingException("The selected item is invalid.");
+            if (!ObjectId.TryParse(itemId, out var parsedItemId)) throw new BookingException("The selected item is invalid.");
             if (!PermittedDurationHours.Contains(durationHours))
                 throw new BookingException("Choose one of the available rental durations.");
-            DateTime time;
             if (!DateTime.TryParseExact(handoverTime, new[] { "hh:mm tt", "h:mm tt" }, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out time)) throw new BookingException("Choose a valid handover time.");
+                System.Globalization.DateTimeStyles.None, out var time)) throw new BookingException("Choose a valid handover time.");
             var start = DateTime.SpecifyKind(handoverDate.Date.Add(time.TimeOfDay), DateTimeKind.Local);
             if (start <= DateTime.Now) throw new BookingException("The handover schedule must be in the future.");
 
@@ -94,9 +92,8 @@ namespace UniShare.Services
             var unavailable = new List<string>();
             foreach (var slot in GetHandoverSlots(item))
             {
-                DateTime time;
                 if (!DateTime.TryParseExact(slot, new[] { "hh:mm tt", "h:mm tt" }, System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out time)) continue;
+                    System.Globalization.DateTimeStyles.None, out var time)) continue;
                 var start = DateTime.SpecifyKind(date.Date.Add(time.TimeOfDay), DateTimeKind.Local);
                 var end = start.AddHours(durationHours);
                 if (start <= DateTime.Now || item == null ||
@@ -116,9 +113,8 @@ namespace UniShare.Services
 
         private static List<string> GetHandoverSlots(ItemDocument item)
         {
-            DateTime latest;
             if (item == null || String.IsNullOrWhiteSpace(item.LatestReturnTime) ||
-                !DateTime.TryParseExact(item.LatestReturnTime, new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out latest))
+                !DateTime.TryParseExact(item.LatestReturnTime, new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var latest))
                 return CandidateHandoverSlots.Take(12).ToList();
 
             var latestMinutes = latest.TimeOfDay == TimeSpan.Zero ? 24 * 60 : (int)latest.TimeOfDay.TotalMinutes;
@@ -136,8 +132,8 @@ namespace UniShare.Services
         public static List<BsonDocument> ForOwner(ObjectId id) { ExpirePending(); return MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("ownerId", id)).SortByDescending(x => x["createdAt"]).ToList(); }
         public static BsonDocument GetForParticipant(string id, ObjectId userId)
         {
-            ExpirePending(); ObjectId oid;
-            var idFilter = ObjectId.TryParse(id, out oid)
+            ExpirePending();
+            var idFilter = ObjectId.TryParse(id, out var oid)
                 ? Builders<BsonDocument>.Filter.Eq("_id", oid)
                 : Builders<BsonDocument>.Filter.Eq("requestId", id);
             return MongoDatabase.Bookings.Find(idFilter &
@@ -233,13 +229,12 @@ namespace UniShare.Services
             if (availableDays.Count > 0 && !IsAvailableDay(availableDays, start.DayOfWeek)) return false;
             if (end.Date != start.Date && availableDays.Count > 0 && !IsAvailableDay(availableDays, end.DayOfWeek)) return false;
 
-            TimeSpan earliest, latest;
             if (!String.IsNullOrWhiteSpace(item.EarliestHandoverTime) &&
-                (!TryParseScheduleTime(item.EarliestHandoverTime, out earliest) ||
+                (!TryParseScheduleTime(item.EarliestHandoverTime, out var earliest) ||
                  (start.TimeOfDay != TimeSpan.Zero && start.TimeOfDay < earliest))) return false;
             if (!String.IsNullOrWhiteSpace(item.LatestReturnTime))
             {
-                if (!TryParseScheduleTime(item.LatestReturnTime, out latest)) return false;
+                if (!TryParseScheduleTime(item.LatestReturnTime, out var latest)) return false;
                 var latestReturn = start.Date.Add(latest);
                 if (latest == TimeSpan.Zero) latestReturn = start.Date.AddDays(1);
                 if (end > latestReturn) return false;
@@ -255,9 +250,8 @@ namespace UniShare.Services
         }
         private static bool TryParseScheduleTime(string value, out TimeSpan time)
         {
-            DateTime parsed;
             if (DateTime.TryParseExact(value.Trim(), new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out parsed))
+                DateTimeStyles.None, out var parsed))
             {
                 time = parsed.TimeOfDay;
                 return true;
