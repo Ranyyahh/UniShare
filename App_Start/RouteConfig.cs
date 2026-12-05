@@ -9,6 +9,9 @@ namespace UniShare
         {
             routes.IgnoreRoute("{resource}.axd/{*pathInfo}");
 
+            // Keep the public landing page at the application root.
+            routes.MapRoute("LandingPage", "", new { controller = "Homepage", action = "Index" });
+
             // Friendly URLs for the navbar pages
             routes.MapRoute("Dashboard",     "dashboard",      new { controller = "Dashboard",     action = "Index" });
             routes.MapRoute("BrowseItems",   "browse",         new { controller = "BrowseItems",   action = "Index" });
