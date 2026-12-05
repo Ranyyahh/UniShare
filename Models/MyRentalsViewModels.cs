@@ -66,6 +66,8 @@ namespace UniShare.Models
         public string PaymentMethod { get; set; }
         public string PaymentStatus { get; set; }
         public decimal PaymentAmount { get; set; }
+        public string PaymentPaidAt { get; set; }
+        public string PaymentConfirmedAt { get; set; }
         public decimal EstimatedLateFee { get; set; }
         public decimal? FinalLateFee { get; set; }
         public string LateFeeStatus { get; set; }

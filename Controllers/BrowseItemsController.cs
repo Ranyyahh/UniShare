@@ -30,7 +30,7 @@ namespace UniShare.Controllers
                 var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
                 var location = item.Location ?? new ItemLocationDocument();
                 var available = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
-                var hourly = details.HourlyRate > 0 ? (decimal)details.HourlyRate : (decimal)(details.PricePerDay / 24d);
+                var hourly = (decimal)RentalPricing.GetHourlyRate(details);
                 UserDocument owner;
                 var rating = ratingMap.ContainsKey(item.OwnerId) ? ratingMap[item.OwnerId] : null;
                 var photo = item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null;
@@ -187,6 +187,10 @@ namespace UniShare.Controllers
                 var item = MarketplaceService.GetItem(id);
                 if (item == null) return HttpNotFound();
                 return View(MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault()));
+            }
+            catch (MongoException)
+            {
+                return new HttpStatusCodeResult(503, "The rental request could not be saved. Please try again.");
             }
         }
 

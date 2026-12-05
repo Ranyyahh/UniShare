@@ -31,7 +31,7 @@ namespace UniShare.Controllers
                     var submitted = item.CreatedAt == default(DateTime) ? "" :
                         item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
                     var unitHours = details.PricingUnitHours > 0 ? details.PricingUnitHours : 24;
-                    var rate = details.HourlyRate > 0 ? (decimal)details.HourlyRate : (decimal)(details.PricePerDay / 24d);
+                    var rate = (decimal)RentalPricing.GetHourlyRate(details);
                     return new
                     {
                         id = item.Id.ToString(),

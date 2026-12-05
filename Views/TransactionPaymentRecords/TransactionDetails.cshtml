@@ -63,18 +63,18 @@
         <div class="settlement-box">
             <div class="settlement-title">RECORDED SETTLEMENT BREAKDOWN</div>
             <div class="settlement-row">
-                <span>Base Rental Fee (4 Hours)</span>
+                <span>Base Rental Fee (@(details.DurationHours > 0 ? details.DurationHours.ToString() : "—") hours)</span>
                 <span class="currency">@details.BaseFee</span>
             </div>
             <div class="settlement-row penalty-text">
-                <span>Overdue Penalty (1.5 hrs @@ PHP20/hr cap)</span>
+                <span>Late Fee</span>
                 <span>@details.LateFee</span>
             </div>
             <div class="settlement-row total-row">
                 <span>Total Recorded Settlement</span>
                 <span class="currency">@details.TotalAmount</span>
             </div>
-            <div class="payment-method-box">Mode of payment: <strong>Cash</strong></div>
+            <div class="payment-method-box">Mode of payment: <strong>@details.Method</strong></div>
         </div>
 
         <!-- Payment receipt state is recorded by the owner after money changes hands. -->
@@ -86,6 +86,8 @@
                     <div class="timeline-content">
                         <div class="timeline-title">Method: @details.Method</div>
                         <div class="timeline-meta">Record created @details.DateLogged</div>
+                        @if (!string.IsNullOrWhiteSpace(details.PaidAt)) { <div class="timeline-meta">Paid at @details.PaidAt</div> }
+                        @if (!string.IsNullOrWhiteSpace(details.ConfirmedAt)) { <div class="timeline-meta">Owner confirmed at @details.ConfirmedAt</div> }
                     </div>
                 </div>
                 <div class="timeline-step">

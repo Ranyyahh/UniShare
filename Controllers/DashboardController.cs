@@ -70,9 +70,7 @@ namespace UniShare.Controllers
         private static RentalItemViewModel ToDashboardItem(ItemDocument item, System.Collections.Generic.Dictionary<ObjectId, UserDocument> owners)
         {
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
-            var pricePerHour = details.HourlyRate > 0
-                ? (decimal)details.HourlyRate
-                : (decimal)(details.PricePerDay / 24d);
+            var pricePerHour = (decimal)RentalPricing.GetHourlyRate(details);
             UserDocument owner;
             var ownerName = owners.TryGetValue(item.OwnerId, out owner)
                 ? (owner.FirstName + " " + owner.LastName).Trim()

@@ -159,6 +159,10 @@ namespace UniShare.Services
             if (notes != null && notes.Length > 1500) notes = notes.Substring(0, 1500);
             var dispute = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeId)).FirstOrDefault();
             if (dispute == null || !OpenDisputeStatuses.Contains(ReadString(dispute, "status").ToUpperInvariant())) return false;
+            var bookingId = ReadObjectId(dispute, "bookingId");
+            BsonDocument booking = null;
+            if (bookingId.HasValue) booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value)).FirstOrDefault();
+            if (status == "RESOLVED" && booking != null && !PaymentFeeService.HasConfirmedPayment(booking)) return false;
             var now = DateTime.UtcNow;
             var evt = new BsonDocument { { "action", status }, { "notes", notes ?? "" }, { "adminId", adminId }, { "createdAt", now } };
             var update = Builders<BsonDocument>.Update.Set("status", status).Set("adminNotes", notes ?? "").Set("updatedAt", now)
@@ -168,10 +172,9 @@ namespace UniShare.Services
             if (!changed) return false;
             if (status == "RESOLVED")
             {
-                var bookingId = ReadObjectId(dispute, "bookingId");
                 if (bookingId.HasValue)
                 {
-                    var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED")).FirstOrDefault();
+                    booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED")).FirstOrDefault();
                     MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
                         Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("completedAt", now).Set("disputeResolvedAt", now).Set("updatedAt", now));
                     MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
