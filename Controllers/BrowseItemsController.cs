@@ -154,7 +154,11 @@ namespace UniShare.Controllers
             if (MarketplaceService.GetItem(id) == null) return HttpNotFound();
             try
             {
-                return Json(new { unavailableSlots = BookingService.GetUnavailableHandoverSlots(itemId, selectedDate, duration) }, JsonRequestBehavior.AllowGet);
+                return Json(new
+                {
+                    handoverSlots = BookingService.GetHandoverSlots(itemId),
+                    unavailableSlots = BookingService.GetUnavailableHandoverSlots(itemId, selectedDate, duration)
+                }, JsonRequestBehavior.AllowGet);
             }
             catch (BookingException ex) { return new HttpStatusCodeResult(400, ex.Message); }
         }

@@ -31,6 +31,7 @@ namespace UniShare.Models
     {
         public int Id { get; set; }
         public string RecordId { get; set; }
+        public string BookingId { get; set; }
         public string OwnerId { get; set; }
         public string ItemId { get; set; }
         public string ImageUrl { get; set; }

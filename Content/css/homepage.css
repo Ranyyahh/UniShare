@@ -4,6 +4,7 @@
     font-weight: 100 900;
     font-style: normal;
 }
+
 /* CSS Variables */
 :root {
     --bg-dark: #0b1120;
@@ -252,6 +253,7 @@ nav {
     right: 30%;
     animation: float 7s ease-in-out infinite 1s;
 }
+
 /* --- ORGANIZED FEATURES GRID --- */
 .features-section {
     padding: 100px 5%;

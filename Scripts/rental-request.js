@@ -4,9 +4,9 @@
     var form = document.getElementById('rental-form');
     if (!form) return;
 
-    var slots = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM'];
+    var slots = ['09:00 AM', '10:00 AM', '11:00 AM', '12:00 PM', '01:00 PM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM', '07:00 PM', '08:00 PM', '09:00 PM', '10:00 PM', '11:00 PM', '12:00 AM'];
     var dayNumbers = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-    var configuredDays = (form.dataset.availableDays || '').split(',').map(function (day) { return dayNumbers[day]; }).filter(function (day) { return day !== undefined; });
+    var configuredDays = (form.dataset.availableDays || '').split(',').map(function (day) { return dayNumbers[day.trim().slice(0, 3)]; }).filter(function (day) { return day !== undefined; });
     var ownerDays = configuredDays.length ? configuredDays : [0, 1, 2, 3, 4, 5, 6];
     var selected = new Date(); selected.setHours(0, 0, 0, 0);
     var month = new Date(selected.getFullYear(), selected.getMonth(), 1);
@@ -26,10 +26,20 @@
     function dateKey(date) { return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()); }
     function isOwnerDay(date) { return ownerDays.indexOf(date.getDay()) >= 0; }
     function isSameDate(a, b) { return a && b && dateKey(a) === dateKey(b); }
+    function hasFutureSlot(date) {
+        var now = new Date();
+        if (dateKey(date) !== dateKey(now)) return true;
+        return slots.some(function (slot) {
+            var parts = slot.match(/(\d+):(\d+) (AM|PM)/);
+            var slotTime = new Date(date);
+            slotTime.setHours((Number(parts[1]) % 12) + (parts[3] === 'PM' ? 12 : 0), Number(parts[2]), 0, 0);
+            return slotTime > now;
+        });
+    }
     function setFirstScheduledDate() {
         for (var i = 0; i < 120; i++) {
             var date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() + i);
-            if (isOwnerDay(date)) { selected = date; return; }
+            if (isOwnerDay(date) && hasFutureSlot(date)) { selected = date; return; }
         }
         selected = null;
     }
@@ -119,9 +129,10 @@
             .then(function (response) { if (!response.ok) throw new Error('Availability could not be loaded.'); return response.json(); })
             .then(function (data) {
                 if (callId !== requestNumber) return;
+                slots = data.handoverSlots || [];
                 unavailable = data.unavailableSlots || [];
                 isLoading = false;
-                if (!selectedTime || unavailable.indexOf(selectedTime) >= 0) selectedTime = slots.find(function (slot) { return unavailable.indexOf(slot) < 0; }) || '';
+                if (slots.indexOf(selectedTime) < 0 || unavailable.indexOf(selectedTime) >= 0) selectedTime = slots.find(function (slot) { return unavailable.indexOf(slot) < 0; }) || '';
                 status.textContent = selectedTime ? 'Availability is up to date for ' + formatDate(selected) + '.' : 'No handover times are available for this date and duration.';
                 renderSlots(); updateSummary();
             })

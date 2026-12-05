@@ -146,7 +146,7 @@ namespace UniShare.Controllers
                 return Json(new { ok = false, message = "The condition record could not be saved." });
             }
         }
-
+        
         private void DeleteConditionPhotos(IEnumerable<string> photos)
         {
             var folder = Server.MapPath("~/Uploads");

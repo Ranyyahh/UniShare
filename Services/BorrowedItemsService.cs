@@ -38,8 +38,9 @@ namespace UniShare.Services
                 .Where(IsDisplayable)
                 .Where(x => !bookingIds.Contains(x.GetValue("bookingId", BsonNull.Value).ToString()))
                 .ToList();
-            return bookings.Select(x => Map(x, borrowerId)).Concat(rentals.Select(x => Map(x, borrowerId)))
-                .OrderByDescending(x => x.RequestedOn ?? x.Start).ToList();
+            return bookings.Select(x => Map(x, borrowerId, true))
+             .Concat(rentals.Select(x => Map(x, borrowerId, false)))
+             .OrderByDescending(x => x.RequestedOn ?? x.Start).ToList();
         }
 
         public static BorrowedItem GetDetails(ObjectId borrowerId, string recordId)
@@ -48,9 +49,9 @@ namespace UniShare.Services
             ObjectId id;
             if (!ObjectId.TryParse(recordId, out id)) return null;
             var booking = FindOwned(MongoDatabase.Bookings, id, borrowerId);
-            if (booking != null) return Map(booking, borrowerId);
+            if (booking != null) return Map(booking, borrowerId, true);
             var rental = FindOwned(MongoDatabase.Rentals, id, borrowerId);
-            return rental == null ? null : Map(rental, borrowerId);
+            return rental == null ? null : Map(rental, borrowerId, false);
         }
 
         public static bool ConfirmHandover(ObjectId borrowerId, string recordId)
@@ -88,18 +89,25 @@ namespace UniShare.Services
             ObjectId id;
             if (!ObjectId.TryParse(recordId, out id)) return false;
             var ownerFilter = Builders<BsonDocument>.Filter.Eq("ownerId", ownerId);
-            var allowed = Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED", "ONGOING", "ACTIVE" });
-            var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter & allowed).FirstOrDefault();
+            var allowedStatuses = new[] { "ACCEPTED", "APPROVED", "ONGOING", "ACTIVE" };
+            var allowed = Builders<BsonDocument>.Filter.In("status", allowedStatuses);
+            var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter).FirstOrDefault();
             var isBooking = doc != null;
-            if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter & allowed).FirstOrDefault();
-            if (doc == null || doc.GetValue("ownerHandoverConfirmed", false).ToBoolean()) return false;
+            if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter).FirstOrDefault();
+            if (doc == null) return false;
+            if (doc.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True) return true;
+            if (!allowedStatuses.Contains(Status(doc))) return false;
 
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("ownerHandoverConfirmed", true).Set("ownerHandoverConfirmedAt", now).Set("updatedAt", now);
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
-            var ownerNotConfirmed = Builders<BsonDocument>.Filter.Eq("ownerHandoverConfirmed", false) | Builders<BsonDocument>.Filter.Exists("ownerHandoverConfirmed", false);
+            var ownerNotConfirmed = Builders<BsonDocument>.Filter.Ne("ownerHandoverConfirmed", true);
             var result = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter & allowed & ownerNotConfirmed, update);
-            if (result.ModifiedCount != 1) return false;
+            if (result.ModifiedCount != 1)
+            {
+                var latest = collection.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & ownerFilter).FirstOrDefault();
+                return latest != null && latest.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True;
+            }
             UpdateLinkedRental(doc, ownerId, update);
             SaveHandover(doc, ownerId, "OWNER", now);
             AdminAccountabilityService.LogActivity(ownerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "OWNER" } });
@@ -398,9 +406,18 @@ namespace UniShare.Services
             MongoDatabase.Rentals.UpdateOne(filter, update);
         }
 
-        private static BorrowedItem Map(BsonDocument doc, ObjectId borrowerId)
+        private static BorrowedItem Map(BsonDocument doc, ObjectId borrowerId, bool isBooking)
         {
             var idValue = doc.GetValue("_id", BsonNull.Value);
+
+            var bookingIdValue = isBooking
+            ? idValue
+            : doc.GetValue("bookingId", BsonNull.Value);
+
+            var bookingId = bookingIdValue == null || bookingIdValue.IsBsonNull
+                ? ""
+                : bookingIdValue.ToString();
+
             var itemIdValue = doc.GetValue("itemId", BsonNull.Value);
             ObjectId parsedItemId;
             var item = itemIdValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemIdValue.AsObjectId).FirstOrDefault() :
@@ -459,7 +476,9 @@ namespace UniShare.Services
             var theme = status == "DISPUTED" ? "mint" : status == "COMPLETED" || status == "COMPLETE" ? "peach" : "indigo";
             var record = new BorrowedItem
             {
-                RecordId = idValue.ToString(), OwnerId = !ratingOwnerId.Equals(ObjectId.Empty) ? ratingOwnerId.ToString() : "", ItemId = itemIdValue.IsObjectId ? itemIdValue.AsObjectId.ToString() : itemIdValue.ToString(), ItemName = itemName, Category = item == null ? doc.GetValue("category", "Other Items").ToString() : item.Category,
+                RecordId = idValue.ToString(),
+                BookingId = bookingId,
+                OwnerId = !ratingOwnerId.Equals(ObjectId.Empty) ? ratingOwnerId.ToString() : "", ItemId = itemIdValue.IsObjectId ? itemIdValue.AsObjectId.ToString() : itemIdValue.ToString(), ItemName = itemName, Category = item == null ? doc.GetValue("category", "Other Items").ToString() : item.Category,
                 Lender = ownerName, LenderInitials = Initials(ownerName), LenderProgram = owner == null ? doc.GetValue("ownerProgram", "").ToString() : ((owner.Program ?? "") + (string.IsNullOrWhiteSpace(owner.YearLevel) ? "" : " " + owner.YearLevel)),
                 PricePerHour = (decimal)price, PaidAmount = (decimal)fee, Start = start.ToLocalTime(), End = end.ToLocalTime(), PickupPoint = doc.GetValue("handoverLocation", location).ToString(),
                 PaymentMethod = "Cash", TransactionId = tx, About = item == null ? doc.GetValue("description", "").ToString() : item.Description,
