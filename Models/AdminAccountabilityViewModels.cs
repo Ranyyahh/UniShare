@@ -6,10 +6,45 @@ namespace UniShare.Models
     public class AdminDashboardViewModel
     {
         public long RegisteredUsers { get; set; }
+        public long VerifiedUsers { get; set; }
+        public long TotalListedItems { get; set; }
+        public long ApprovedItems { get; set; }
+        public long PendingUserApprovals { get; set; }
+        public long PendingItemApprovals { get; set; }
+        public long PendingApprovals { get; set; }
         public long ActiveBookings { get; set; }
+        public long BookingsPending { get; set; }
+        public long BookingsAccepted { get; set; }
+        public long BookingsOngoing { get; set; }
+        public long BookingsCompleted { get; set; }
+        public long BookingsCancelled { get; set; }
+        public long BookingsOverdue { get; set; }
+        public long BookingsReturnRequested { get; set; }
+        public long TotalTrackedBookings { get; set; }
+        public long BookingsOther { get; set; }
+        public long RentalsPending { get; set; }
+        public long RentalsAccepted { get; set; }
+        public long RentalsOngoing { get; set; }
+        public long RentalsCompleted { get; set; }
+        public long RentalsLate { get; set; }
+        public long RentalsCancelled { get; set; }
+        public long TotalTrackedRentals { get; set; }
+        public long RentalsOther { get; set; }
+        public long PaymentsPaid { get; set; }
+        public long PaymentsUnpaid { get; set; }
+        public long PaymentsPending { get; set; }
+        public long PaymentsDisputed { get; set; }
+        public long PaymentsRefunded { get; set; }
+        public long TotalTrackedPayments { get; set; }
+        public long PaymentsOther { get; set; }
         public long OpenDisputes { get; set; }
+        public long ResolvedDisputes { get; set; }
+        public long TotalDisputes { get; set; }
+        public long OtherDisputes { get; set; }
         public long PendingNoShowReports { get; set; }
+        public long TotalNoShowReports { get; set; }
         public long ReportedReviews { get; set; }
+        public long TotalReportedConcerns { get; set; }
         public long ActiveRestrictions { get; set; }
         public IList<AuditLogRowViewModel> RecentActivity { get; set; } = new List<AuditLogRowViewModel>();
     }
