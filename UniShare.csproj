@@ -271,6 +271,7 @@
     <Content Include="Content\ReportsAnalytics.css" />
     <Content Include="Content\admin-reports-analytics.css" />
     <Content Include="Content\auth.css" />
+    <Content Include="Content\ui-system.css" />
     <Content Include="Content\chatroom.css" />
     <Content Include="Content\items.css" />
     <Content Include="Content\borrowed-items.css" />

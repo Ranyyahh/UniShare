@@ -28,6 +28,7 @@ namespace UniShare.Models
         public string Description { get; set; }
         public string IconName { get; set; }
         public string TintClasses { get; set; }
+        public string ImageUrl { get; set; }
         public int AvailableCount { get; set; }
         public string Url { get; set; } = "#";
     }

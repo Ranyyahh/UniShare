@@ -38,6 +38,8 @@ namespace UniShare.Controllers
                 Description = "Available items in " + group.Key,
                 IconName = categoryIcons[Math.Min(index, categoryIcons.Length - 1)],
                 TintClasses = categoryTints[Math.Min(index, categoryTints.Length - 1)],
+                ImageUrl = group.Items.Where(item => item.Photos != null && item.Photos.Count > 0)
+                    .Select(item => MarketplaceService.ToImageUrl(item.Photos[0])).FirstOrDefault(),
                 AvailableCount = group.Items.Count,
                 Url = Url.Action("Index", "BrowseItems", new { category = group.Key })
             }).ToList();
