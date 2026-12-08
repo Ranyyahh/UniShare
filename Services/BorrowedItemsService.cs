@@ -182,7 +182,6 @@ namespace UniShare.Services
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             if (doc == null) return false;
-            if (!PaymentFeeService.HasConfirmedPayment(doc)) return false;
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("returnedAt", now).Set("completedAt", now).Set("updatedAt", now);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.Eq("status", doc["status"]);
@@ -209,9 +208,9 @@ namespace UniShare.Services
             EnsureLifecycleIndexes();
             ObjectId id;
             phase = (phase ?? "").Trim().ToUpperInvariant();
-            condition = (condition ?? "").Trim().ToUpperInvariant();
+            condition = NormalizeConditionGrade(condition);
             if (!ObjectId.TryParse(recordId, out id) || (phase != "HANDOVER" && phase != "RETURN") ||
-                !new[] { "EXCELLENT", "GOOD", "FAIR", "POOR", "DAMAGED" }.Contains(condition) ||
+                !new[] { "LIKE_NEW", "GOOD", "FAIR", "HEAVY_USE", "DAMAGED" }.Contains(condition) ||
                 (notes ?? "").Length > 1000 || photos == null || photos.Count > 5) return false;
             var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id)).FirstOrDefault();
             if (booking == null) return false;
@@ -265,6 +264,16 @@ namespace UniShare.Services
                         .Set("conditionNotes", (notes ?? "").Trim()).Set("updatedAt", now), new UpdateOptions { IsUpsert = true });
             }
             return true;
+        }
+
+        private static string NormalizeConditionGrade(string condition)
+        {
+            var value = (condition ?? "").Trim().ToUpperInvariant().Replace(' ', '_').Replace('-', '_');
+            if (value == "LIKE_NEW" || value == "EXCELLENT") return "LIKE_NEW";
+            if (value == "GOOD") return "GOOD";
+            if (value == "FAIR") return "FAIR";
+            if (value == "HEAVY_USE" || value == "POOR") return "HEAVY_USE";
+            return value == "DAMAGED" ? "DAMAGED" : "";
         }
 
         private static void SaveHandover(BsonDocument booking, ObjectId actorId, string role, DateTime at)

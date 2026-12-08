@@ -53,6 +53,7 @@ namespace UniShare.Models
         public string ApprovalStatus { get; set; }
         public string RejectionReason { get; set; }
         public System.DateTime CreatedAt { get; set; }
+        public bool HasActiveRentalOrReservation { get; set; }
 
         public bool IsAvailable => Status == ListingStatus.Available;
     }

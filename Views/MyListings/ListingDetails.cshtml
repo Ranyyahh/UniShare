@@ -5,7 +5,7 @@
     var approval = (Model.ApprovalStatus ?? "PENDING").ToUpperInvariant();
     var statusLabel = approval == "APPROVED" ? "Approved" : approval == "REJECTED" ? "Rejected" : "Pending review";
 }
-<link rel="stylesheet" href="@Url.Content("~/Content/MyListings.css")" />
+<link rel="stylesheet" href="@Url.Content("~/Content/MyListings.css?v=delete-dialog-v2")" />
 <main class="listing-details-page">
     <p><a href="@Url.Action("ItemListings", "MyListings")">← Back to My Listings</a></p>
     <article class="listing-details-card">
@@ -30,12 +30,38 @@
                 <div><dt>Available days</dt><dd>@(Model.AvailableDays == null || !Model.AvailableDays.Any() ? "Not specified" : string.Join(", ", Model.AvailableDays))</dd></div>
             </dl>
             <div class="listing-details-actions">
-                @if (Model.Status != UniShare.Models.ListingStatus.Rented)
-                {
-                    <a href="@Url.Action("Edit", "MyListings", new { id = Model.Id })">Edit Listing</a>
-                }
+                <button class="delete-listing-button" type="button" id="open-delete-listing">Delete Listing</button>
                 <a class="secondary" href="@Url.Action("ItemListings", "MyListings")">Back to listings</a>
             </div>
         </div>
     </article>
 </main>
+<dialog class="listing-delete-dialog" id="delete-listing-dialog" aria-labelledby="delete-listing-title">
+    <div class="listing-delete-dialog__content">
+        <h2 id="delete-listing-title">Delete this listing?</h2>
+        <p>This permanently removes <strong>@Model.Title</strong> from your listings.</p>
+        @if (Model.HasActiveRentalOrReservation)
+        {
+            <p class="listing-delete-dialog__blocked">This listing has an active rental or reservation and cannot be deleted right now.</p>
+        }
+        <form method="post" action="@Url.Action("Delete", "MyListings")">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.Id" />
+            <div class="listing-delete-dialog__actions">
+                <button type="button" class="listing-delete-cancel" id="cancel-delete-listing">Cancel</button>
+                <button type="submit" class="listing-delete-confirm" @(Model.HasActiveRentalOrReservation ? "disabled" : "")>Delete Listing</button>
+            </div>
+        </form>
+    </div>
+</dialog>
+<script>
+    (function () {
+        var dialog = document.getElementById('delete-listing-dialog');
+        var open = document.getElementById('open-delete-listing');
+        var cancel = document.getElementById('cancel-delete-listing');
+        if (!dialog || !open || !cancel) return;
+        open.addEventListener('click', function () { dialog.showModal(); });
+        cancel.addEventListener('click', function () { dialog.close(); });
+        dialog.addEventListener('click', function (event) { if (event.target === dialog) dialog.close(); });
+    })();
+</script>

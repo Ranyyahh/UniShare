@@ -182,7 +182,7 @@ namespace UniShare.Services
                 DailyRate = (decimal)(details.DailyRate > 0 ? details.DailyRate : details.PricePerDay),
                 IsAvailable = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase),
                 ListedText = item.CreatedAt == default(DateTime) ? null : item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
-                AvailableHours = item.EarliestHandoverTime != null && item.LatestReturnTime != null ? item.EarliestHandoverTime + "–" + item.LatestReturnTime : null,
+                AvailableHours = FormatHandoverWindow(item.EarliestHandoverTime, item.LatestReturnTime),
                 HandoverZones = FormatLocation(location),
                 ConditionNotes = null,
                 ReplacementValue = (decimal)details.ReplacementValue,
@@ -207,6 +207,20 @@ namespace UniShare.Services
                     IsVerified = owner != null && string.Equals(owner.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)
                 }
             };
+        }
+
+        private static string FormatHandoverWindow(string earliest, string latest)
+        {
+            var formats = new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" };
+            DateTime start, end;
+            var hasStart = DateTime.TryParseExact(earliest ?? "", formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out start);
+            var hasEnd = DateTime.TryParseExact(latest ?? "", formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out end);
+            if (!hasStart && !hasEnd) return null;
+            var startText = hasStart ? start.ToString("h:mm tt", CultureInfo.InvariantCulture) : "";
+            var endText = hasEnd ? end.ToString("h:mm tt", CultureInfo.InvariantCulture) : "";
+            if (!hasStart) return "Until " + endText;
+            if (!hasEnd) return "From " + startText;
+            return startText + " – " + endText;
         }
 
         public static string ToImageUrl(string photo)

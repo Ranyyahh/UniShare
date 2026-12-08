@@ -172,10 +172,8 @@ namespace UniShare.Controllers
                 : null;
             if (booking == null || !new[] { "RETURN_REQUESTED", "RETURN PENDING" }.Contains(booking.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
                 return Json(new { ok = false, message = "This return is no longer awaiting owner confirmation." });
-            if (!PaymentFeeService.HasConfirmedPayment(booking))
-                return Json(new { ok = false, message = "The item condition is saved. Confirm the payment before completing this rental." });
             var saved = BorrowedItemsService.ConfirmReturnByOwner(ownerId, id);
-            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "The return is not awaiting confirmation, or the rental payment is still unpaid." });
+            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This return is no longer awaiting owner confirmation." });
         }
 
         internal static RentalRecordDto MapBooking(BsonDocument booking)
@@ -233,6 +231,8 @@ namespace UniShare.Controllers
                 Duration = hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
                 GracePeriodMinutes = booking.GetValue("lateGraceMinutes", 30).IsNumeric ? booking.GetValue("lateGraceMinutes", 30).ToInt32() : 30,
                 RentalFee = fee, RentalFeeFormatted = "₱" + fee.ToString("N2"), Status = ToDisplayStatus(status),
+                ReturnedAtFormatted = FormatDate(booking, "returnedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
+                CompletedAtFormatted = FormatDate(booking, "completedAt", "returnedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
                 OwnerReturnConditionConfirmed = booking.GetValue("ownerReturnConditionConfirmed", false).ToBoolean(),
                 OwnerReturnCondition = booking.GetValue("ownerReturnCondition", "").ToString(),
                 OwnerReturnConditionNotes = booking.GetValue("ownerReturnConditionNotes", "").ToString(),
@@ -269,10 +269,18 @@ namespace UniShare.Controllers
             return values.FirstOrDefault(value => !String.IsNullOrWhiteSpace(value))?.Trim() ?? fallback;
         }
 
-        private static string FormatDate(BsonDocument booking, string key)
+        private static string FormatDate(BsonDocument booking, params string[] keys)
         {
-            var value = booking.GetValue(key, BsonNull.Value);
-            return value.IsValidDateTime ? value.ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy h:mm tt") : "";
+            foreach (var key in keys)
+            {
+                var value = booking.GetValue(key, BsonNull.Value);
+                if (value.IsValidDateTime) return value.ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy h:mm tt");
+                DateTime parsed;
+                if (value.IsString && DateTime.TryParse(value.AsString, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out parsed))
+                    return parsed.ToLocalTime().ToString("MMM d, yyyy h:mm tt");
+            }
+            return "";
         }
 
         private static string ToDisplayStatus(string status)

@@ -493,21 +493,45 @@ namespace UniShare.Services
 
         private static DisputeViewModel ToDispute(BsonDocument doc)
         {
-            var reporterId = ReadObjectId(doc, "reporterId");
+            var booking = FindDisputeBooking(doc);
+            var ownerId = ReadObjectId(booking, "ownerId");
+            var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
+            var reporterId = ReadObjectId(doc, "reporterId") ?? ReadObjectId(doc, "reportedBy") ?? ReadObjectId(doc, "userId");
+            if (!reporterId.HasValue)
+                reporterId = String.Equals(ReadString(doc, "reporterRole"), "OWNER", StringComparison.OrdinalIgnoreCase) || String.Equals(ReadString(doc, "reporterRole"), "LENDER", StringComparison.OrdinalIgnoreCase) ? ownerId : borrowerId;
             var respondentId = ReadObjectId(doc, "respondentId");
-            var bookingId = ReadObjectId(doc, "bookingId");
-            var booking = bookingId.HasValue ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value)).FirstOrDefault() : null;
+            if (!respondentId.HasValue && reporterId.HasValue)
+                respondentId = reporterId == ownerId ? borrowerId : ownerId;
             var reporter = reporterId.HasValue ? MongoDatabase.Users.Find(x => x.Id == reporterId.Value).FirstOrDefault() : null;
             var respondent = respondentId.HasValue ? MongoDatabase.Users.Find(x => x.Id == respondentId.Value).FirstOrDefault() : null;
+            if (reporter == null && (ownerId.HasValue || borrowerId.HasValue))
+            {
+                var reporterIsOwner = reporterId.HasValue && reporterId == ownerId ||
+                    String.Equals(ReadString(doc, "reporterRole"), "OWNER", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(ReadString(doc, "reporterRole"), "LENDER", StringComparison.OrdinalIgnoreCase);
+                reporterId = reporterIsOwner ? ownerId : borrowerId;
+                reporter = reporterId.HasValue ? MongoDatabase.Users.Find(x => x.Id == reporterId.Value).FirstOrDefault() : null;
+            }
+            if (respondent == null && reporterId.HasValue)
+            {
+                respondentId = reporterId == ownerId ? borrowerId : ownerId;
+                respondent = respondentId.HasValue ? MongoDatabase.Users.Find(x => x.Id == respondentId.Value).FirstOrDefault() : null;
+            }
+            var itemId = ReadObjectId(booking, "itemId") ?? ReadObjectId(doc, "itemId");
+            var item = itemId.HasValue ? MongoDatabase.Items.Find(x => x.Id == itemId.Value).FirstOrDefault() : null;
+            var bookingReference = ReadString(doc, "requestId");
+            if (String.IsNullOrWhiteSpace(bookingReference)) bookingReference = ReadString(booking, "requestId");
+            if (String.IsNullOrWhiteSpace(bookingReference)) bookingReference = booking == null ? ReadString(doc, "bookingId") : booking.GetValue("_id", BsonNull.Value).ToString();
             var disputeObjectId = ReadObjectId(doc, "_id");
             return new DisputeViewModel
             {
                 Id = disputeObjectId.HasValue ? disputeObjectId.Value.ToString() : "", DisputeId = disputeObjectId.HasValue ? disputeObjectId.Value.ToString() : "",
-                BookingId = ReadString(doc, "requestId", booking == null ? "" : ReadString(booking, "requestId", booking.GetValue("_id", BsonNull.Value).ToString())),
-                ItemName = ReadString(doc, "itemName", booking == null ? "Rental item" : ReadString(booking, "itemName", "Rental item")),
-                ReporterName = reporter == null ? "Student" : FullName(reporter), ReporterId = reporter == null ? "" : reporter.StudentIdNumber,
+                BookingId = bookingReference,
+                ItemName = item != null && !String.IsNullOrWhiteSpace(item.Name) ? item.Name : ReadString(booking, "itemName", ReadString(doc, "itemName", "—")),
+                ItemImageUrl = item != null && item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null,
+                ReporterName = reporter == null ? "—" : FullName(reporter), ReporterId = GetStudentNumber(reporter),
                 ReporterRole = ParticipantRole(booking, reporterId),
-                RespondentName = respondent == null ? "Student" : FullName(respondent), RespondentId = respondent == null ? "" : respondent.StudentIdNumber,
+                RespondentName = respondent == null ? "—" : FullName(respondent), RespondentId = GetStudentNumber(respondent),
                 RespondentRole = ParticipantRole(booking, respondentId),
                 Category = ReadString(doc, "category"), IncidentStatement = ReadString(doc, "incidentStatement", ReadString(doc, "details")),
                 Priority = ReadString(doc, "priority", "MEDIUM").Replace("URGENT", "Urgent").Replace("HIGH", "High").Replace("MEDIUM", "Medium").Replace("LOW", "Low"),
@@ -515,6 +539,29 @@ namespace UniShare.Services
                 DateReported = ReadDate(doc, "createdAt", DateTime.UtcNow).ToLocalTime().ToString("MMM d, yyyy"), AdminNotes = ReadString(doc, "adminNotes"),
                 EvidenceUrls = ReadStringArray(doc, "evidenceUrls")
             };
+        }
+
+        private static BsonDocument FindDisputeBooking(BsonDocument dispute)
+        {
+            var bookingId = ReadObjectId(dispute, "bookingId");
+            if (bookingId.HasValue)
+            {
+                var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value)).FirstOrDefault();
+                if (booking != null) return booking;
+            }
+
+            var reference = ReadString(dispute, "requestId");
+            if (String.IsNullOrWhiteSpace(reference)) reference = ReadString(dispute, "bookingId");
+            if (String.IsNullOrWhiteSpace(reference)) return null;
+            return MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("requestId", reference) | Builders<BsonDocument>.Filter.Eq("_id", reference)).FirstOrDefault();
+        }
+
+        private static string GetStudentNumber(UserDocument user)
+        {
+            if (user == null) return "—";
+            if (!String.IsNullOrWhiteSpace(user.StudentIdNumber)) return user.StudentIdNumber;
+            var application = MongoDatabase.Verifications.Find(x => x.UserId == user.Id).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
+            return application != null && !String.IsNullOrWhiteSpace(application.StudentIdNumber) ? application.StudentIdNumber : "—";
         }
 
         private static NoShowIncidentViewModel ToNoShow(BsonDocument doc)

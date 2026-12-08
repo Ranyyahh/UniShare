@@ -51,7 +51,9 @@ namespace UniShare.Controllers
         {
             var document = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
             if (document == null) return HttpNotFound();
-            return View("~/Views/MyListings/ListingDetails.cshtml", MarketplaceService.ToListing(document));
+            var listing = MarketplaceService.ToListing(document);
+            listing.HasActiveRentalOrReservation = string.Equals(document.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(document.Id);
+            return View("~/Views/MyListings/ListingDetails.cshtml", listing);
         }
 
         [HttpGet]

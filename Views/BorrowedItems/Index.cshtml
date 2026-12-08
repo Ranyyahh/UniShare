@@ -181,7 +181,7 @@
             <div class="bi-dialog__pad">
                 <p>Confirm that you received <strong id="bi-confirm-item"></strong> from <strong id="bi-confirm-lender"></strong>. The rental timer starts after both you and the lender confirm the handover.</p>
                 <label class="bi-check"><input type="checkbox" name="received" value="true" required /> I received the item and it matches the listing.</label>
-                <label class="bi-field">Handover condition<select name="condition" required><option value="">Select condition</option><option>EXCELLENT</option><option>GOOD</option><option>FAIR</option><option>POOR</option><option>DAMAGED</option></select></label>
+                <label class="bi-field">Handover condition<select name="condition" required><option value="">Select condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
                 <label class="bi-field">Notes<textarea name="conditionNotes" rows="2" maxlength="1000"></textarea></label>
                 <label class="bi-field">Condition photos<input type="file" name="conditionPhotos" accept="image/jpeg,image/png" multiple /></label>
                 <div class="bi-modal-actions">
@@ -202,7 +202,7 @@
             <div class="bi-dialog__pad">
                 <p>Confirm that you gave <strong id="bi-return-item"></strong> back to <strong id="bi-return-lender"></strong>. This sends a return request to the lender. The rental is completed after the lender confirms receipt.</p>
                 <label class="bi-check"><input type="checkbox" name="returned" value="true" required /> I returned the item in the agreed condition.</label>
-                <label class="bi-field">Return condition<select name="condition" required><option value="">Select condition</option><option>EXCELLENT</option><option>GOOD</option><option>FAIR</option><option>POOR</option><option>DAMAGED</option></select></label>
+                <label class="bi-field">Return condition<select name="condition" required><option value="">Select condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
                 <label class="bi-field">Notes<textarea name="conditionNotes" rows="2" maxlength="1000"></textarea></label>
                 <label class="bi-field">Condition photos<input type="file" name="conditionPhotos" accept="image/jpeg,image/png" multiple /></label>
                 <div class="bi-modal-actions">

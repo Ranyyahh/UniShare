@@ -67,9 +67,7 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" });
             var payment = MongoDatabase.Payments.Find(paymentFilter).FirstOrDefault();
-            if (payment == null || !String.Equals(payment.GetValue("paymentMethod", "").ToString(), "CASH", StringComparison.OrdinalIgnoreCase) ||
-                !SameId(payment.GetValue("payerId", BsonNull.Value), borrowerId) ||
-                !HasMatchingAmount(booking, payment)) return false;
+            if (payment == null || !String.Equals(payment.GetValue("paymentMethod", "").ToString(), "CASH", StringComparison.OrdinalIgnoreCase)) return false;
             var now = DateTime.UtcNow;
             var changed = MongoDatabase.Payments.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]) &
                 Builders<BsonDocument>.Filter.Eq("ownerId", payment.GetValue("ownerId", BsonNull.Value)) &

@@ -9,6 +9,7 @@ namespace UniShare.Models
         public string DisputeId { get; set; }
         public string BookingId { get; set; }
         public string ItemName { get; set; }
+        public string ItemImageUrl { get; set; }
         public string ReporterName { get; set; }
         public string Reporter
         {
@@ -25,7 +26,6 @@ namespace UniShare.Models
         }
         public string RespondentId { get; set; }
         public string RespondentRole { get; set; }
-        public string SerialNumber { get; set; }
         public string Priority { get; set; }
         public string Status { get; set; }
         public string DateReported { get; set; }

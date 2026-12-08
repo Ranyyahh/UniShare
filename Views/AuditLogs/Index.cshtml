@@ -2,7 +2,7 @@
 @{ ViewBag.Title = "Audit Logs"; ViewBag.ShowAdminSidebar = true; }
 @section Styles { <link rel="stylesheet" href="@Url.Content("~/Content/admin-accountability.css")" /> }
 <main class="aa-page">
-    <header class="aa-page-head"><div><p class="aa-eyebrow">ADMIN ACCOUNTABILITY</p><h1>Audit logs</h1><p>Review important system events and administrator decisions recorded across the platform.</p></div></header>
+    <header class="aa-page-head"><div><h1>Audit logs</h1><p>Review important system events and administrator decisions recorded across the platform.</p></div></header>
     @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Audit records are unavailable. Check the database connection.</div> }
     <section class="aa-panel">
         <div class="aa-toolbar"><form method="get" action="@Url.Action("Index", "AuditLogs")"><input class="aa-input" type="search" name="search" value="@ViewBag.Search" placeholder="Search actor, action, or record" /><button class="aa-button" type="submit">Search</button><a class="aa-button aa-button--quiet" href="@Url.Action("Index", "AuditLogs")">Reset</a></form></div>

@@ -84,10 +84,6 @@
                                 <td>
                                     <div class="my-listings-actions">
                                         <a href="@Url.Action("Details", "MyListings", new { id = item.Id })">View Details</a>
-                                        @if (item.Status != ListingStatus.Rented)
-                                        {
-                                            <a class="is-edit" href="@Url.Action("Edit", "MyListings", new { id = item.Id })">Edit Listing</a>
-                                        }
                                     </div>
                                 </td>
                             </tr>

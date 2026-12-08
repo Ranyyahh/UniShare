@@ -6,7 +6,7 @@
 @{ var reportFrom = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd"); var reportTo = DateTime.Today.ToString("yyyy-MM-dd"); }
 <main class="admin-reports" id="adminReports" data-url="@Url.Action("Data", "AdminReportsAnalytics")" data-default-from="@reportFrom" data-default-to="@reportTo">
     <header class="admin-reports__header">
-        <div><p class="admin-reports__eyebrow">ADMIN INSIGHTS</p><h1>Reports &amp; Analytics</h1><p>Platform activity and listing performance from UniShare records.</p></div>
+        <div><h1>Reports &amp; Analytics</h1><p>Platform activity and listing performance from UniShare records.</p></div>
         <label class="admin-reports__period">Rental trend period
             <select id="reportPeriod"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="daily">Daily</option><option value="yearly">Yearly</option></select>
         </label>

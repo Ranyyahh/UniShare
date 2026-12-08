@@ -38,7 +38,7 @@ namespace UniShare.Controllers
                 TempData[saved ? "Success" : "Error"] = saved ? "Account action recorded." : "Check the selected student, reason, and suspension length.";
             }
             catch (MongoException) { TempData["Error"] = "The account action could not be saved."; }
-            return RedirectToAction("Index");
+            return RedirectToAction("Index", "UserManagement");
         }
 
         [HttpPost, ValidateAntiForgeryToken]

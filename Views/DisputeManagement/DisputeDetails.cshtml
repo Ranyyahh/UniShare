@@ -19,26 +19,27 @@
     </div>
 
     <div class="modal-body-scroll">
-        <!-- Item in Custody Section with Larger Image Placeholder -->
+        <!-- Item in Custody -->
         <div class="modal-section">
             <label class="form-section-title">Item in Custody</label>
             <div class="modal-item-card">
-                <div class="modal-item-img-placeholder">
-                    <i class="glyphicon glyphicon-picture"></i>
-                </div>
+                @if (!String.IsNullOrWhiteSpace(details.ItemImageUrl))
+                {
+                    <img class="modal-item-img-placeholder" src="@details.ItemImageUrl" alt="@details.ItemName" style="object-fit:cover" />
+                }
+                else
+                {
+                    <div class="modal-item-img-placeholder" aria-label="No item photo uploaded" style="font-size:9px;text-align:center;padding:4px">No item photo</div>
+                }
                 <div class="modal-item-fields">
                     <div class="form-group form-group-compact">
                         <label class="form-field-label">Item Name</label>
                         <div class="form-input-display form-input-highlight">@details.ItemName</div>
                     </div>
                     <div class="modal-item-subfields">
-                        <div class="form-group form-group-compact form-group-half">
+                        <div class="form-group form-group-compact">
                             <label class="form-field-label">Booking Reference</label>
                             <div class="form-input-display form-code">@details.BookingId</div>
-                        </div>
-                        <div class="form-group form-group-compact form-group-half">
-                            <label class="form-field-label">Serial Number</label>
-                            <div class="form-input-display form-code">@details.SerialNumber</div>
                         </div>
                     </div>
                 </div>

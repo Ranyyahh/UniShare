@@ -940,7 +940,7 @@
                 <div class="my-rentals-modal__header-copy">
                     <span class="rm-modal-status-badge rm-modal-status-badge--returned">&#9679; Returned</span>
                     <h2 class="my-rentals-modal__title" id="returnModalTitle">Returned Rental Details <span class="rm-request-id" id="returnRequestId"></span></h2>
-                    <p class="my-rentals-modal__description">The item has been returned and is waiting for your final confirmation.</p>
+                    <p class="my-rentals-modal__description" id="returnModalDescription">The item has been returned and is waiting for the owner's final confirmation.</p>
                 </div>
                 <button type="button" class="my-rentals-modal__close-btn" id="btnCloseReturnModal" aria-label="Close">&times;</button>
             </header>
@@ -1035,7 +1035,7 @@
                 </div>
 
                 <!-- Return confirmation notice (visually distinct from the rental information above) -->
-                <div class="rm-return-confirmation-box" role="note">
+                <div class="rm-return-confirmation-box" id="returnOwnerFinalConfirmation" role="note" hidden>
                     <div class="rm-return-confirmation-box__header">
                         <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16A8 8 0 0 0 10 2zm0 4v4m0 4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none" /></svg>
                         <strong>Final Confirmation</strong>
@@ -1049,7 +1049,7 @@
                         <p>Inspect the item and save its condition before completing the rental.</p>
                     </div>
                     <label class="rm-condition-field" for="ownerReturnCondition">Condition
-                        <select id="ownerReturnCondition"><option value="" selected disabled>Select the item's condition</option><option value="EXCELLENT">Excellent</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="POOR">Poor</option><option value="DAMAGED">Damaged</option></select>
+                        <select id="ownerReturnCondition"><option value="" selected disabled>Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select>
                     </label>
                     <label class="rm-condition-field" for="ownerReturnConditionNotes">Inspection notes
                         <textarea id="ownerReturnConditionNotes" maxlength="1000" rows="3" placeholder="Optional notes about the returned item"></textarea>
@@ -1062,11 +1062,11 @@
             <footer class="my-rentals-modal__footer rm-footer-split">
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnReturnClose">Close</button>
                 <span class="rm-footer-group">
-                    <button type="button" class="my-rentals-btn rm-btn-report-dispute" id="btnReturnReportDispute">
+                    <button type="button" class="my-rentals-btn rm-btn-report-dispute" id="btnReturnReportDispute" hidden>
                         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 1.5 13.5h13L8 2zm0 4.5v3m0 2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
                         Report a Dispute
                     </button>
-                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnReturnConfirm">&#10003; Mark as Completed</button>
+                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnReturnConfirm" hidden>&#10003; Mark as Completed</button>
                 </span>
             </footer>
         </div>
@@ -1286,7 +1286,7 @@
                     </div>
                     <div class="rm-condition-grid">
                         <label class="rm-condition-field" for="ownerHandoverCondition">Condition
-                            <select id="ownerHandoverCondition" required aria-describedby="ownerHandoverConditionWarning"><option value="" selected disabled>Select the item's condition</option><option value="GOOD">Good</option><option value="EXCELLENT">Excellent</option><option value="FAIR">Fair</option><option value="POOR">Poor</option><option value="DAMAGED">Damaged</option></select>
+                            <select id="ownerHandoverCondition" required aria-describedby="ownerHandoverConditionWarning"><option value="" selected disabled>Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select>
                         </label>
                         <p class="rm-condition-warning" id="ownerHandoverConditionWarning" role="note">Required before confirming handover. Please inspect the item with the borrower and record its current condition.</p>
                         <label class="rm-condition-field" for="ownerHandoverNotes">Notes

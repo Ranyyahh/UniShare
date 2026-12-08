@@ -3411,6 +3411,10 @@
     transform: none;
 }
 
+.my-rentals-modal-overlay [hidden] {
+    display: none !important;
+}
+
 @media (max-width: 600px) {
     .rm-verify-grid {
         grid-template-columns: 1fr;

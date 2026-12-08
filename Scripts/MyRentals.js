@@ -1664,18 +1664,30 @@
         flow.returnFocus = null;
 
         fillRentalSummary('return', rental);
-        elements.ownerReturnConditionPanel.hidden = !rental.CanManageRequest;
-        elements.borrowerReturnWaiting.hidden = !!rental.CanManageRequest;
-        elements.btnReturnConfirm.hidden = !rental.CanManageRequest;
+        var isOwner = !!rental.CanManageRequest;
+        elements.ownerReturnConditionPanel.hidden = !isOwner;
+        elements.borrowerReturnWaiting.hidden = isOwner;
+        document.getElementById('returnOwnerFinalConfirmation').hidden = !isOwner;
+        elements.btnReturnReportDispute.hidden = !isOwner;
+        elements.btnReturnConfirm.hidden = !isOwner;
+        setText('returnModalDescription', isOwner
+            ? "The item has been returned and is waiting for your final confirmation."
+            : "You submitted the return. The owner will inspect the item and confirm the rental.");
         elements.ownerReturnConditionStatus.textContent = rental.OwnerReturnConditionConfirmed
-            ? 'Item condition confirmed. Confirm payment before completing the rental if payment is still unpaid.'
+            ? 'Item condition confirmed.'
             : '';
         elements.ownerReturnCondition.disabled = !!rental.OwnerReturnConditionConfirmed;
         elements.ownerReturnConditionNotes.disabled = !!rental.OwnerReturnConditionConfirmed;
         elements.btnOwnerConfirmReturnedCondition.disabled = !!rental.OwnerReturnConditionConfirmed;
         if (rental.OwnerReturnConditionConfirmed) {
-            elements.ownerReturnCondition.value = rental.OwnerReturnCondition || 'GOOD';
+            var savedCondition = String(rental.OwnerReturnCondition || 'GOOD').toUpperCase();
+            if (savedCondition === 'EXCELLENT') savedCondition = 'LIKE_NEW';
+            if (savedCondition === 'POOR' || savedCondition === 'DAMAGED') savedCondition = 'HEAVY_USE';
+            elements.ownerReturnCondition.value = savedCondition;
             elements.ownerReturnConditionNotes.value = rental.OwnerReturnConditionNotes || '';
+            if (rental.OwnerReturnCondition === 'DAMAGED') {
+                elements.ownerReturnConditionStatus.textContent = 'This return was previously marked damaged. Report a dispute before closing the rental.';
+            }
         } else {
             elements.ownerReturnCondition.value = '';
             elements.ownerReturnConditionNotes.value = '';
@@ -1749,6 +1761,10 @@
         }
 
         if (confirmKind === 'completed') {
+            if (!rental.CanManageRequest) {
+                window.alert('Only the owner can confirm the returned item and complete this rental.');
+                return;
+            }
             if (rental.CanManageRequest && !rental.OwnerReturnConditionConfirmed) {
                 window.alert('Inspect and confirm the returned item condition first.');
                 return;
@@ -2105,7 +2121,7 @@
                 rental.OwnerReturnConditionNotes = elements.ownerReturnConditionNotes.value;
                 elements.ownerReturnCondition.disabled = true;
                 elements.ownerReturnConditionNotes.disabled = true;
-                elements.ownerReturnConditionStatus.textContent = 'Item condition confirmed. Confirm payment before completing the rental if payment is still unpaid.';
+                elements.ownerReturnConditionStatus.textContent = 'Item condition confirmed.';
             }, { phase: 'RETURN', condition: condition, notes: elements.ownerReturnConditionNotes.value });
         });
 
