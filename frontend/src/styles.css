@@ -1,0 +1,13 @@
+.frontend-dev-notice {
+  max-width: 42rem;
+  margin: 12vh auto;
+  padding: 2rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  color: #172033;
+  background: #fff;
+  font: 1rem/1.6 Inter, system-ui, sans-serif;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .08);
+}
+
+.frontend-dev-notice h1 { margin-top: 0; font-size: 1.5rem; }

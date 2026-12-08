@@ -62,24 +62,19 @@
     <div class="admin-sidebar__footer">
         @if (Request.IsAuthenticated)
         {
-            <div class="account-menu admin-sidebar__account-menu" data-account-menu>
-                <button class="account-button admin-sidebar__account" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="account-dropdown" data-account-toggle>
-                    <span class="account-avatar" aria-hidden="true" data-account-avatar>A</span>
-                    <span class="account-copy"><span class="account-copy__top" data-account-name>Administrator</span><span class="account-copy__bottom" data-account-subtitle>Admin</span></span>
-                    <svg class="account-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-                </button>
-                <div class="account-dropdown" id="account-dropdown" role="menu" hidden>
-                    <button class="account-dropdown__item" type="button" role="menuitem" data-account-open>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.5-3.3 3.1-5 7-5s6.5 1.7 7 5"/></svg>My Account
-                    </button>
-                    <form action="@Url.Action("Logout", "Account")" method="post" class="account-logout-form" onsubmit="return confirm('Are you sure you want to log out?');">
-                        @Html.AntiForgeryToken()
-                        <button class="account-dropdown__item account-dropdown__item--danger" type="submit" role="menuitem">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>Log Out
-                        </button>
-                    </form>
-                </div>
-            </div>
+            <div id="react-account-menu" class="account-menu admin-sidebar__account-menu" data-react-account-menu
+                 data-profile-url="@Url.Action("Profile", "Account")"
+                 data-verification-url="@Url.Action("Status", "Verification")"
+                 data-admin-url="@Url.Action("Index", "AdminStudentVerification")"
+                 data-logout-form="admin-account-logout-form"
+                 data-account-button-class="admin-sidebar__account"
+                 data-show-verification="false"
+                 data-show-admin-verification="false"
+                 data-confirm-logout="true"
+                 data-role="ADMIN"></div>
+            <form id="admin-account-logout-form" action="@Url.Action("Logout", "Account")" method="post" hidden>
+                @Html.AntiForgeryToken()
+            </form>
         }
     </div>
 </aside>
