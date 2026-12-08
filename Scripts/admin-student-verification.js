@@ -243,7 +243,19 @@
             }
         });
 
-        page.querySelector('[data-asv-action="approve"]').addEventListener('click', function () { if (currentStudent && window.confirm('Approve ' + currentStudent.name + ' for UniShare?')) postDecision(approveUrl, null); });
+        page.querySelector('[data-asv-action="approve"]').addEventListener('click', async function () {
+            if (!currentStudent) return;
+            var confirmed = window.UniShareUI
+                ? await window.UniShareUI.confirm({
+                    title: 'Approve Student Verification',
+                    message: 'Approve ' + currentStudent.name + ' for UniShare?',
+                    confirmText: 'Approve Student',
+                    cancelText: 'Cancel',
+                    variant: 'success'
+                })
+                : false;
+            if (confirmed) postDecision(approveUrl, null);
+        });
 
         page.querySelector('[data-asv-action="reject"]').addEventListener('click', function () {
             if (!currentStudent) return;
@@ -266,14 +278,26 @@
 
         var confirmRejectBtn = document.getElementById('btnConfirmReject');
         if (confirmRejectBtn) {
-            confirmRejectBtn.addEventListener('click', function () {
+            confirmRejectBtn.addEventListener('click', async function () {
                 if (!currentStudent) return;
                 var reason = rejectReasonInput ? rejectReasonInput.value.trim() : '';
                 if (!reason) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning('Please enter a rejection reason before continuing.', 'Reason Required');
+                    }
                     if (rejectReasonInput) rejectReasonInput.focus();
                     return;
                 }
-                if (!window.confirm('Reject ' + currentStudent.name + '\'s verification application?')) return;
+                var confirmed = window.UniShareUI
+                    ? await window.UniShareUI.confirm({
+                        title: 'Reject Verification Application',
+                        message: 'Reject ' + currentStudent.name + '\'s verification application?',
+                        confirmText: 'Reject Application',
+                        cancelText: 'Cancel',
+                        variant: 'danger'
+                    })
+                    : false;
+                if (!confirmed) return;
                 postDecision(rejectUrl, reason);
             });
         }

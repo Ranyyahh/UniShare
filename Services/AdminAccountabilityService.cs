@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using MongoDB.Bson;
@@ -21,6 +22,7 @@ namespace UniShare.Services
 
         public static AdminDashboardViewModel GetDashboard()
         {
+            ExpireOverdueRestrictions();
             ImportLegacyDisputes();
 
             var verifiedUsers = MongoDatabase.Users.CountDocuments(
@@ -79,7 +81,9 @@ namespace UniShare.Services
             var otherDisputes = Math.Max(0, totalDisputes - openDisputes - resolvedDisputes);
             var pendingNoShowReports = CountByStatus(MongoDatabase.NoShowIncidents, "PENDING");
             var totalNoShowReports = MongoDatabase.NoShowIncidents.CountDocuments(Builders<BsonDocument>.Filter.Empty);
-            var reportedReviews = MongoDatabase.Ratings.CountDocuments(Builders<BsonDocument>.Filter.Eq("isReported", true));
+            var reportedReviews = MongoDatabase.Ratings.CountDocuments(
+                Builders<BsonDocument>.Filter.Eq("isReported", true) &
+                Builders<BsonDocument>.Filter.Ne("isHidden", true));
 
             var recent = MongoDatabase.AuditLogs.Find(Builders<AuditLogDocument>.Filter.Empty).SortByDescending(x => x.CreatedAt).Limit(8).ToList();
             return new AdminDashboardViewModel
@@ -151,7 +155,7 @@ namespace UniShare.Services
             return doc == null ? null : ToDispute(doc);
         }
 
-        public static bool UpdateDispute(string id, ObjectId adminId, string decision, string notes)
+        public static bool UpdateDispute(string id, ObjectId adminId, string decision, string notes, string adjudication = null)
         {
             ObjectId disputeId;
             var status = (decision ?? "").Trim().ToUpperInvariant();
@@ -159,39 +163,298 @@ namespace UniShare.Services
             if (notes != null && notes.Length > 1500) notes = notes.Substring(0, 1500);
             var dispute = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeId)).FirstOrDefault();
             if (dispute == null || !OpenDisputeStatuses.Contains(ReadString(dispute, "status").ToUpperInvariant())) return false;
+
+            var normalizedAdjudication = NormalizeAdjudication(adjudication, notes);
             var bookingId = ReadObjectId(dispute, "bookingId");
             BsonDocument booking = null;
             if (bookingId.HasValue) booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value)).FirstOrDefault();
-            if (status == "RESOLVED" && booking != null && !PaymentFeeService.HasConfirmedPayment(booking)) return false;
+
             var now = DateTime.UtcNow;
-            var evt = new BsonDocument { { "action", status }, { "notes", notes ?? "" }, { "adminId", adminId }, { "createdAt", now } };
-            var update = Builders<BsonDocument>.Update.Set("status", status).Set("adminNotes", notes ?? "").Set("updatedAt", now)
-                .Set("reviewedBy", adminId).Push("events", evt);
-            if (status == "RESOLVED") update = update.Set("resolvedAt", now);
-            var changed = MongoDatabase.Disputes.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", disputeId) & Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses), update).ModifiedCount == 1;
+            var evt = new BsonDocument
+            {
+                { "action", status },
+                { "adjudication", String.IsNullOrEmpty(normalizedAdjudication) ? BsonNull.Value : (BsonValue)normalizedAdjudication },
+                { "notes", notes ?? "" },
+                { "adminId", adminId },
+                { "createdAt", now }
+            };
+            var update = Builders<BsonDocument>.Update
+                .Set("status", status)
+                .Set("adminNotes", notes ?? "")
+                .Set("updatedAt", now)
+                .Set("reviewedBy", adminId)
+                .Push("events", evt);
+            if (!String.IsNullOrEmpty(normalizedAdjudication))
+                update = update.Set("adjudication", normalizedAdjudication);
+            if (status == "RESOLVED")
+                update = update.Set("resolvedAt", now);
+
+            var changed = MongoDatabase.Disputes.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("_id", disputeId) & Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses),
+                update).ModifiedCount == 1;
             if (!changed) return false;
+
+            var itemName = ReadString(dispute, "itemName");
+            if (String.IsNullOrWhiteSpace(itemName) && booking != null) itemName = ReadString(booking, "itemName", "your rental item");
+            if (String.IsNullOrWhiteSpace(itemName)) itemName = "your rental item";
+
+            var ownerId = booking == null ? (ObjectId?)null : ReadObjectId(booking, "ownerId");
+            var borrowerId = booking == null ? (ObjectId?)null : (ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId"));
+            var reporterId = ReadObjectId(dispute, "reporterId") ?? ReadObjectId(dispute, "reportedBy");
+            var respondentId = ReadObjectId(dispute, "respondentId");
+            if (!respondentId.HasValue && booking != null && reporterId.HasValue)
+            {
+                respondentId = reporterId == ownerId ? borrowerId : ownerId;
+            }
+
+            var rulingUsed = String.IsNullOrEmpty(normalizedAdjudication) ? "MUTUAL_ACCORD" : normalizedAdjudication;
+            var paymentWasPaid = false;
+
             if (status == "RESOLVED")
             {
                 if (bookingId.HasValue)
                 {
-                    booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED")).FirstOrDefault();
-                    MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
-                        Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("completedAt", now).Set("disputeResolvedAt", now).Set("updatedAt", now));
-                    MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
-                        Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("completedAt", now).Set("disputeResolvedAt", now).Set("updatedAt", now));
+                    var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault();
+                    paymentWasPaid = payment != null && (
+                        String.Equals(ReadString(payment, "status"), "PAID", StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(ReadString(payment, "previousStatus"), "PAID", StringComparison.OrdinalIgnoreCase) ||
+                        payment.Contains("paidAt") ||
+                        payment.Contains("confirmedAt"));
+
+                    if (rulingUsed == "FAVOR_BORROWER")
+                    {
+                        var refundReason = String.IsNullOrWhiteSpace(notes)
+                            ? "Dispute adjudicated in favor of borrower."
+                            : notes.Trim();
+                        if (refundReason.Length > 500) refundReason = refundReason.Substring(0, 500);
+
+                        if (payment != null)
+                        {
+                            if (paymentWasPaid)
+                            {
+                                PaymentFeeService.Refund(bookingId.Value.ToString(), adminId, refundReason);
+                                MongoDatabase.Payments.UpdateOne(
+                                    Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]),
+                                    Builders<BsonDocument>.Update.Set("adjudication", "FAVOR_BORROWER").Set("updatedAt", now));
+                            }
+                            else
+                            {
+                                MongoDatabase.Payments.UpdateOne(
+                                    Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]),
+                                    Builders<BsonDocument>.Update
+                                        .Set("status", "UNPAID")
+                                        .Set("voidedAt", now)
+                                        .Set("voidReason", "DISPUTE_FAVOR_BORROWER")
+                                        .Set("adjudication", "FAVOR_BORROWER")
+                                        .Set("updatedAt", now));
+                                WriteAudit(adminId, "PAYMENT_VOIDED_BY_DISPUTE", "PAYMENT", bookingId.Value,
+                                    new BsonDocument { { "disputeId", disputeId }, { "adjudication", "FAVOR_BORROWER" } });
+                            }
+                        }
+
+                        MongoDatabase.LateFees.UpdateMany(
+                            Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) &
+                            Builders<BsonDocument>.Filter.Eq("status", "ESTIMATED"),
+                            Builders<BsonDocument>.Update.Set("finalAmount", 0d).Set("status", "FINALIZED")
+                                .Set("finalizedBy", adminId).Set("finalizedAt", now)
+                                .Set("finalizationNotes", "Waived due to dispute resolution in favor of borrower.")
+                                .Set("updatedAt", now));
+                    }
+                    else if (rulingUsed == "FAVOR_LENDER")
+                    {
+                        if (payment != null)
+                        {
+                            var payUpdate = Builders<BsonDocument>.Update
+                                .Set("status", "PAID")
+                                .Set("adjudication", "FAVOR_LENDER")
+                                .Set("settledInFavorOf", "LENDER")
+                                .Set("settledBy", adminId)
+                                .Set("settledAt", now)
+                                .Set("updatedAt", now)
+                                .Unset("voidedAt")
+                                .Unset("voidReason");
+                            if (!payment.Contains("paidAt")) payUpdate = payUpdate.Set("paidAt", now);
+                            if (!payment.Contains("confirmedAt")) payUpdate = payUpdate.Set("confirmedAt", now);
+                            if (!payment.Contains("confirmedBy")) payUpdate = payUpdate.Set("confirmedBy", adminId);
+                            MongoDatabase.Payments.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]), payUpdate);
+                            WriteAudit(adminId, "PAYMENT_SETTLED_FAVOR_LENDER", "PAYMENT", bookingId.Value,
+                                new BsonDocument { { "disputeId", disputeId }, { "adjudication", "FAVOR_LENDER" } });
+                        }
+                    }
+                    else
+                    {
+                        if (payment != null && String.Equals(ReadString(payment, "status"), "DISPUTED", StringComparison.OrdinalIgnoreCase))
+                        {
+                            MongoDatabase.Payments.UpdateOne(
+                                Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]),
+                                Builders<BsonDocument>.Update
+                                    .Set("status", paymentWasPaid ? "PAID" : "UNPAID")
+                                    .Set("adjudication", "MUTUAL_ACCORD")
+                                    .Set("settledBy", adminId)
+                                    .Set("settledAt", now)
+                                    .Set("updatedAt", now));
+                        }
+                    }
+
+                    var targetBookingStatus = (rulingUsed == "FAVOR_BORROWER" && !paymentWasPaid && booking != null && !Bool(booking, "handoverConfirmed"))
+                        ? "CANCELLED"
+                        : "COMPLETED";
+                    var bookingUpdate = Builders<BsonDocument>.Update
+                        .Set("status", targetBookingStatus)
+                        .Set("disputeAdjudication", rulingUsed)
+                        .Set("disputeResolvedAt", now)
+                        .Set("updatedAt", now);
+                    bookingUpdate = targetBookingStatus == "CANCELLED"
+                        ? bookingUpdate.Set("cancelledAt", now).Set("cancelReason", "DISPUTE_FAVOR_BORROWER")
+                        : bookingUpdate.Set("completedAt", now);
+
+                    MongoDatabase.Bookings.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
+                        bookingUpdate);
+                    MongoDatabase.Rentals.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
+                        bookingUpdate);
+
                     var itemValue = booking == null ? BsonNull.Value : booking.GetValue("itemId", BsonNull.Value);
                     if (itemValue.IsObjectId)
                         MongoDatabase.Items.UpdateOne(x => x.Id == itemValue.AsObjectId && x.AvailabilityStatus == "RENTED",
                             Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "AVAILABLE").Set(x => x.UpdatedAt, now));
                 }
             }
-            WriteAudit(adminId, "DISPUTE_" + status, "DISPUTE", disputeId, new BsonDocument { { "notes", notes ?? "" } });
+
+            var auditDetails = new BsonDocument { { "notes", notes ?? "" } };
+            if (!String.IsNullOrEmpty(normalizedAdjudication)) auditDetails.Add("adjudication", normalizedAdjudication);
+            WriteAudit(adminId, "DISPUTE_" + status, "DISPUTE", disputeId, auditDetails);
+
+            var noteSuffix = String.IsNullOrWhiteSpace(notes) ? "" : " Admin notes: " + notes.Trim();
+            if (status == "RESOLVED")
+            {
+                NotifyDisputeResolution(rulingUsed, paymentWasPaid, itemName, noteSuffix, ownerId, borrowerId, reporterId, respondentId);
+            }
+            else
+            {
+                string notifTitle = status == "INFO_REQUESTED" ? "Additional Dispute Information Requested" : "Dispute Under Review";
+                string notifBody = status == "INFO_REQUESTED"
+                    ? "An administrator requested additional details regarding the dispute for \"" + itemName + "\"." + noteSuffix
+                    : "An administrator is now reviewing the dispute for \"" + itemName + "\"." + noteSuffix;
+                foreach (var target in new[] { reporterId, respondentId }.Where(x => x.HasValue && x.Value != ObjectId.Empty).Select(x => x.Value).Distinct())
+                {
+                    NotificationService.Create(target, "DISPUTE_" + status, notifTitle, notifBody, "/MyRentals/Index");
+                }
+            }
+
             return true;
+        }
+
+        private static string NormalizeAdjudication(string adjudication, string notes)
+        {
+            var raw = (adjudication ?? "").Trim().ToUpperInvariant();
+            if (raw == "FAVOR_LENDER" || raw == "FAVOR_BORROWER" || raw == "MUTUAL_ACCORD")
+                return raw;
+
+            var text = (notes ?? "").Trim();
+            if (text.IndexOf("Favor Borrower", StringComparison.OrdinalIgnoreCase) >= 0) return "FAVOR_BORROWER";
+            if (text.IndexOf("Favor Lender", StringComparison.OrdinalIgnoreCase) >= 0) return "FAVOR_LENDER";
+            if (text.IndexOf("Mutual Accord", StringComparison.OrdinalIgnoreCase) >= 0 || text.IndexOf("Split", StringComparison.OrdinalIgnoreCase) >= 0) return "MUTUAL_ACCORD";
+            return "";
+        }
+
+        private static void NotifyDisputeResolution(
+            string ruling,
+            bool paymentWasPaid,
+            string itemName,
+            string noteSuffix,
+            ObjectId? ownerId,
+            ObjectId? borrowerId,
+            ObjectId? reporterId,
+            ObjectId? respondentId)
+        {
+            if (ruling == "FAVOR_BORROWER" && (borrowerId.HasValue || ownerId.HasValue))
+            {
+                var payOutcomeBorrower = paymentWasPaid ? " Your payment has been refunded." : " The unpaid rental charge has been voided.";
+                var payOutcomeLender = paymentWasPaid ? " A payment refund has been recorded." : " The unpaid rental charge has been voided.";
+                if (borrowerId.HasValue && borrowerId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        borrowerId.Value,
+                        "DISPUTE_RESOLVED",
+                        "Dispute Resolved in Your Favor",
+                        "The dispute for \"" + itemName + "\" was resolved in your favor." + payOutcomeBorrower + noteSuffix,
+                        "/BorrowedItems/Index");
+                }
+                if (ownerId.HasValue && ownerId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        ownerId.Value,
+                        "DISPUTE_RESOLVED",
+                        "Dispute Resolved — Favor Borrower",
+                        "The dispute for \"" + itemName + "\" was resolved in favor of the borrower." + payOutcomeLender + noteSuffix,
+                        "/MyRentals/Index");
+                }
+                return;
+            }
+
+            if (ruling == "FAVOR_LENDER" && (borrowerId.HasValue || ownerId.HasValue))
+            {
+                if (ownerId.HasValue && ownerId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        ownerId.Value,
+                        "DISPUTE_RESOLVED",
+                        "Dispute Resolved in Your Favor",
+                        "The dispute for \"" + itemName + "\" was resolved in your favor and settlement has been recorded." + noteSuffix,
+                        "/MyRentals/Index");
+                }
+                if (borrowerId.HasValue && borrowerId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        borrowerId.Value,
+                        "DISPUTE_RESOLVED",
+                        "Dispute Resolved — Favor Lender",
+                        "The dispute for \"" + itemName + "\" was resolved in favor of the lender and settlement has been recorded." + noteSuffix,
+                        "/BorrowedItems/Index");
+                }
+                return;
+            }
+
+            foreach (var target in new[] { ownerId, borrowerId, reporterId, respondentId }.Where(x => x.HasValue && x.Value != ObjectId.Empty).Select(x => x.Value).Distinct())
+            {
+                var isBorrower = borrowerId.HasValue && target == borrowerId.Value;
+                NotificationService.Create(
+                    target,
+                    "DISPUTE_RESOLVED",
+                    "Dispute Resolved — Mutual Accord",
+                    "The dispute for \"" + itemName + "\" has been resolved under mutual accord." + noteSuffix,
+                    isBorrower ? "/BorrowedItems/Index" : "/MyRentals/Index");
+            }
         }
 
         public static IList<NoShowIncidentViewModel> GetNoShowIncidents()
         {
             return MongoDatabase.NoShowIncidents.Find(Builders<BsonDocument>.Filter.Empty).SortByDescending(x => x["reportedAt"]).Limit(500).ToList().Select(ToNoShow).ToList();
+        }
+
+        public static bool HasOpenNoShowReport(BsonDocument booking)
+        {
+            var bookingId = ReadObjectId(booking, "bookingId") ?? ReadObjectId(booking, "_id");
+            if (!bookingId.HasValue) return false;
+            return MongoDatabase.NoShowIncidents.Find(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) &
+                Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "CONFIRMED" })).Limit(1).Any();
+        }
+
+        public static bool CanReportNoShow(BsonDocument booking)
+        {
+            if (booking == null || Bool(booking, "handoverConfirmed")) return false;
+            var status = ReadString(booking, "status").Trim().ToUpperInvariant();
+            var isAccepted = status == "ACCEPTED" || status == "APPROVED" ||
+                             (status == "PENDING" && (booking.Contains("acceptedAt") || booking.Contains("approvedAt")));
+            if (!isAccepted) return false;
+            var schedule = ReadDate(booking, "handoverDate", ReadDate(booking, "startDate", DateTime.MaxValue));
+            if (schedule == DateTime.MaxValue) return false;
+            var grace = Math.Max(0, Math.Min(60, ReadNullableInt(booking, "lateGraceMinutes") ?? 30));
+            if (schedule.AddMinutes(grace) > DateTime.UtcNow) return false;
+            return !HasOpenNoShowReport(booking);
         }
 
         public static bool ReportNoShow(ObjectId reporterId, string bookingId, string reason)
@@ -202,28 +465,35 @@ namespace UniShare.Services
             if (booking == null) return false;
             var ownerId = ReadObjectId(booking, "ownerId");
             var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
-            if (!ownerId.HasValue || !borrowerId.HasValue || Bool(booking, "handoverConfirmed")) return false;
+            if (!ownerId.HasValue || !borrowerId.HasValue) return false;
             var reporterIsOwner = reporterId == ownerId.Value;
             if (!reporterIsOwner && reporterId != borrowerId.Value) return false;
-            var status = ReadString(booking, "status").ToUpperInvariant();
-            if (status != "ACCEPTED" && !(status == "PENDING" && (booking.Contains("acceptedAt") || booking.Contains("approvedAt")))) return false;
-            var schedule = ReadDate(booking, "handoverDate", ReadDate(booking, "startDate", DateTime.MaxValue));
-            if (schedule > DateTime.UtcNow) return false;
-            var existing = MongoDatabase.NoShowIncidents.Find(Builders<BsonDocument>.Filter.Eq("bookingId", parsedBookingId) &
-                Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "CONFIRMED" })).FirstOrDefault();
-            if (existing != null) return false;
+            if (!CanReportNoShow(booking)) return false;
 
             var now = DateTime.UtcNow;
             var incidentId = ObjectId.GenerateNewId();
             var subjectId = reporterIsOwner ? borrowerId.Value : ownerId.Value;
+            var itemName = ReadString(booking, "itemName", "your rental item");
             MongoDatabase.NoShowIncidents.InsertOne(new BsonDocument
             {
                 { "_id", incidentId }, { "bookingId", parsedBookingId }, { "requestId", ReadString(booking, "requestId") },
-                { "itemName", ReadString(booking, "itemName") }, { "reportedBy", reporterId }, { "reporterRole", reporterIsOwner ? "OWNER" : "BORROWER" },
+                { "itemName", itemName }, { "reportedBy", reporterId }, { "reporterRole", reporterIsOwner ? "OWNER" : "BORROWER" },
                 { "subjectUserId", subjectId }, { "reason", reason.Trim() }, { "status", "PENDING" }, { "reportedAt", now },
                 { "evidenceUrls", new BsonArray() }
             });
             WriteAudit(reporterId, "NO_SHOW_REPORTED", "NO_SHOW_INCIDENT", incidentId, new BsonDocument { { "bookingId", parsedBookingId }, { "subjectUserId", subjectId } });
+            NotificationService.Create(
+                reporterId,
+                "NO_SHOW_FILED",
+                "No-Show Report Submitted",
+                "Your no-show report for \"" + itemName + "\" was submitted for administrator review.",
+                reporterIsOwner ? "/MyRentals/Index" : "/BorrowedItems/Index");
+            NotificationService.Create(
+                subjectId,
+                "NO_SHOW_REPORTED",
+                "No-Show Report Filed",
+                "A no-show report was filed regarding the scheduled handover for \"" + itemName + "\". An administrator will review the incident.",
+                reporterIsOwner ? "/BorrowedItems/Index" : "/MyRentals/Index");
             return true;
         }
 
@@ -246,18 +516,66 @@ namespace UniShare.Services
                 if (cancelled.ModifiedCount != 1) return false;
                 MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value),
                     Builders<BsonDocument>.Update.Set("status", "CANCELLED").Set("cancelReason", "CONFIRMED_NO_SHOW").Set("cancelledAt", now).Set("updatedAt", now));
+                MongoDatabase.Payments.UpdateMany(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) &
+                    Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
+                    Builders<BsonDocument>.Update.Set("voidedAt", now).Set("voidReason", "CONFIRMED_NO_SHOW").Set("updatedAt", now));
             }
             var finalStatus = confirm ? "CONFIRMED" : "REJECTED";
             var update = Builders<BsonDocument>.Update.Set("status", finalStatus).Set("adminNotes", notes ?? "").Set("reviewedBy", adminId).Set("reviewedAt", now);
             if (MongoDatabase.NoShowIncidents.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", incidentId) & Builders<BsonDocument>.Filter.Eq("status", "PENDING"), update).ModifiedCount != 1) return false;
 
+            var reporterId = ReadObjectId(incident, "reportedBy");
+            var subjectId = ReadObjectId(incident, "subjectUserId");
+            var reporterIsOwner = String.Equals(ReadString(incident, "reporterRole"), "OWNER", StringComparison.OrdinalIgnoreCase);
+            var itemName = ReadString(incident, "itemName", "your rental item");
+            var noteSuffix = String.IsNullOrWhiteSpace(notes) ? "" : " Note: " + notes.Trim();
+
             if (confirm)
             {
-                var subjectId = ReadObjectId(incident, "subjectUserId");
+                if (reporterId.HasValue)
+                {
+                    NotificationService.Create(
+                        reporterId.Value,
+                        "NO_SHOW_CONFIRMED",
+                        "No-Show Report Confirmed",
+                        "Your no-show report for \"" + itemName + "\" was confirmed and the booking has been cancelled." + noteSuffix,
+                        reporterIsOwner ? "/MyRentals/Index" : "/BorrowedItems/Index");
+                }
                 if (subjectId.HasValue)
                 {
-                    var confirmedCount = MongoDatabase.NoShowIncidents.CountDocuments(Builders<BsonDocument>.Filter.Eq("subjectUserId", subjectId.Value) & Builders<BsonDocument>.Filter.Eq("status", "CONFIRMED"));
-                    if (confirmedCount == 1) CreateWarning(subjectId.Value, incidentId, adminId, "First confirmed no-show incident.");
+                    NotificationService.Create(
+                        subjectId.Value,
+                        "NO_SHOW_CONFIRMED",
+                        "Confirmed No-Show & Booking Cancelled",
+                        "A no-show report against you for \"" + itemName + "\" was confirmed by an administrator and the booking was cancelled." + noteSuffix,
+                        reporterIsOwner ? "/BorrowedItems/Index" : "/MyRentals/Index");
+
+                    var confirmedCount = MongoDatabase.NoShowIncidents.CountDocuments(
+                        Builders<BsonDocument>.Filter.Eq("subjectUserId", subjectId.Value) &
+                        Builders<BsonDocument>.Filter.Eq("status", "CONFIRMED"));
+                    ApplyNoShowStrikeEscalation(subjectId.Value, incidentId, adminId, confirmedCount, itemName);
+                }
+            }
+            else
+            {
+                if (reporterId.HasValue)
+                {
+                    NotificationService.Create(
+                        reporterId.Value,
+                        "NO_SHOW_DECLINED",
+                        "No-Show Report Declined",
+                        "Your no-show report for \"" + itemName + "\" was reviewed and declined by an administrator." + noteSuffix,
+                        reporterIsOwner ? "/MyRentals/Index" : "/BorrowedItems/Index");
+                }
+                if (subjectId.HasValue)
+                {
+                    NotificationService.Create(
+                        subjectId.Value,
+                        "NO_SHOW_DECLINED",
+                        "No-Show Report Dismissed",
+                        "The no-show report regarding \"" + itemName + "\" was dismissed by an administrator.",
+                        reporterIsOwner ? "/BorrowedItems/Index" : "/MyRentals/Index");
                 }
             }
             WriteAudit(adminId, confirm ? "NO_SHOW_CONFIRMED" : "NO_SHOW_REJECTED", "NO_SHOW_INCIDENT", incidentId, new BsonDocument { { "notes", notes ?? "" } });
@@ -266,6 +584,7 @@ namespace UniShare.Services
 
         public static UserManagementViewModel GetUsers(string search)
         {
+            ExpireOverdueRestrictions();
             var users = MongoDatabase.Users.Find(Builders<UserDocument>.Filter.Empty).SortByDescending(x => x.CreatedAt).Limit(1000).ToList();
             var restrictions = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("status", "ACTIVE")).ToList();
             var vm = new UserManagementViewModel { Search = search ?? "" };
@@ -287,6 +606,7 @@ namespace UniShare.Services
 
         public static AccountRestrictionPageViewModel GetRestrictionsPage()
         {
+            ExpireOverdueRestrictions();
             var users = GetUsers(null).Users.Where(x => !String.Equals(x.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)).ToList();
             var records = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Empty).SortByDescending(x => x["createdAt"]).Limit(500).ToList();
             return new AccountRestrictionPageViewModel
@@ -311,14 +631,7 @@ namespace UniShare.Services
                 if (!days.HasValue || days < 1 || days > 365) return false;
                 expiresAt = now.AddDays(days.Value);
             }
-            var previousStatus = user.Status ?? "ACTIVE";
-            if (BlockingRestrictionTypes.Contains(type))
-            {
-                var activeBlocking = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("userId", targetId) &
-                    Builders<BsonDocument>.Filter.Eq("status", "ACTIVE") & Builders<BsonDocument>.Filter.In("type", BlockingRestrictionTypes))
-                    .SortBy(x => x["createdAt"]).FirstOrDefault();
-                if (activeBlocking != null && activeBlocking.Contains("previousStatus")) previousStatus = ReadString(activeBlocking, "previousStatus", previousStatus);
-            }
+            var previousStatus = ResolveRestorableStatus(user, targetId);
             var id = ObjectId.GenerateNewId();
             var record = new BsonDocument
             {
@@ -328,8 +641,36 @@ namespace UniShare.Services
             if (BlockingRestrictionTypes.Contains(type)) record.Add("previousStatus", previousStatus);
             if (expiresAt.HasValue) record.Add("expiresAt", expiresAt.Value);
             MongoDatabase.AccountRestrictions.InsertOne(record);
-            if (type == "TEMPORARY_SUSPENSION") MongoDatabase.Users.UpdateOne(x => x.Id == targetId, Builders<UserDocument>.Update.Set(x => x.Status, "SUSPENDED").Set(x => x.UpdatedAt, now));
-            else if (type == "PERMANENT_BAN") MongoDatabase.Users.UpdateOne(x => x.Id == targetId, Builders<UserDocument>.Update.Set(x => x.Status, "BANNED").Set(x => x.UpdatedAt, now));
+            if (type == "TEMPORARY_SUSPENSION")
+            {
+                if (!String.Equals((user.Status ?? "").Trim(), "BANNED", StringComparison.OrdinalIgnoreCase))
+                    MongoDatabase.Users.UpdateOne(x => x.Id == targetId, Builders<UserDocument>.Update.Set(x => x.Status, "SUSPENDED").Set(x => x.UpdatedAt, now));
+                NotificationService.Create(
+                    targetId,
+                    "ACCOUNT_SUSPENSION",
+                    "Account Temporarily Suspended",
+                    "Your account has been suspended until " + expiresAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) + ". Reason: " + reason.Trim(),
+                    "/Account/Restricted");
+            }
+            else if (type == "PERMANENT_BAN")
+            {
+                MongoDatabase.Users.UpdateOne(x => x.Id == targetId, Builders<UserDocument>.Update.Set(x => x.Status, "BANNED").Set(x => x.UpdatedAt, now));
+                NotificationService.Create(
+                    targetId,
+                    "ACCOUNT_BAN",
+                    "Account Permanently Banned",
+                    "Your account has been permanently banned from UniShare. Reason: " + reason.Trim(),
+                    "/Account/Restricted");
+            }
+            else
+            {
+                NotificationService.Create(
+                    targetId,
+                    "ACCOUNT_WARNING",
+                    "Official Account Warning",
+                    "An administrator issued an official warning on your account. Reason: " + reason.Trim(),
+                    "/Dashboard/Index");
+            }
             WriteAudit(adminId, "ACCOUNT_" + type, "USER", targetId, new BsonDocument { { "restrictionId", id }, { "reason", reason.Trim() }, { "expiresAt", expiresAt.HasValue ? (BsonValue)expiresAt.Value : BsonNull.Value } });
             return true;
         }
@@ -346,9 +687,59 @@ namespace UniShare.Services
             var changed = MongoDatabase.AccountRestrictions.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", restrictionId) & Builders<BsonDocument>.Filter.Eq("status", "ACTIVE"),
                 Builders<BsonDocument>.Update.Set("status", "REVOKED").Set("revokedAt", now).Set("revokedBy", adminId).Set("revocationNotes", notes ?? "")).ModifiedCount == 1;
             if (!changed) return false;
-            if (userId.HasValue && !HasCurrentBlockingRestriction(userId.Value)) RestoreUserStatus(userId.Value);
+            if (userId.HasValue)
+            {
+                if (!HasCurrentBlockingRestriction(userId.Value)) RestoreUserStatus(userId.Value);
+                NotificationService.Create(
+                    userId.Value,
+                    "ACCOUNT_RESTRICTION_REVOKED",
+                    "Account Restriction Lifted",
+                    "An administrator revoked your account restriction and restored your marketplace access." + (String.IsNullOrWhiteSpace(notes) ? "" : " Note: " + notes.Trim()),
+                    "/Dashboard/Index");
+            }
             WriteAudit(adminId, "ACCOUNT_RESTRICTION_REVOKED", "ACCOUNT_RESTRICTION", restrictionId, new BsonDocument { { "notes", notes ?? "" } });
             return true;
+        }
+
+        public static void ExpireOverdueRestrictions()
+        {
+            var now = DateTime.UtcNow;
+            var overdueFilter = Builders<BsonDocument>.Filter.Regex("status", new BsonRegularExpression("^ACTIVE$", "i")) &
+                                Builders<BsonDocument>.Filter.Regex("type", new BsonRegularExpression("^TEMPORARY_SUSPENSION$", "i")) &
+                                Builders<BsonDocument>.Filter.Lte("expiresAt", now);
+            var overdueRecords = MongoDatabase.AccountRestrictions.Find(overdueFilter).ToList();
+            var affectedUsers = new HashSet<ObjectId>();
+            foreach (var record in overdueRecords)
+            {
+                var expired = MongoDatabase.AccountRestrictions.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("_id", record["_id"]) &
+                    Builders<BsonDocument>.Filter.Regex("status", new BsonRegularExpression("^ACTIVE$", "i")),
+                    Builders<BsonDocument>.Update.Set("status", "EXPIRED").Set("expiredAt", now)).ModifiedCount == 1;
+                var uid = ReadObjectId(record, "userId");
+                if (uid.HasValue) affectedUsers.Add(uid.Value);
+                if (expired && uid.HasValue)
+                {
+                    WriteAudit(ObjectId.Empty, "ACCOUNT_SUSPENSION_EXPIRED", "USER", uid.Value, new BsonDocument { { "restrictionId", record["_id"] } });
+                    NotificationService.Create(
+                        uid.Value,
+                        "ACCOUNT_SUSPENSION_EXPIRED",
+                        "Temporary Suspension Ended",
+                        "Your temporary suspension period has ended and your account status has been restored.",
+                        "/Dashboard/Index",
+                        "suspension-expired:" + record["_id"]);
+                }
+            }
+
+            foreach (var uid in affectedUsers)
+            {
+                if (!HasCurrentBlockingRestriction(uid)) RestoreUserStatus(uid);
+            }
+
+            var suspendedUsers = MongoDatabase.Users.Find(Builders<UserDocument>.Filter.Regex(x => x.Status, new BsonRegularExpression("^SUSPENDED$", "i"))).Project(x => x.Id).ToList();
+            foreach (var suspendedUserId in suspendedUsers)
+            {
+                if (!HasCurrentBlockingRestriction(suspendedUserId)) RestoreUserStatus(suspendedUserId);
+            }
         }
 
         public static bool IsUserRestricted(ObjectId userId)
@@ -356,25 +747,167 @@ namespace UniShare.Services
             var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
             if (user == null) return false;
             var now = DateTime.UtcNow;
-            var records = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("userId", userId) & Builders<BsonDocument>.Filter.Eq("status", "ACTIVE")).ToList();
-            var expiredSuspension = false;
-            foreach (var record in records.Where(x => ReadString(x, "type") == "TEMPORARY_SUSPENSION" && ReadDate(x, "expiresAt", DateTime.MaxValue) <= now))
+            var records = MongoDatabase.AccountRestrictions.Find(
+                Builders<BsonDocument>.Filter.Eq("userId", userId) &
+                Builders<BsonDocument>.Filter.Regex("status", new BsonRegularExpression("^ACTIVE$", "i"))).ToList();
+            foreach (var record in records.Where(x => String.Equals(ReadString(x, "type"), "TEMPORARY_SUSPENSION", StringComparison.OrdinalIgnoreCase) && ReadDate(x, "expiresAt", DateTime.MaxValue) <= now))
             {
-                var expired = MongoDatabase.AccountRestrictions.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", record["_id"]) & Builders<BsonDocument>.Filter.Eq("status", "ACTIVE"),
+                var expired = MongoDatabase.AccountRestrictions.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("_id", record["_id"]) &
+                    Builders<BsonDocument>.Filter.Regex("status", new BsonRegularExpression("^ACTIVE$", "i")),
                     Builders<BsonDocument>.Update.Set("status", "EXPIRED").Set("expiredAt", now)).ModifiedCount == 1;
-                expiredSuspension = expiredSuspension || expired;
-                if (expired) WriteAudit(ObjectId.Empty, "ACCOUNT_SUSPENSION_EXPIRED", "USER", userId, new BsonDocument { { "restrictionId", record["_id"] } });
+                if (expired)
+                {
+                    WriteAudit(ObjectId.Empty, "ACCOUNT_SUSPENSION_EXPIRED", "USER", userId, new BsonDocument { { "restrictionId", record["_id"] } });
+                    NotificationService.Create(
+                        userId,
+                        "ACCOUNT_SUSPENSION_EXPIRED",
+                        "Temporary Suspension Ended",
+                        "Your temporary suspension period has ended and your account status has been restored.",
+                        "/Dashboard/Index",
+                        "suspension-expired:" + record["_id"]);
+                }
             }
-            var blocked = records.Any(x => BlockingRestrictionTypes.Contains(ReadString(x, "type")) && IsRestrictionCurrent(x, now));
+            var blocked = records.Any(x => BlockingRestrictionTypes.Contains(ReadString(x, "type").ToUpperInvariant()) && IsRestrictionCurrent(x, now));
             if (blocked) return true;
-            if (user.Status == "SUSPENDED" && expiredSuspension) { RestoreUserStatus(userId); return false; }
-            return user.Status == "BANNED";
+            if (String.Equals((user.Status ?? "").Trim(), "SUSPENDED", StringComparison.OrdinalIgnoreCase))
+            {
+                RestoreUserStatus(userId);
+                return false;
+            }
+            return String.Equals((user.Status ?? "").Trim(), "BANNED", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static StudentStandingViewModel GetStudentStanding(ObjectId userId)
+        {
+            IsUserRestricted(userId);
+            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            if (user == null) return new StudentStandingViewModel { Status = "UNKNOWN" };
+
+            var now = DateTime.UtcNow;
+            var activeDocs = MongoDatabase.AccountRestrictions
+                .Find(Builders<BsonDocument>.Filter.Eq("userId", userId) &
+                      Builders<BsonDocument>.Filter.Regex("status", new BsonRegularExpression("^ACTIVE$", "i")))
+                .SortByDescending(x => x["createdAt"])
+                .ToList();
+
+            var warnings = activeDocs
+                .Where(x => String.Equals(ReadString(x, "type"), "WARNING", StringComparison.OrdinalIgnoreCase))
+                .Select(x =>
+                {
+                    var createdLocal = ReadDate(x, "createdAt", now).ToLocalTime();
+                    var source = ReadString(x, "source", "ADMIN_REVIEW");
+                    return new StudentWarningInfoViewModel
+                    {
+                        Id = x.GetValue("_id", ObjectId.Empty).ToString(),
+                        Reason = ReadString(x, "reason", "Marketplace policy warning."),
+                        Source = source,
+                        SourceLabel = String.Equals(source, "CONFIRMED_NO_SHOW", StringComparison.OrdinalIgnoreCase)
+                            ? "Confirmed No-Show Strike"
+                            : "Administrator Warning",
+                        CreatedAt = createdLocal,
+                        CreatedAtFormatted = createdLocal.ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture)
+                    };
+                })
+                .ToList();
+
+            var confirmedNoShows = (int)MongoDatabase.NoShowIncidents.CountDocuments(
+                Builders<BsonDocument>.Filter.Eq("subjectUserId", userId) &
+                Builders<BsonDocument>.Filter.Eq("status", "CONFIRMED"));
+
+            return new StudentStandingViewModel
+            {
+                Status = (user.Status ?? "ACTIVE").Trim().ToUpperInvariant(),
+                ActiveWarningsCount = warnings.Count,
+                ConfirmedNoShowsCount = confirmedNoShows,
+                StrikesCount = Math.Max(warnings.Count, confirmedNoShows),
+                Warnings = warnings,
+                ActiveRestriction = BuildActiveRestrictionInfo(user, activeDocs, now)
+            };
+        }
+
+        public static ActiveRestrictionInfoViewModel GetActiveBlockingRestriction(ObjectId userId)
+        {
+            return GetStudentStanding(userId).ActiveRestriction;
+        }
+
+        private static ActiveRestrictionInfoViewModel BuildActiveRestrictionInfo(UserDocument user, IList<BsonDocument> activeDocs, DateTime now)
+        {
+            var blockingDoc = activeDocs
+                .Where(x => BlockingRestrictionTypes.Contains(ReadString(x, "type").ToUpperInvariant()) && IsRestrictionCurrent(x, now))
+                .OrderByDescending(x => String.Equals(ReadString(x, "type"), "PERMANENT_BAN", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenByDescending(x => ReadDate(x, "createdAt", DateTime.MinValue))
+                .FirstOrDefault();
+
+            if (blockingDoc != null)
+            {
+                var type = ReadString(blockingDoc, "type").ToUpperInvariant();
+                var isBan = type == "PERMANENT_BAN";
+                var createdLocal = ReadDate(blockingDoc, "createdAt", now).ToLocalTime();
+                var expiresUtc = ReadNullableDate(blockingDoc, "expiresAt");
+                var expiresLocal = expiresUtc.HasValue ? (DateTime?)expiresUtc.Value.ToLocalTime() : null;
+                return new ActiveRestrictionInfoViewModel
+                {
+                    Id = blockingDoc.GetValue("_id", ObjectId.Empty).ToString(),
+                    Type = type,
+                    TypeLabel = isBan ? "Permanent Ban" : "Temporary Suspension",
+                    IsPermanentBan = isBan,
+                    Reason = ReadString(blockingDoc, "reason", "Violation of UniShare community and rental policies."),
+                    CreatedAt = createdLocal,
+                    CreatedAtFormatted = createdLocal.ToString("MMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture),
+                    ExpiresAt = expiresLocal,
+                    ExpiresAtFormatted = isBan || !expiresLocal.HasValue
+                        ? "Permanent (Does not expire)"
+                        : expiresLocal.Value.ToString("MMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture),
+                    RemainingSummary = isBan || !expiresUtc.HasValue ? null : FormatRemainingDuration(expiresUtc.Value - now)
+                };
+            }
+
+            var status = (user.Status ?? "").Trim().ToUpperInvariant();
+            if (status == "BANNED" || status == "SUSPENDED")
+            {
+                var isBan = status == "BANNED";
+                var updatedLocal = (user.UpdatedAt != default(DateTime) ? user.UpdatedAt : DateTime.UtcNow).ToLocalTime();
+                return new ActiveRestrictionInfoViewModel
+                {
+                    Id = "",
+                    Type = isBan ? "PERMANENT_BAN" : "TEMPORARY_SUSPENSION",
+                    TypeLabel = isBan ? "Permanent Ban" : "Temporary Suspension",
+                    IsPermanentBan = isBan,
+                    Reason = "Account access restricted by UniShare administration.",
+                    CreatedAt = updatedLocal,
+                    CreatedAtFormatted = updatedLocal.ToString("MMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture),
+                    ExpiresAt = null,
+                    ExpiresAtFormatted = isBan ? "Permanent (Does not expire)" : "Pending administrator review"
+                };
+            }
+
+            return null;
+        }
+
+        private static string FormatRemainingDuration(TimeSpan remaining)
+        {
+            if (remaining <= TimeSpan.Zero) return "Expiring shortly";
+            if (remaining.TotalDays >= 1)
+            {
+                var days = (int)Math.Floor(remaining.TotalDays);
+                var hours = remaining.Hours;
+                return days + (days == 1 ? " day" : " days") + (hours > 0 ? ", " + hours + (hours == 1 ? " hour" : " hours") : "") + " remaining";
+            }
+            if (remaining.TotalHours >= 1)
+            {
+                var hours = (int)Math.Floor(remaining.TotalHours);
+                var mins = remaining.Minutes;
+                return hours + (hours == 1 ? " hour" : " hours") + (mins > 0 ? ", " + mins + " min" : "") + " remaining";
+            }
+            var totalMins = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
+            return totalMins + (totalMins == 1 ? " minute" : " minutes") + " remaining";
         }
 
         public static IList<RatingReviewRowViewModel> GetReviews(string filter)
         {
             var docs = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Empty).SortByDescending(x => x["createdAt"]).Limit(500).ToList();
-            if (String.Equals(filter, "reported", StringComparison.OrdinalIgnoreCase)) docs = docs.Where(x => Bool(x, "isReported")).ToList();
+            if (String.Equals(filter, "reported", StringComparison.OrdinalIgnoreCase)) docs = docs.Where(x => Bool(x, "isReported") && !Bool(x, "isHidden")).ToList();
             return docs.Select(ToReview).ToList();
         }
 
@@ -400,7 +933,7 @@ namespace UniShare.Services
             if (!ObjectId.TryParse(id, out ratingId) || (decision != "HIDE" && decision != "DISMISS" && decision != "RESTORE")) return false;
             if (notes != null && notes.Length > 1000) notes = notes.Substring(0, 1000);
             var update = Builders<BsonDocument>.Update.Set("moderatedAt", DateTime.UtcNow).Set("moderatedBy", adminId).Set("moderationNotes", notes ?? "");
-            if (decision == "HIDE") update = update.Set("isHidden", true).Set("moderationStatus", "HIDDEN");
+            if (decision == "HIDE") update = update.Set("isHidden", true).Set("moderationStatus", "HIDDEN").Set("isReported", false);
             else if (decision == "RESTORE") update = update.Set("isHidden", false).Set("moderationStatus", "ACTIVE").Set("isReported", false);
             else update = update.Set("isReported", false).Set("reportReason", "");
             if (MongoDatabase.Ratings.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", ratingId), update).ModifiedCount != 1) return false;
@@ -424,16 +957,156 @@ namespace UniShare.Services
             var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
             var now = DateTime.UtcNow;
             var id = ObjectId.GenerateNewId();
+            var respondentObjectId = ownerId.HasValue && reporterId == ownerId.Value ? borrowerId : ownerId;
+            var itemName = ReadString(booking, "itemName", "your rental item");
             MongoDatabase.Disputes.InsertOne(new BsonDocument
             {
                 { "_id", id }, { "bookingId", bookingId.Value }, { "requestId", ReadString(booking, "requestId") },
-                { "itemName", ReadString(booking, "itemName") }, { "reporterId", reporterId },
-                { "respondentId", ownerId.HasValue && reporterId == ownerId.Value ? (borrowerId.HasValue ? (BsonValue)borrowerId.Value : BsonNull.Value) : (ownerId.HasValue ? (BsonValue)ownerId.Value : BsonNull.Value) },
+                { "itemName", itemName }, { "reporterId", reporterId },
+                { "respondentId", respondentObjectId.HasValue ? (BsonValue)respondentObjectId.Value : BsonNull.Value },
                 { "category", category ?? "Other" }, { "details", details ?? "" }, { "incidentStatement", String.IsNullOrWhiteSpace(details) ? category ?? "" : (category ?? "") + ": " + details.Trim() },
                 { "priority", "MEDIUM" }, { "status", "OPEN" }, { "evidenceUrls", new BsonArray((evidenceUrls ?? Enumerable.Empty<string>()).Select(x => (BsonValue)x)) }, { "events", new BsonArray() },
                 { "createdAt", now }, { "updatedAt", now }
             });
+
+            var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault();
+            if (payment != null)
+            {
+                var prevPaymentStatus = ReadString(payment, "status", "UNPAID").Trim().ToUpperInvariant();
+                if (prevPaymentStatus != "REFUNDED" && prevPaymentStatus != "DISPUTED")
+                {
+                    MongoDatabase.Payments.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]),
+                        Builders<BsonDocument>.Update
+                            .Set("previousStatus", prevPaymentStatus)
+                            .Set("status", "DISPUTED")
+                            .Set("disputeReason", category ?? "Rental Dispute")
+                            .Set("disputedAt", now)
+                            .Set("updatedAt", now));
+                }
+            }
+
             WriteAudit(reporterId, "DISPUTE_REPORTED", "DISPUTE", id, new BsonDocument { { "bookingId", bookingId.Value }, { "category", category ?? "Other" } });
+            if (respondentObjectId.HasValue && respondentObjectId.Value != ObjectId.Empty)
+            {
+                NotificationService.Create(
+                    respondentObjectId.Value,
+                    "DISPUTE_REPORTED",
+                    "Dispute Filed on Rental",
+                    "A dispute (" + (category ?? "Issue") + ") was filed regarding \"" + itemName + "\". An administrator will review the report.",
+                    "/MyRentals/Index");
+            }
+        }
+
+        public static bool SubmitCounterStatement(ObjectId respondentId, string recordId, string statement, IEnumerable<string> evidenceUrls, out DateTime submittedAt)
+        {
+            submittedAt = DateTime.UtcNow;
+            var trimmed = (statement ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length > 1000) return false;
+
+            ObjectId id;
+            if (!ObjectId.TryParse(recordId, out id)) return false;
+
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id)).FirstOrDefault();
+            if (booking == null)
+            {
+                booking = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id)).FirstOrDefault();
+            }
+            if (booking == null) return false;
+
+            var bookingId = ReadObjectId(booking, "bookingId") ?? ReadObjectId(booking, "_id");
+            if (!bookingId.HasValue) return false;
+
+            var dispute = MongoDatabase.Disputes.Find(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) &
+                    Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses))
+                .SortByDescending(x => x["createdAt"])
+                .FirstOrDefault();
+            if (dispute == null) return false;
+
+            var ownerId = ReadObjectId(booking, "ownerId");
+            var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
+            var reporterId = ReadObjectId(dispute, "reporterId");
+            var expectedRespondentId = ReadObjectId(dispute, "respondentId");
+            if (!expectedRespondentId.HasValue && reporterId.HasValue)
+            {
+                expectedRespondentId = ownerId.HasValue && reporterId.Value == ownerId.Value ? borrowerId : ownerId;
+            }
+            if (!expectedRespondentId.HasValue || expectedRespondentId.Value != respondentId) return false;
+
+            foreach (var key in new[] { "respondentStatement", "counterStatement", "respondentReply", "response" })
+            {
+                if (dispute.Contains(key) && dispute[key].IsString && !String.IsNullOrWhiteSpace(dispute[key].AsString))
+                {
+                    return false;
+                }
+            }
+
+            var normalizedUrls = (evidenceUrls ?? Enumerable.Empty<string>())
+                .Select(x => (x ?? "").Trim().Replace("\\", "/"))
+                .Where(x => !String.IsNullOrWhiteSpace(x))
+                .Select(x => x.StartsWith("~/") ? System.Web.VirtualPathUtility.ToAbsolute(x) : (x.StartsWith("/") || x.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? x : "/" + x))
+                .Take(5)
+                .ToList();
+
+            var now = DateTime.UtcNow;
+            submittedAt = now;
+            var disputeId = dispute["_id"].AsObjectId;
+            var noStatementFilter =
+                (Builders<BsonDocument>.Filter.Exists("respondentStatement", false) | Builders<BsonDocument>.Filter.Eq("respondentStatement", "") | Builders<BsonDocument>.Filter.Eq("respondentStatement", BsonNull.Value)) &
+                (Builders<BsonDocument>.Filter.Exists("counterStatement", false) | Builders<BsonDocument>.Filter.Eq("counterStatement", "") | Builders<BsonDocument>.Filter.Eq("counterStatement", BsonNull.Value));
+
+            var update = Builders<BsonDocument>.Update
+                .Set("respondentStatement", trimmed)
+                .Set("counterStatement", trimmed)
+                .Set("respondentSubmittedAt", now)
+                .Set("respondentEvidenceUrls", new BsonArray(normalizedUrls.Select(x => (BsonValue)x)))
+                .Set("updatedAt", now)
+                .Push("events", new BsonDocument
+                {
+                    { "type", "COUNTER_STATEMENT_SUBMITTED" },
+                    { "actorId", respondentId },
+                    { "createdAt", now },
+                    { "notes", trimmed }
+                });
+
+            var result = MongoDatabase.Disputes.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("_id", disputeId) &
+                Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses) &
+                noStatementFilter,
+                update);
+            if (result.ModifiedCount != 1) return false;
+
+            var itemName = ReadString(booking, "itemName", ReadString(dispute, "itemName", "your rental item"));
+            WriteAudit(respondentId, "COUNTER_STATEMENT_SUBMITTED", "DISPUTE", disputeId, new BsonDocument
+            {
+                { "bookingId", bookingId.Value },
+                { "evidenceCount", normalizedUrls.Count }
+            });
+
+            if (reporterId.HasValue && reporterId.Value != ObjectId.Empty)
+            {
+                var reporterIsBorrower = borrowerId.HasValue && reporterId.Value == borrowerId.Value;
+                NotificationService.Create(
+                    reporterId.Value,
+                    "DISPUTE_COUNTER_STATEMENT",
+                    "Counter-Statement Submitted",
+                    "The other party submitted a counter-statement for the dispute on \"" + itemName + "\".",
+                    reporterIsBorrower ? "/BorrowedItems/Index" : "/MyRentals/Index");
+            }
+
+            var admins = MongoDatabase.Users.Find(x => x.Role == "ADMIN" && x.Status == "ACTIVE").ToList();
+            foreach (var admin in admins)
+            {
+                NotificationService.Create(
+                    admin.Id,
+                    "DISPUTE_COUNTER_STATEMENT",
+                    "Respondent Counter-Statement Received",
+                    "A respondent submitted a counter-statement for \"" + itemName + "\".",
+                    "/DisputeManagement/DisputeDetails/" + disputeId);
+            }
+
+            return true;
         }
 
         private static void ImportLegacyDisputes()
@@ -447,22 +1120,100 @@ namespace UniShare.Services
             }
         }
 
-        private static void CreateWarning(ObjectId userId, ObjectId incidentId, ObjectId adminId, string reason)
+        private static void ApplyNoShowStrikeEscalation(ObjectId userId, ObjectId incidentId, ObjectId adminId, long confirmedCount, string itemName)
         {
+            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            if (user == null || String.Equals(user.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)) return;
+
+            var now = DateTime.UtcNow;
             var id = ObjectId.GenerateNewId();
-            MongoDatabase.AccountRestrictions.InsertOne(new BsonDocument
+            if (confirmedCount <= 1)
             {
-                { "_id", id }, { "userId", userId }, { "type", "WARNING" }, { "reason", reason }, { "status", "ACTIVE" },
-                { "createdBy", adminId }, { "createdAt", DateTime.UtcNow }, { "source", "CONFIRMED_NO_SHOW" }, { "sourceIncidentId", incidentId }
-            });
-            WriteAudit(adminId, "ACCOUNT_WARNING_ISSUED", "USER", userId, new BsonDocument { { "incidentId", incidentId }, { "reason", reason } });
+                var reason = "1st confirmed no-show strike (Item: " + itemName + "). Next confirmed no-show results in an automatic 7-day temporary suspension.";
+                MongoDatabase.AccountRestrictions.InsertOne(new BsonDocument
+                {
+                    { "_id", id }, { "userId", userId }, { "type", "WARNING" }, { "reason", reason }, { "status", "ACTIVE" },
+                    { "createdBy", adminId }, { "createdAt", now }, { "source", "CONFIRMED_NO_SHOW" }, { "sourceIncidentId", incidentId }
+                });
+                WriteAudit(adminId, "ACCOUNT_WARNING_ISSUED", "USER", userId, new BsonDocument { { "incidentId", incidentId }, { "strike", 1 }, { "reason", reason } });
+                NotificationService.Create(
+                    userId,
+                    "ACCOUNT_WARNING",
+                    "Official Warning (1st No-Show Strike)",
+                    reason,
+                    "/Dashboard/Index");
+            }
+            else if (confirmedCount == 2)
+            {
+                var expiresAt = now.AddDays(7);
+                var previousStatus = ResolveRestorableStatus(user, userId);
+                var reason = "2nd confirmed no-show strike (Item: " + itemName + "). Automatic 7-day temporary suspension applied.";
+                MongoDatabase.AccountRestrictions.InsertOne(new BsonDocument
+                {
+                    { "_id", id }, { "userId", userId }, { "type", "TEMPORARY_SUSPENSION" }, { "reason", reason }, { "status", "ACTIVE" },
+                    { "previousStatus", previousStatus }, { "expiresAt", expiresAt },
+                    { "createdBy", adminId }, { "createdAt", now }, { "source", "CONFIRMED_NO_SHOW" }, { "sourceIncidentId", incidentId }
+                });
+                if (!String.Equals((user.Status ?? "").Trim(), "BANNED", StringComparison.OrdinalIgnoreCase))
+                {
+                    MongoDatabase.Users.UpdateOne(x => x.Id == userId,
+                        Builders<UserDocument>.Update.Set(x => x.Status, "SUSPENDED").Set(x => x.UpdatedAt, now));
+                }
+                WriteAudit(adminId, "ACCOUNT_TEMPORARY_SUSPENSION", "USER", userId, new BsonDocument { { "restrictionId", id }, { "incidentId", incidentId }, { "strike", 2 }, { "reason", reason }, { "expiresAt", expiresAt } });
+                NotificationService.Create(
+                    userId,
+                    "ACCOUNT_SUSPENSION",
+                    "7-Day Suspension (2nd No-Show Strike)",
+                    "Your account has been suspended until " + expiresAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) + " due to a 2nd confirmed no-show (" + itemName + ").",
+                    "/Account/Restricted");
+            }
+            else
+            {
+                var previousStatus = ResolveRestorableStatus(user, userId);
+                var reason = "Confirmed no-show strike #" + confirmedCount + " (Item: " + itemName + "). Automatic permanent ban applied after 3 or more confirmed no-shows.";
+                MongoDatabase.AccountRestrictions.InsertOne(new BsonDocument
+                {
+                    { "_id", id }, { "userId", userId }, { "type", "PERMANENT_BAN" }, { "reason", reason }, { "status", "ACTIVE" },
+                    { "previousStatus", previousStatus },
+                    { "createdBy", adminId }, { "createdAt", now }, { "source", "CONFIRMED_NO_SHOW" }, { "sourceIncidentId", incidentId }
+                });
+                MongoDatabase.Users.UpdateOne(x => x.Id == userId,
+                    Builders<UserDocument>.Update.Set(x => x.Status, "BANNED").Set(x => x.UpdatedAt, now));
+                WriteAudit(adminId, "ACCOUNT_PERMANENT_BAN", "USER", userId, new BsonDocument { { "restrictionId", id }, { "incidentId", incidentId }, { "strike", confirmedCount }, { "reason", reason } });
+                NotificationService.Create(
+                    userId,
+                    "ACCOUNT_BAN",
+                    "Account Permanently Banned (3rd+ No-Show Strike)",
+                    reason,
+                    "/Account/Restricted");
+            }
+        }
+
+        private static string ResolveRestorableStatus(UserDocument user, ObjectId userId)
+        {
+            var current = (user.Status ?? "").Trim().ToUpperInvariant();
+            if (!String.IsNullOrWhiteSpace(current) && current != "SUSPENDED" && current != "BANNED")
+                return current;
+
+            var fromHistory = MongoDatabase.AccountRestrictions
+                .Find(Builders<BsonDocument>.Filter.Eq("userId", userId) & Builders<BsonDocument>.Filter.In("type", BlockingRestrictionTypes))
+                .SortBy(x => x["createdAt"])
+                .ToList()
+                .Select(x => ReadString(x, "previousStatus").Trim().ToUpperInvariant())
+                .FirstOrDefault(x => !String.IsNullOrWhiteSpace(x) && x != "SUSPENDED" && x != "BANNED");
+
+            if (!String.IsNullOrWhiteSpace(fromHistory)) return fromHistory;
+            return String.Equals(user.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ? "ACTIVE" : "PENDING";
         }
 
         private static bool HasCurrentBlockingRestriction(ObjectId userId)
         {
             var now = DateTime.UtcNow;
-            return MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("userId", userId) & Builders<BsonDocument>.Filter.Eq("status", "ACTIVE")).ToList()
-                .Any(x => BlockingRestrictionTypes.Contains(ReadString(x, "type")) && IsRestrictionCurrent(x, now));
+            return MongoDatabase.AccountRestrictions
+                .Find(Builders<BsonDocument>.Filter.Eq("userId", userId) &
+                      Builders<BsonDocument>.Filter.Regex("status", new BsonRegularExpression("^ACTIVE$", "i")))
+                .ToList()
+                .Any(x => BlockingRestrictionTypes.Contains(ReadString(x, "type").ToUpperInvariant()) && IsRestrictionCurrent(x, now));
         }
 
         private static bool IsRestrictionCurrent(BsonDocument record, DateTime now)
@@ -475,10 +1226,10 @@ namespace UniShare.Services
         {
             var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
             if (user == null || HasCurrentBlockingRestriction(userId)) return;
-            var status = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("userId", userId) & Builders<BsonDocument>.Filter.In("type", BlockingRestrictionTypes))
-                .SortByDescending(x => x["createdAt"]).ToList().Select(x => ReadString(x, "previousStatus")).FirstOrDefault(x => !String.IsNullOrWhiteSpace(x));
-            if (String.IsNullOrWhiteSpace(status)) status = String.Equals(user.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ? "ACTIVE" : "PENDING";
-            MongoDatabase.Users.UpdateOne(x => x.Id == userId && (x.Status == "SUSPENDED" || x.Status == "BANNED"),
+            var status = ResolveRestorableStatus(user, userId);
+            MongoDatabase.Users.UpdateOne(
+                Builders<UserDocument>.Filter.Eq(x => x.Id, userId) &
+                Builders<UserDocument>.Filter.Regex(x => x.Status, new BsonRegularExpression("^(?:SUSPENDED|BANNED)$", "i")),
                 Builders<UserDocument>.Update.Set(x => x.Status, status).Set(x => x.UpdatedAt, DateTime.UtcNow));
         }
 

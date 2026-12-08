@@ -80,23 +80,49 @@ namespace UniShare.Controllers
         // POST: MyListings/ToggleAvailability/5  (pause / resume)
         [HttpPost, ValidateAntiForgeryToken]
         [VerifiedStudent]
-        public ActionResult ToggleAvailability(string id)
+        public ActionResult ToggleAvailability(string id, string returnUrl = null)
         {
             var item = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
-            if (item != null && !string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase))
+            if (item == null) return HttpNotFound();
+
+            if (string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase))
+            {
+                TempData["Error"] = "Cannot pause a listing while an active rental is in progress.";
+            }
+            else if (string.Equals(item.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase))
+            {
+                TempData["Error"] = "Edit and resubmit this rejected listing for approval before resuming it.";
+            }
+            else
             {
                 var next = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ? "PAUSED" : "AVAILABLE";
+                var now = DateTime.UtcNow;
                 MongoDatabase.Items.UpdateOne(x => x.Id == item.Id && x.OwnerId == CurrentOwnerId,
-                    Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, next).Set(x => x.UpdatedAt, DateTime.UtcNow));
+                    Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, next).Set(x => x.UpdatedAt, now));
+                AdminAccountabilityService.LogActivity(
+                    CurrentOwnerId,
+                    next == "PAUSED" ? "LISTING_PAUSED" : "LISTING_RESUMED",
+                    "ITEM",
+                    item.Id,
+                    new BsonDocument { { "itemName", item.Name ?? "Untitled item" }, { "availabilityStatus", next } });
+                TempData["Message"] = next == "PAUSED"
+                    ? "Listing paused and hidden from Browse Items."
+                    : (string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)
+                        ? "Listing resumed and visible in Browse Items."
+                        : "Listing marked available (awaiting administrator approval).");
             }
+
+            if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return Redirect(returnUrl);
             return RedirectToAction("ItemListings");
         }
 
         // Keep the earlier action name as an alias while the UI uses ToggleAvailability.
         [HttpPost, ValidateAntiForgeryToken]
+        [VerifiedStudent]
         public ActionResult ToggleVisibility(string id)
         {
-            return ToggleAvailability(id);
+            return ToggleAvailability(id, null);
         }
 
         // POST: MyListings/Delete   (id comes from the delete dialog's hidden field)
@@ -116,6 +142,12 @@ namespace UniShare.Controllers
                 if (deleted.DeletedCount > 0)
                 {
                     DeletePhotos(item.Photos);
+                    AdminAccountabilityService.LogActivity(
+                        CurrentOwnerId,
+                        "LISTING_DELETED",
+                        "ITEM",
+                        item.Id,
+                        new BsonDocument { { "itemName", item.Name ?? "Untitled item" } });
                     TempData["Message"] = "Listing deleted.";
                 }
                 else TempData["Error"] = "The listing could not be deleted. It may now be rented.";
@@ -218,6 +250,12 @@ namespace UniShare.Controllers
             try
             {
                 MongoDatabase.Items.InsertOne(item);
+                AdminAccountabilityService.LogActivity(
+                    CurrentOwnerId,
+                    "LISTING_CREATED",
+                    "ITEM",
+                    item.Id,
+                    new BsonDocument { { "itemName", item.Name ?? "Untitled item" }, { "category", item.Category ?? "" } });
             }
             catch (MongoException)
             {
@@ -377,6 +415,12 @@ namespace UniShare.Controllers
                 return RedirectToAction("ItemListings");
             }
             DeletePhotos((existing.Photos ?? new List<string>()).Except(newPhotos));
+            AdminAccountabilityService.LogActivity(
+                CurrentOwnerId,
+                "LISTING_UPDATED",
+                "ITEM",
+                existing.Id,
+                new BsonDocument { { "itemName", SafeTrim(model.ItemName) }, { "requiresReview", requiresReview } });
 
             TempData["Message"] = requiresReview
                 ? "Listing changes submitted for admin review. The listing will remain hidden until approved."

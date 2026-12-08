@@ -326,10 +326,16 @@
             if (shouldScroll) history.scrollTop = history.scrollHeight;
         }
 
-        function unsendMessage(messageId, button) {
-            var confirmed = window.confirm(
-                'Unsend this message? Its text and attachments will be removed for everyone in this conversation.'
-            );
+        async function unsendMessage(messageId, button) {
+            var confirmed = window.UniShareUI
+                ? await window.UniShareUI.confirm({
+                    title: 'Unsend Message',
+                    message: 'Unsend this message? Its text and attachments will be removed for everyone in this conversation.',
+                    confirmText: 'Unsend Message',
+                    cancelText: 'Keep Message',
+                    variant: 'danger'
+                })
+                : false;
 
             if (!confirmed) {
                 return;

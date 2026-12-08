@@ -92,11 +92,8 @@ namespace UniShare.Controllers
             try
             {
                 evidence = SaveEvidencePhotos(evidenceFiles);
-                var saved = BorrowedItemsService.SubmitDispute(participantId, id, reason, details);
-                ObjectId bookingId;
-                if (saved && evidence.Count > 0 && ObjectId.TryParse(id, out bookingId))
-                    MongoDatabase.Disputes.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
-                        Builders<BsonDocument>.Update.PushEach("evidenceUrls", evidence.Select(x => "~/Uploads/" + x)));
+                var evidenceUrls = evidence.Select(x => System.Web.VirtualPathUtility.ToAbsolute("~/Uploads/" + x)).ToList();
+                var saved = BorrowedItemsService.SubmitDispute(participantId, id, reason, details, evidenceUrls);
                 if (!saved) DeleteConditionPhotos(evidence);
                 return Json(new { ok = saved, message = saved ? "Dispute sent for review." : "A dispute cannot be submitted for this rental." });
             }
@@ -110,6 +107,51 @@ namespace UniShare.Controllers
                 DeleteConditionPhotos(evidence);
                 Response.StatusCode = 503;
                 return Json(new { ok = false, message = "The dispute could not be saved." });
+            }
+        }
+
+        [HttpPost, ValidateAntiForgeryToken, VerifiedStudent]
+        public ActionResult CounterStatement(string id, string statement, System.Web.HttpPostedFileBase[] evidenceFiles)
+        {
+            ObjectId respondentId;
+            if (!ObjectId.TryParse(User.Identity.Name, out respondentId))
+                return Json(new { ok = false, message = "Please sign in again." });
+
+            var trimmed = (statement ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length > 1000)
+                return Json(new { ok = false, message = "Enter a counter-statement (up to 1,000 characters)." });
+
+            var evidence = new List<string>();
+            try
+            {
+                evidence = SaveEvidencePhotos(evidenceFiles);
+                var evidenceUrls = evidence.Select(x => System.Web.VirtualPathUtility.ToAbsolute("~/Uploads/" + x)).ToList();
+                DateTime submittedAt;
+                var saved = AdminAccountabilityService.SubmitCounterStatement(respondentId, id, trimmed, evidenceUrls, out submittedAt);
+                if (!saved)
+                {
+                    DeleteConditionPhotos(evidence);
+                    return Json(new { ok = false, message = "A counter-statement cannot be submitted for this dispute." });
+                }
+                return Json(new
+                {
+                    ok = true,
+                    message = "Counter-statement submitted for administrator review.",
+                    respondentStatement = trimmed,
+                    respondentSubmittedAtFormatted = submittedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture),
+                    respondentEvidenceUrls = evidenceUrls
+                });
+            }
+            catch (InvalidDataException ex)
+            {
+                DeleteConditionPhotos(evidence);
+                return Json(new { ok = false, message = ex.Message });
+            }
+            catch (MongoException)
+            {
+                DeleteConditionPhotos(evidence);
+                Response.StatusCode = 503;
+                return Json(new { ok = false, message = "The counter-statement could not be saved." });
             }
         }
 

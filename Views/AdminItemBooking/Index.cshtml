@@ -13,6 +13,7 @@
      data-endpoint="@Url.Action("GetListings", "AdminItemBooking")"
      data-approve-url="@Url.Action("Approve", "AdminItemBooking")"
      data-reject-url="@Url.Action("Reject", "AdminItemBooking")"
+     data-deactivate-url="@Url.Action("Deactivate", "AdminItemBooking")"
      data-users-url="@Url.Action("Index", "UserManagement")">
     @Html.AntiForgeryToken()
     <header class="aib-header">
@@ -84,13 +85,12 @@
                     <span class="aib-select-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg></span>
                     <select id="aibCategorySelect" class="aib-select">
                         <option value="all">All Categories</option>
-                        <option value="Electronics">Electronics</option>
-                        <option value="Camera">Camera</option>
-                        <option value="Electronic Accessories">Electronic Accessories</option>
-                        <option value="Books & References">Books &amp; References</option>
-                        <option value="School Supplies (Drafting)">School Supplies (Drafting)</option>
-                        <option value="Sports Equipment">Sports Equipment</option>
-                        <option value="Other Items">Other Items</option>
+                        <option value="Electronics & Gadgets">Electronics &amp; Gadgets</option>
+                        <option value="Books & Learning Materials">Books &amp; Learning Materials</option>
+                        <option value="School Supplies">School Supplies</option>
+                        <option value="Clothing & Uniforms">Clothing &amp; Uniforms</option>
+                        <option value="Sports & Recreation">Sports &amp; Recreation</option>
+                        <option value="Others">Others</option>
                     </select>
                 </div>
                 <div class="aib-select-wrapper">
@@ -266,6 +266,10 @@
                 <button type="button" class="aib-btn aib-btn--danger" data-aib-action="reject">
                     <span class="aib-btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></span>
                     <span>Reject Listing</span>
+                </button>
+                <button type="button" class="aib-btn aib-btn--danger" data-aib-action="deactivate" style="display:none;">
+                    <span class="aib-btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9" /><line x1="8" y1="12" x2="16" y2="12" /></svg></span>
+                    <span>Deactivate / Unpublish</span>
                 </button>
                 <a class="aib-btn aib-btn-clear" data-aib-flag-link href="@Url.Action("Index", "UserManagement")" style="display:none;text-decoration:none;">
                     <span>Flag / Restrict Owner &rarr;</span>

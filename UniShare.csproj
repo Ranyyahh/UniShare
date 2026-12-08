@@ -287,6 +287,7 @@
     <Content Include="Content\items.css" />
     <Content Include="Content\borrowed-items.css" />
     <Content Include="Content\unishare-popups.css" />
+    <Content Include="Content\unishare-ui.css" />
     <Content Include="Content\admin-sidebar.css" />
     <Content Include="Content\img\placeholder.png" />
     <Content Include="Content\images\casio-fx991ex.jpg" />
@@ -329,6 +330,7 @@
     <Content Include="Scripts\jquery.validate.unobtrusive.min.js" />
     <Content Include="Scripts\modernizr-2.8.3.js" />
     <Content Include="Scripts\unishare-popups.js" />
+    <Content Include="Scripts\unishare-ui.js" />
     <Content Include="Scripts\pending-restriction.js" />
     <Content Include="Scripts\react-app\**\*" />
     <Content Include="Web.config" />

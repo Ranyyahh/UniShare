@@ -92,9 +92,12 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(id, out ownerId)) return HttpNotFound();
             var owner = MongoDatabase.Users.Find(x => x.Id == ownerId).FirstOrDefault();
             if (owner == null) return HttpNotFound();
+            var ownerIsActive = MarketplaceService.IsOwnerActive(ownerId);
             var fullName = (owner.FirstName + " " + owner.LastName).Trim();
-            var ownerItems = MongoDatabase.Items.Find(x => x.OwnerId == ownerId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE")
-                .SortByDescending(x => x.CreatedAt).ToList().Select(MarketplaceService.ToListing).ToList();
+            var ownerItems = ownerIsActive
+                ? MongoDatabase.Items.Find(x => x.OwnerId == ownerId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE")
+                    .SortByDescending(x => x.CreatedAt).ToList().Select(MarketplaceService.ToListing).ToList()
+                : new System.Collections.Generic.List<ListingItemViewModel>();
             var reviewFilter = (Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId) | Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId.ToString())) &
                 Builders<BsonDocument>.Filter.Ne("isHidden", true);
             var reviewDocs = MongoDatabase.Ratings.Find(reviewFilter).SortByDescending(x => x["createdAt"]).Limit(50).ToList();

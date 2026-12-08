@@ -71,9 +71,27 @@ export default function AccountMenu({ root }) {
   }
 
   const hasLogoutForm = Boolean(root.dataset.logoutForm && document.getElementById(root.dataset.logoutForm));
-  function confirmLogout(event) {
-    if (root.dataset.confirmLogout === 'true' && !window.confirm('Are you sure you want to log out?')) {
-      event.preventDefault();
+  async function confirmLogout(event) {
+    if (root.dataset.confirmLogout !== 'true') {
+      return;
+    }
+    event.preventDefault();
+    const logoutForm = root.dataset.logoutForm ? document.getElementById(root.dataset.logoutForm) : null;
+    if (!logoutForm) {
+      return;
+    }
+    const ui = window.UniShareUI;
+    const confirmed = ui && typeof ui.confirm === 'function'
+      ? await ui.confirm({
+          title: 'Log Out',
+          message: 'Are you sure you want to log out of UniShare?',
+          confirmText: 'Log Out',
+          cancelText: 'Stay Signed In',
+          variant: 'danger'
+        })
+      : false;
+    if (confirmed) {
+      HTMLFormElement.prototype.submit.call(logoutForm);
     }
   }
 

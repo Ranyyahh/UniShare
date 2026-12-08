@@ -62,9 +62,20 @@ namespace UniShare.Models
         public bool OwnerHandoverConfirmed { get; set; }
         public bool CanConfirmHandover { get; set; }
         public bool CanReportNoShow { get; set; }
+        public bool NoShowReported { get; set; }
         public int? Rating { get; set; }
         public string Review { get; set; }
         public string DisputeReason { get; set; }
+        public string DisputeCategory { get; set; }
+        public string DisputeStatus { get; set; }
+        public string DisputeSubmittedAtFormatted { get; set; }
+        public List<string> DisputeEvidenceUrls { get; set; }
+        public bool IsDisputeReporter { get; set; }
+        public string DisputeReporterRole { get; set; }
+        public string DisputeReporterName { get; set; }
+        public string RespondentStatement { get; set; }
+        public string RespondentSubmittedAtFormatted { get; set; }
+        public List<string> RespondentEvidenceUrls { get; set; }
         public string Theme { get; set; }           // indigo / peach / mint (tile background)
         public DateTime? RequestedOn { get; set; }
         public DateTime? ApprovedOn { get; set; }
@@ -117,6 +128,7 @@ namespace UniShare.Models
     public class NotificationItem
     {
         public int Id { get; set; }
+        public string Type { get; set; }
         public string Title { get; set; }
         public string Body { get; set; }
         public string Time { get; set; }

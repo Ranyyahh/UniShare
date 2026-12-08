@@ -18,12 +18,17 @@ namespace UniShare.Controllers
         {
             var payments = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Empty)
                 .Sort(Builders<BsonDocument>.Sort.Descending("createdAt")).Limit(1000).ToList();
-            var rows = payments.Select(ToViewModel).Where(x => x != null).ToList();
+            var pairs = payments.Select(p => new { Payment = p, Row = ToViewModel(p) }).Where(x => x.Row != null).ToList();
+            var rows = pairs.Select(x => x.Row).ToList();
             ViewBag.TotalTransactions = rows.Count;
             ViewBag.ConfirmedPayments = rows.Count(x => x.Status == "Confirmed");
             ViewBag.PendingConfirmation = rows.Count(x => x.Status == "Awaiting Owner Confirmation");
-            var fees = payments.Sum(x => Number(x, "amount")) + payments.Sum(x => LateFeeFor(x));
-            ViewBag.TotalRecordedFees = "PHP " + fees.ToString("N2", CultureInfo.InvariantCulture);
+            var confirmedFees = pairs
+                .Where(x => x.Row.Status == "Confirmed" &&
+                            string.Equals(x.Payment.GetValue("status", "").ToString(), "PAID", StringComparison.OrdinalIgnoreCase) &&
+                            (!x.Payment.Contains("voidedAt") || x.Payment["voidedAt"].IsBsonNull))
+                .Sum(x => Number(x.Payment, "amount") + LateFeeFor(x.Payment));
+            ViewBag.TotalRecordedFees = "PHP " + confirmedFees.ToString("N2", CultureInfo.InvariantCulture);
             return View("TransactionPaymentRecords", rows);
         }
 

@@ -128,8 +128,8 @@
               '<textarea id="nsAdminReviewNote" name="notes" class="ns-textarea" maxlength="1000" placeholder="Summarize verification findings, grace-period check, or reason for decision...">' + esc(adminNotes) + '</textarea>' +
               '</div>' +
               '<div class="ns-drawer-actions">' +
-              '<button type="submit" name="confirm" value="true" class="ns-btn ns-btn--confirm" onclick="return confirm(\'Confirm this no-show incident and cancel booking ' + esc(bkgRef) + '?\');">Confirm No-Show &amp; Cancel Booking</button>' +
-              '<button type="submit" name="confirm" value="false" class="ns-btn ns-btn--decline" onclick="return confirm(\'Decline this no-show report?\');">Decline Report</button>' +
+              '<button type="submit" name="confirm" value="true" class="ns-btn ns-btn--confirm" data-confirm="Confirm this no-show incident and cancel booking ' + esc(bkgRef) + '?" data-confirm-title="Confirm No-Show Incident" data-confirm-ok="Confirm & Cancel Booking" data-confirm-variant="danger">Confirm No-Show &amp; Cancel Booking</button>' +
+              '<button type="submit" name="confirm" value="false" class="ns-btn ns-btn--decline" data-confirm="Decline this no-show report?" data-confirm-title="Decline No-Show Report" data-confirm-ok="Decline Report" data-confirm-variant="warning">Decline Report</button>' +
               '</div></form>'
             : '<div class="ns-mini-box"><span class="ns-mini-box__label">Recorded Admin Decision Note</span><span class="ns-mini-box__val" style="font-weight:500;">' + esc(adminNotes || 'Reviewed by administrator.') + '</span></div>';
 

@@ -133,7 +133,15 @@
         acceptedModal: document.getElementById('modalAccepted'),
         btnCloseAcceptedModal: document.getElementById('btnCloseAcceptedModal'),
         btnAcceptedCancelRental: document.getElementById('btnAcceptedCancelRental'),
+        btnAcceptedReportNoShow: document.getElementById('btnAcceptedReportNoShow'),
+        acceptedNoShowNotice: document.getElementById('acceptedNoShowNotice'),
         btnAcceptedConfirmHandover: document.getElementById('btnAcceptedConfirmHandover'),
+        noShowModal: document.getElementById('modalNoShow'),
+        btnCloseNoShowModal: document.getElementById('btnCloseNoShowModal'),
+        btnNoShowCancel: document.getElementById('btnNoShowCancel'),
+        btnNoShowSubmit: document.getElementById('btnNoShowSubmit'),
+        noShowReasonText: document.getElementById('noShowReasonText'),
+        noShowReasonError: document.getElementById('noShowReasonError'),
         declinedModal: document.getElementById('modalDeclined'),
         btnCloseDeclinedModal: document.getElementById('btnCloseDeclinedModal'),
         btnDeclinedClose: document.getElementById('btnDeclinedClose'),
@@ -1076,7 +1084,12 @@
         elements.btnAcceptConfirm.disabled = true;
         postRentalAction('data-decide-url', rental.BookingObjectId, function (result) {
             elements.btnAcceptConfirm.disabled = false;
-            if (!result || !result.ok) { window.alert(result && result.message ? result.message : 'The request could not be accepted.'); return; }
+            if (!result || !result.ok) {
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error(result && result.message ? result.message : 'The request could not be accepted.', 'Accept Failed');
+                }
+                return;
+            }
             window.location.reload();
         }, { accept: 'true' });
     }
@@ -1149,12 +1162,108 @@
         elements.btnDeclineConfirm.disabled = true;
         postRentalAction('data-decide-url', rental.BookingObjectId, function (result) {
             elements.btnDeclineConfirm.disabled = false;
-            if (!result || !result.ok) { window.alert(result && result.message ? result.message : 'The request could not be declined.'); return; }
+            if (!result || !result.ok) {
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error(result && result.message ? result.message : 'The request could not be declined.', 'Decline Failed');
+                }
+                return;
+            }
             window.location.reload();
         }, { accept: 'false', reason: chosen.value, notes: elements.declineExplanation.value.replace(/^\s+|\s+$/g, '') });
     }
 
     // --- Accepted: two-party handover verification ---
+    function isPaymentPaid(rental) {
+        var st = String((rental && rental.PaymentStatus) || '').trim().toUpperCase();
+        return st === 'PAID' || st === 'CONFIRMED' || st === 'COMPLETED';
+    }
+
+    function canOwnerConfirmCash(rental) {
+        if (!rental || !rental.CanManageRequest) return false;
+        var st = String(rental.PaymentStatus || 'UNPAID').trim().toUpperCase();
+        if (st === 'PAID' || st === 'CONFIRMED' || st === 'COMPLETED' || st === 'VOIDED' || st === 'REFUNDED' || st === 'DISPUTED') {
+            return false;
+        }
+        return ['Accepted', 'Ongoing', 'Overdue', 'Returned'].indexOf(rental.Status) >= 0;
+    }
+
+    function syncPaymentUI(rental) {
+        var paid = isPaymentPaid(rental);
+        var canConfirm = canOwnerConfirmCash(rental);
+        ['acceptedPaymentStatusPill', 'ongoingPaymentStatusPill', 'overduePaymentStatusPill', 'returnPaymentStatusPill'].forEach(function (pillId) {
+            var pill = document.getElementById(pillId);
+            if (!pill) return;
+            pill.textContent = paid ? 'PAID' : 'UNPAID';
+            pill.className = 'rm-payment-pill ' + (paid ? 'rm-payment-pill--paid' : 'rm-payment-pill--unpaid');
+            pill.title = paid ? 'Payment confirmed' : 'Confirm cash payment before completing this rental';
+        });
+        ['btnAcceptedConfirmPayment', 'btnOngoingConfirmPayment', 'btnOverdueConfirmPayment', 'btnReturnConfirmPayment'].forEach(function (btnId) {
+            var btn = document.getElementById(btnId);
+            if (!btn) return;
+            btn.hidden = !canConfirm;
+            btn.disabled = !canConfirm;
+        });
+    }
+
+    async function confirmCashPayment(rental, triggerBtn) {
+        if (!rental || !canOwnerConfirmCash(rental)) return;
+        var confirmed = window.UniShareUI
+            ? await window.UniShareUI.confirm({
+                title: 'Confirm Cash Payment',
+                message: 'Confirm that you received ' + (rental.RentalFeeFormatted || 'the rental fee') + ' in cash from ' + (rental.BorrowerName || 'the borrower') + '?',
+                confirmText: 'Confirm Cash Payment',
+                cancelText: 'Cancel',
+                variant: 'success'
+            })
+            : false;
+        if (!confirmed) return;
+
+        var root = document.querySelector('.my-rentals-page');
+        var url = root ? root.getAttribute('data-confirm-payment-url') : '';
+        var token = document.querySelector('input[name="__RequestVerificationToken"]');
+        if (!url) return;
+
+        if (triggerBtn) {
+            triggerBtn.disabled = true;
+        }
+        var body = new URLSearchParams();
+        body.append('bookingId', rental.BookingObjectId || '');
+        if (token) body.append('__RequestVerificationToken', token.value);
+
+        fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            body: body.toString()
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res || !res.ok) {
+                    if (triggerBtn) triggerBtn.disabled = false;
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error(res && res.message ? res.message : 'Could not confirm cash payment.', 'Payment Error');
+                    }
+                    return;
+                }
+                rental.PaymentStatus = 'PAID';
+                rental.CanConfirmPayment = false;
+                syncPaymentUI(rental);
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.success(res.message || 'Cash payment confirmed.', 'Payment Confirmed');
+                }
+            })
+            .catch(function () {
+                if (triggerBtn) triggerBtn.disabled = false;
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error('Could not confirm cash payment. Refresh and try again.', 'Network Error');
+                }
+            });
+    }
+
     function openAcceptedModal(rental, triggerEl) {
         flow.rental = rental;
         flow.trigger = triggerEl || null;
@@ -1163,6 +1272,7 @@
 
         fillStatusModal('accepted', rental);
         renderHandoverVerification(rental);
+        syncPaymentUI(rental);
 
         showFlowModal(elements.acceptedModal, elements.btnCloseAcceptedModal);
     }
@@ -1208,39 +1318,147 @@
                         : 'The rental timer will only start after both parties confirm the physical handover in person.';
         }
 
-        renderVerificationParty('Owner', rental.OwnerName, ownerDone, rental.OwnerHandoverConfirmedAt, 'Your confirmation required');
-        renderVerificationParty('Borrower', rental.BorrowerName, borrowerDone, rental.BorrowerHandoverConfirmedAt, 'Waiting for the borrower');
+        var isOwner = !!rental.CanManageRequest;
+        var currentPartyDone = isOwner ? ownerDone : borrowerDone;
 
-        // The owner can confirm only once; after that the button stays disabled (no duplicate confirmations)
+        renderVerificationParty('Owner', rental.OwnerName, ownerDone, rental.OwnerHandoverConfirmedAt, isOwner ? 'Your confirmation required' : 'Waiting for the owner');
+        renderVerificationParty('Borrower', rental.BorrowerName, borrowerDone, rental.BorrowerHandoverConfirmedAt, isOwner ? 'Waiting for the borrower' : 'Your confirmation required');
+
+        var conditionPanel = document.getElementById('acceptedHandoverConditionPanel');
+        if (conditionPanel) {
+            conditionPanel.hidden = !isOwner;
+        }
+
+        // Each party can confirm only once; after that the button stays disabled (no duplicate confirmations)
         var btn = elements.btnAcceptedConfirmHandover;
-        btn.disabled = ownerDone;
-        btn.textContent = ownerDone ? '\u2713 Handover Confirmed' : '\u2713 Confirm Handover';
-        btn.title = ownerDone ? 'You have already confirmed. Waiting for the borrower to confirm.' : '';
+        btn.disabled = currentPartyDone;
+        btn.innerHTML = currentPartyDone
+            ? '<span aria-hidden="true">&#10003;</span><span>Handover Confirmed</span>'
+            : '<span aria-hidden="true">&#10003;</span><span>Confirm Handover</span>';
+        btn.title = currentPartyDone
+            ? (isOwner ? 'You have already confirmed. Waiting for the borrower to confirm.' : 'You have already confirmed. Waiting for the owner to confirm.')
+            : '';
+        if (typeof renderHandoverPhotoPreviews === 'function') renderHandoverPhotoPreviews();
         var cancelButton = elements.btnAcceptedCancelRental;
         cancelButton.hidden = !rental.CanManageRequest;
         cancelButton.disabled = !rental.CanManageRequest || ownerDone || borrowerDone;
         cancelButton.title = cancelButton.disabled && rental.CanManageRequest
             ? 'Cancellation is available before either party confirms the handover.' : '';
+
+        if (elements.btnAcceptedReportNoShow) {
+            elements.btnAcceptedReportNoShow.hidden = !rental.CanReportNoShow || !!rental.NoShowReported;
+            elements.btnAcceptedReportNoShow.disabled = !rental.CanReportNoShow || !!rental.NoShowReported;
+        }
+        if (elements.acceptedNoShowNotice) {
+            elements.acceptedNoShowNotice.hidden = !rental.NoShowReported;
+        }
     }
 
-    function cancelAcceptedRental() {
+    function openNoShowModal() {
+        var rental = flow.rental;
+        if (!rental || !rental.CanReportNoShow || rental.NoShowReported || !elements.noShowModal) return;
+        setText('noShowRequestId', rental.RequestId);
+        setText('noShowItemCategory', rental.Category);
+        setText('noShowItemName', rental.ItemName);
+        setText('noShowParticipants', ownerLine(rental) + '  |  Borrower: ' + rental.BorrowerName);
+        setText('noShowSchedule', 'Scheduled: ' + rental.HandoverScheduleFormatted);
+        setThumb('noShowItemThumb', rental.ItemImageUrl, rental.ItemName);
+        if (elements.noShowReasonText) {
+            elements.noShowReasonText.value = '';
+            elements.noShowReasonText.classList.remove('is-invalid');
+        }
+        if (elements.noShowReasonError) elements.noShowReasonError.style.display = 'none';
+
+        flow.returnTo = elements.acceptedModal;
+        flow.returnFocus = elements.btnAcceptedReportNoShow;
+        showFlowModal(elements.noShowModal, elements.noShowReasonText);
+    }
+
+    function submitNoShowReport() {
+        var rental = flow.rental;
+        if (!rental || !rental.CanReportNoShow || !elements.noShowReasonText) return;
+        var reason = (elements.noShowReasonText.value || '').trim();
+        if (!reason) {
+            if (elements.noShowReasonError) elements.noShowReasonError.style.display = 'block';
+            elements.noShowReasonText.classList.add('is-invalid');
+            elements.noShowReasonText.focus();
+            return;
+        }
+        if (elements.noShowReasonError) elements.noShowReasonError.style.display = 'none';
+        elements.noShowReasonText.classList.remove('is-invalid');
+
+        var root = document.querySelector('.my-rentals-page');
+        var token = document.querySelector('input[name="__RequestVerificationToken"]');
+        var body = new URLSearchParams();
+        body.append('bookingId', rental.BookingObjectId || '');
+        body.append('reason', reason);
+        if (token) body.append('__RequestVerificationToken', token.value);
+
+        elements.btnNoShowSubmit.disabled = true;
+        fetch(root.getAttribute('data-noshow-url'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            body: body.toString()
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (result) {
+                elements.btnNoShowSubmit.disabled = false;
+                if (!result || !result.ok) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error(result && result.message ? result.message : 'The no-show report could not be submitted.', 'No-Show Report Failed');
+                    }
+                    return;
+                }
+                rental.CanReportNoShow = false;
+                rental.NoShowReported = true;
+                window.location.reload();
+            })
+            .catch(function () {
+                elements.btnNoShowSubmit.disabled = false;
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error('The no-show report could not be saved. Refresh and try again.', 'No-Show Report Failed');
+                }
+            });
+    }
+
+    async function cancelAcceptedRental() {
         var rental = flow.rental;
         if (!rental || rental.Status !== 'Accepted') {
-            window.alert('Only an accepted booking can be cancelled here.');
+            if (window.UniShareUI && window.UniShareUI.toast) {
+                window.UniShareUI.toast.warning('Only an accepted booking can be cancelled here.', 'Cannot Cancel Rental');
+            }
             return;
         }
         if (rental.OwnerHandoverConfirmed || rental.BorrowerHandoverConfirmed) {
-            window.alert('This rental can no longer be cancelled because a handover confirmation has been recorded.');
+            if (window.UniShareUI && window.UniShareUI.toast) {
+                window.UniShareUI.toast.warning('This rental can no longer be cancelled because a handover confirmation has been recorded.', 'Handover Already Started');
+            }
             return;
         }
-        if (!window.confirm('Cancel this accepted rental? This will cancel the booking and void any unpaid payment entry.')) return;
+        var confirmed = window.UniShareUI
+            ? await window.UniShareUI.confirm({
+                title: 'Cancel Accepted Rental',
+                message: 'Cancel this accepted rental? This will cancel the booking and void any unpaid payment entry.',
+                confirmText: 'Cancel Rental',
+                cancelText: 'Keep Rental',
+                variant: 'danger'
+            })
+            : false;
+        if (!confirmed) return;
 
         var button = elements.btnAcceptedCancelRental;
         button.disabled = true;
         postRentalAction('data-cancel-accepted-url', rental.BookingObjectId, function (result) {
             if (!result || !result.ok) {
                 button.disabled = false;
-                window.alert(result && result.message ? result.message : 'The rental could not be cancelled. Refresh and try again.');
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error(result && result.message ? result.message : 'The rental could not be cancelled. Refresh and try again.', 'Cancellation Failed');
+                }
                 return;
             }
             window.location.reload();
@@ -1251,30 +1469,47 @@
     // and the rental timer starts from that moment.
     function confirmHandover() {
         var rental = flow.rental;
-        if (!rental || rental.Status !== 'Accepted' || rental.OwnerHandoverConfirmed) {
+        var isOwner = !!(rental && rental.CanManageRequest);
+        var currentPartyDone = !!(rental && (isOwner ? rental.OwnerHandoverConfirmed : rental.BorrowerHandoverConfirmed));
+        if (!rental || rental.Status !== 'Accepted' || currentPartyDone) {
             return;
         }
-        elements.btnAcceptedConfirmHandover.disabled = true;
-        postHandoverCondition(rental.BookingObjectId, function (conditionResult) {
-            if (!conditionResult || !conditionResult.ok) {
-                elements.btnAcceptedConfirmHandover.disabled = false;
-                window.alert(conditionResult && conditionResult.message ? conditionResult.message : 'Handover condition could not be saved.');
-                return;
-            }
+        function submitHandoverConfirmation() {
             postRentalAction('data-handover-url', rental.BookingObjectId, function (result) {
                 if (!result || !result.ok) {
                     elements.btnAcceptedConfirmHandover.disabled = false;
-                    window.alert(result && result.message ? result.message : 'Handover confirmation could not be saved.');
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error(result && result.message ? result.message : 'Handover confirmation could not be saved.', 'Handover Error');
+                    }
                     return;
                 }
                 rental.OwnerHandoverConfirmed = !!result.ownerConfirmed;
                 rental.BorrowerHandoverConfirmed = !!result.borrowerConfirmed;
                 rental.Status = result.status === 'ONGOING' ? 'Ongoing' : 'Accepted';
                 rental.HandoverDate = result.handoverAt || rental.HandoverDate;
-                rental.OwnerHandoverConfirmedAt = formatDateTime(new Date());
+                if (isOwner) {
+                    rental.OwnerHandoverConfirmedAt = formatDateTime(new Date());
+                } else {
+                    rental.BorrowerHandoverConfirmedAt = formatDateTime(new Date());
+                }
                 renderHandoverVerification(rental);
                 if (result.ownerConfirmed && result.borrowerConfirmed) window.location.reload();
             });
+        }
+        elements.btnAcceptedConfirmHandover.disabled = true;
+        if (!isOwner) {
+            submitHandoverConfirmation();
+            return;
+        }
+        postHandoverCondition(rental.BookingObjectId, function (conditionResult) {
+            if (!conditionResult || !conditionResult.ok) {
+                elements.btnAcceptedConfirmHandover.disabled = false;
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error(conditionResult && conditionResult.message ? conditionResult.message : 'Handover condition could not be saved.', 'Handover Error');
+                }
+                return;
+            }
+            submitHandoverConfirmation();
         });
     }
 
@@ -1290,9 +1525,134 @@
             .catch(function () { callback({ ok: false, message: 'The update could not be saved. Refresh the page and try again.' }); });
     }
 
+    function createPhotoUploader(inputId, dropzoneId, previewId, maxFiles) {
+        var selected = [];
+        var limit = maxFiles || 5;
+        var maxBytes = 5 * 1024 * 1024;
+        var input = document.getElementById(inputId);
+        var dropzone = document.getElementById(dropzoneId);
+        var container = document.getElementById(previewId);
+
+        function syncInput() {
+            if (!input || typeof DataTransfer === 'undefined') return;
+            var dt = new DataTransfer();
+            selected.forEach(function (f) { dt.items.add(f); });
+            input.files = dt.files;
+        }
+
+        function render() {
+            if (!container) return;
+            container.innerHTML = '';
+            if (!selected.length) {
+                container.hidden = true;
+                return;
+            }
+            container.hidden = false;
+            selected.forEach(function (file, idx) {
+                var card = document.createElement('div');
+                card.className = 'rm-photo-preview-card';
+                if (file.type === 'image/jpeg' || file.type === 'image/png') {
+                    var img = document.createElement('img');
+                    img.alt = file.name;
+                    var url = URL.createObjectURL(file);
+                    img.src = url;
+                    img.onload = function () { URL.revokeObjectURL(url); };
+                    card.appendChild(img);
+                }
+                var rm = document.createElement('button');
+                rm.type = 'button';
+                rm.className = 'rm-photo-preview-remove';
+                rm.setAttribute('aria-label', 'Remove ' + file.name);
+                rm.innerHTML = '&times;';
+                rm.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    selected.splice(idx, 1);
+                    syncInput();
+                    render();
+                });
+                var label = document.createElement('span');
+                label.textContent = file.name;
+                label.title = file.name;
+                card.appendChild(rm);
+                card.appendChild(label);
+                container.appendChild(card);
+            });
+        }
+
+        function addFiles(fileList) {
+            var incoming = fileList ? Array.prototype.slice.call(fileList) : [];
+            incoming.forEach(function (f) {
+                if (selected.length >= limit) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning('You can upload up to ' + limit + ' photos.', 'Photo Limit');
+                    }
+                    return;
+                }
+                if (f.type !== 'image/jpeg' && f.type !== 'image/png') {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning('Only JPG or PNG images are supported.', 'Invalid Format');
+                    }
+                    return;
+                }
+                if (f.size > maxBytes) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning('Each photo must be 5 MB or smaller.', 'File Too Large');
+                    }
+                    return;
+                }
+                var duplicate = selected.some(function (x) {
+                    return x.name === f.name && x.size === f.size && x.lastModified === f.lastModified;
+                });
+                if (!duplicate) selected.push(f);
+            });
+            if (input) input.value = '';
+            syncInput();
+            render();
+        }
+
+        if (input) {
+            input.addEventListener('change', function () {
+                if (input.files && input.files.length) addFiles(input.files);
+            });
+        }
+        if (dropzone) {
+            dropzone.addEventListener('dragover', function (e) {
+                e.preventDefault();
+                dropzone.classList.add('is-dragover');
+            });
+            dropzone.addEventListener('dragleave', function () {
+                dropzone.classList.remove('is-dragover');
+            });
+            dropzone.addEventListener('drop', function (e) {
+                e.preventDefault();
+                dropzone.classList.remove('is-dragover');
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+                    addFiles(e.dataTransfer.files);
+                }
+            });
+        }
+
+        return {
+            getFiles: function () { return selected.slice(); },
+            clear: function () {
+                selected = [];
+                if (input) input.value = '';
+                syncInput();
+                render();
+            }
+        };
+    }
+
+    var handoverPhotoUploader = createPhotoUploader('ownerHandoverPhotos', 'ownerHandoverPhotoDropzone', 'ownerHandoverPhotoPreviews', 5);
+    var counterPhotoUploader = createPhotoUploader('disputedCounterPhotos', 'disputedCounterDropzone', 'disputedCounterPreviews', 5);
+
+    function renderHandoverPhotoPreviews() {
+        handoverPhotoUploader.clear();
+    }
+
     function postHandoverCondition(bookingId, callback) {
-        var input = document.getElementById('ownerHandoverPhotos');
-        var files = input ? input.files : [];
+        var files = handoverPhotoUploader.getFiles();
         if (files.length > 5) { callback({ ok: false, message: 'Upload no more than five condition photos.' }); return; }
         var form = new FormData();
         var token = document.querySelector('input[name="__RequestVerificationToken"]');
@@ -1300,7 +1660,7 @@
         form.append('condition', document.getElementById('ownerHandoverCondition').value);
         form.append('notes', document.getElementById('ownerHandoverNotes').value);
         if (token) form.append('__RequestVerificationToken', token.value);
-        Array.prototype.forEach.call(files, function (file) { form.append('photos', file, file.name); });
+        files.forEach(function (file) { form.append('photos', file, file.name); });
         var root = document.querySelector('.my-rentals-page');
         fetch(root.getAttribute('data-condition-url'), { method: 'POST', credentials: 'same-origin', body: form })
             .then(function (r) { return r.json(); }).then(callback)
@@ -1347,12 +1707,112 @@
         flow.returnFocus = null;
 
         fillStatusModal('disputed', rental);
-        setText('disputedCategory', rental.DisputeCategory);
-        setText('disputedDescription', rental.DisputeDescription);
-        setText('disputedSubmittedAt', rental.DisputeSubmittedAtFormatted);
+        setText('disputedCategory', rental.DisputeCategory || '—');
+        setText('disputedDescription', rental.DisputeDescription || '—');
+        setText('disputedSubmittedAt', rental.DisputeSubmittedAtFormatted || '—');
         renderDisputeEvidence(rental.DisputeEvidenceUrls || []);
 
+        var isReporter = !!rental.IsDisputeReporter;
+        var fallbackRole = rental.CanManageRequest ? 'Lender' : 'Borrower';
+        var roleLabel = rental.DisputeReporterRole || (isReporter ? fallbackRole : (rental.CanManageRequest ? 'Borrower' : 'Lender'));
+        var roleLower = roleLabel.toLowerCase();
+        var reporterName = rental.DisputeReporterName || (roleLabel === 'Lender' ? rental.OwnerName : rental.BorrowerName);
+
+        var badge = document.getElementById('disputedReporterBadge');
+        if (badge) {
+            badge.textContent = isReporter
+                ? 'Reported by You (' + roleLabel + ')'
+                : 'Reported by ' + roleLabel + (reporterName ? ' · ' + reporterName : '');
+            badge.className = 'rm-reporter-badge ' + (isReporter ? 'rm-reporter-badge--self' : 'rm-reporter-badge--other');
+            badge.hidden = false;
+        }
+
+        var subtitle = document.getElementById('disputedModalDescription');
+        if (subtitle) {
+            subtitle.textContent = isReporter
+                ? 'Your reported issue has been submitted and is currently under review by QCU Admin.'
+                : 'An issue was reported by the ' + roleLower + ' and is currently under review by QCU Admin.';
+        }
+
+        var noticeText = document.getElementById('disputedInfoNoticeText');
+        if (noticeText) {
+            noticeText.textContent = isReporter
+                ? 'Your reported issue has been submitted and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.'
+                : 'An issue was reported by the ' + roleLower + ' and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.';
+        }
+
+        renderDisputeCounterSection(rental);
         showFlowModal(elements.disputedModal, elements.btnCloseDisputedModal);
+    }
+
+    function renderDisputeCounterSection(rental) {
+        var section = document.getElementById('disputedCounterSection');
+        var formEl = document.getElementById('disputedCounterForm');
+        var readonlyEl = document.getElementById('disputedCounterReadonly');
+        var tsEl = document.getElementById('disputedCounterTimestamp');
+        var headingEl = document.getElementById('disputedCounterHeading');
+        if (!section || !formEl || !readonlyEl) return;
+
+        var isReporter = !!rental.IsDisputeReporter;
+        var hasStatement = !!(rental.RespondentStatement && String(rental.RespondentStatement).trim());
+        var st = String(rental.DisputeStatus || 'OPEN').toUpperCase();
+        var isActiveDispute = st === 'OPEN' || st === 'UNDER_REVIEW' || st === 'INFO_REQUESTED';
+
+        if (hasStatement) {
+            section.hidden = false;
+            formEl.hidden = true;
+            readonlyEl.hidden = false;
+            if (headingEl) headingEl.textContent = isReporter ? 'RESPONDENT COUNTER-STATEMENT' : 'YOUR COUNTER-STATEMENT';
+            if (tsEl) {
+                tsEl.textContent = rental.RespondentSubmittedAtFormatted ? 'Submitted ' + rental.RespondentSubmittedAtFormatted : '';
+                tsEl.hidden = !rental.RespondentSubmittedAtFormatted;
+            }
+            setText('disputedCounterReadonlyText', rental.RespondentStatement);
+            var evBox = document.getElementById('disputedCounterReadonlyEvidence');
+            if (evBox) {
+                evBox.innerHTML = '';
+                var urls = rental.RespondentEvidenceUrls || [];
+                for (var i = 0; i < urls.length; i++) {
+                    var u = normalizeEvidenceUrl(urls[i]);
+                    if (!u) continue;
+                    var a = document.createElement('a');
+                    a.className = 'rm-evidence-thumb';
+                    a.href = u;
+                    a.target = '_blank';
+                    a.rel = 'noopener';
+                    var img = document.createElement('img');
+                    img.src = u;
+                    img.alt = 'Counter-statement evidence ' + (i + 1);
+                    a.appendChild(img);
+                    evBox.appendChild(a);
+                }
+                evBox.hidden = evBox.children.length === 0;
+            }
+        } else if (!isReporter && isActiveDispute) {
+            section.hidden = false;
+            formEl.hidden = false;
+            readonlyEl.hidden = true;
+            if (headingEl) headingEl.textContent = 'YOUR COUNTER-STATEMENT';
+            if (tsEl) tsEl.hidden = true;
+            formEl.reset();
+            renderCounterPhotoPreviews();
+        } else {
+            section.hidden = true;
+        }
+    }
+
+    function renderCounterPhotoPreviews() {
+        counterPhotoUploader.clear();
+    }
+
+    function normalizeEvidenceUrl(raw) {
+        if (!raw) return '';
+        var p = String(raw).trim().replace(/\\/g, '/');
+        if (!p) return '';
+        if (/^https?:\/\//i.test(p)) return p;
+        p = p.replace(/^\/?wwwroot\//i, '/');
+        if (p.indexOf('~/') === 0) return '/' + p.slice(2);
+        return p.charAt(0) === '/' ? p : '/' + p;
     }
 
     // Built with DOM methods; shows the submitted images, or a short note when there are none
@@ -1361,23 +1821,29 @@
         var empty = document.getElementById('disputedEvidenceEmpty');
         box.innerHTML = '';
 
-        for (var i = 0; i < urls.length; i++) {
+        var cleanUrls = [];
+        for (var j = 0; j < urls.length; j++) {
+            var normalized = normalizeEvidenceUrl(urls[j]);
+            if (normalized) cleanUrls.push(normalized);
+        }
+
+        for (var i = 0; i < cleanUrls.length; i++) {
             var link = document.createElement('a');
             link.className = 'rm-evidence-thumb';
-            link.href = urls[i];
+            link.href = cleanUrls[i];
             link.target = '_blank';
             link.rel = 'noopener';
             link.title = 'Open evidence image ' + (i + 1);
 
             var img = document.createElement('img');
-            img.src = urls[i];
+            img.src = cleanUrls[i];
             img.alt = 'Submitted evidence image ' + (i + 1);
             link.appendChild(img);
             box.appendChild(link);
         }
 
-        box.style.display = urls.length ? '' : 'none';
-        empty.style.display = urls.length ? 'none' : '';
+        box.style.display = cleanUrls.length ? 'flex' : 'none';
+        empty.style.display = cleanUrls.length ? 'none' : '';
     }
 
     // --- Completed (view only) ---
@@ -1430,6 +1896,7 @@
         setText('ongoingFeeBreakdown', rental.RentalFeeFormatted);
         setText('ongoingStartedLabel', rental.HandoverScheduleFormatted);
         setText('ongoingEndLabel', rental.ExpectedReturnFormatted);
+        syncPaymentUI(rental);
 
         showFlowModal(elements.ongoingModal, elements.btnCloseOngoingModal);
     }
@@ -1604,6 +2071,7 @@
 
         fillRentalSummary('overdue', rental);
         setText('overdueBaseFee', rental.RentalFeeFormatted);
+        syncPaymentUI(rental);
 
         showFlowModal(elements.overdueModal, elements.btnCloseOverdueModal);
     }
@@ -1673,27 +2141,41 @@
         setText('returnModalDescription', isOwner
             ? "The item has been returned and is waiting for your final confirmation."
             : "You submitted the return. The owner will inspect the item and confirm the rental.");
-        elements.ownerReturnConditionStatus.textContent = rental.OwnerReturnConditionConfirmed
-            ? 'Item condition confirmed.'
-            : '';
+        var statusEl = elements.ownerReturnConditionStatus;
+        var badgeEl = document.getElementById('ownerReturnConditionBadge');
+        var confirmCondBtn = elements.btnOwnerConfirmReturnedCondition;
+        statusEl.classList.remove('rm-condition-status--confirmed');
+        if (rental.OwnerReturnConditionConfirmed) {
+            var isDamaged = rental.OwnerReturnCondition === 'DAMAGED';
+            statusEl.textContent = isDamaged
+                ? 'This return was previously marked damaged. Report a dispute before closing the rental.'
+                : 'Condition saved. You can now mark this rental as completed.';
+            if (!isDamaged) statusEl.classList.add('rm-condition-status--confirmed');
+            statusEl.hidden = false;
+            if (badgeEl) badgeEl.hidden = false;
+            confirmCondBtn.innerHTML = '<span aria-hidden="true">&#10003;</span><span>Condition Saved</span>';
+        } else {
+            statusEl.textContent = '';
+            statusEl.hidden = true;
+            if (badgeEl) badgeEl.hidden = true;
+            confirmCondBtn.textContent = 'Confirm item condition';
+        }
         elements.ownerReturnCondition.disabled = !!rental.OwnerReturnConditionConfirmed;
         elements.ownerReturnConditionNotes.disabled = !!rental.OwnerReturnConditionConfirmed;
-        elements.btnOwnerConfirmReturnedCondition.disabled = !!rental.OwnerReturnConditionConfirmed;
+        confirmCondBtn.disabled = !!rental.OwnerReturnConditionConfirmed;
         if (rental.OwnerReturnConditionConfirmed) {
             var savedCondition = String(rental.OwnerReturnCondition || 'GOOD').toUpperCase();
             if (savedCondition === 'EXCELLENT') savedCondition = 'LIKE_NEW';
             if (savedCondition === 'POOR' || savedCondition === 'DAMAGED') savedCondition = 'HEAVY_USE';
             elements.ownerReturnCondition.value = savedCondition;
             elements.ownerReturnConditionNotes.value = rental.OwnerReturnConditionNotes || '';
-            if (rental.OwnerReturnCondition === 'DAMAGED') {
-                elements.ownerReturnConditionStatus.textContent = 'This return was previously marked damaged. Report a dispute before closing the rental.';
-            }
         } else {
             elements.ownerReturnCondition.value = '';
             elements.ownerReturnConditionNotes.value = '';
         }
         setText('returnFeeBreakdown', rental.RentalFeeFormatted);
-        setText('returnReturnedOn', rental.ReturnedAtFormatted);
+        syncPaymentUI(rental);
+        setText('returnReturnedOn', rental.ReturnedAtFormatted || '—');
         setText('returnTiming', rental.ReturnOverdueMs > 0
             ? formatSpan(rental.ReturnOverdueMs) + ' after the expected return'
             : 'On time');
@@ -1762,23 +2244,36 @@
 
         if (confirmKind === 'completed') {
             if (!rental.CanManageRequest) {
-                window.alert('Only the owner can confirm the returned item and complete this rental.');
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.warning('Only the owner can confirm the returned item and complete this rental.', 'Owner Action Only');
+                }
                 return;
             }
             if (rental.CanManageRequest && !rental.OwnerReturnConditionConfirmed) {
-                window.alert('Inspect and confirm the returned item condition first.');
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.warning('Inspect and confirm the returned item condition first.', 'Condition Inspection Required');
+                }
                 return;
             }
             if (rental.CanManageRequest && rental.OwnerReturnCondition === 'DAMAGED') {
-                window.alert('This item was marked damaged. Report a dispute instead of completing the rental.');
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.warning('This item was marked damaged. Report a dispute instead of completing the rental.', 'Dispute Required');
+                }
                 return;
             }
             postRentalAction('data-return-url', rental.BookingObjectId, function (result) {
-                if (!result || !result.ok) { window.alert(result && result.message ? result.message : 'Return confirmation could not be saved.'); return; }
+                if (!result || !result.ok) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error(result && result.message ? result.message : 'Return confirmation could not be saved.', 'Completion Failed');
+                    }
+                    return;
+                }
                 window.location.reload();
             });
         } else if (confirmKind === 'resolved') {
-            window.alert('Only an administrator can resolve a dispute. Use Dispute Management to review and close it.');
+            if (window.UniShareUI && window.UniShareUI.toast) {
+                window.UniShareUI.toast.info('Only an administrator can resolve a dispute. Use Dispute Management to review and close it.', 'Admin Resolution Required');
+            }
         }
     }
 
@@ -2012,10 +2507,20 @@
             .then(function (response) { return response.json(); })
             .then(function (result) {
                 elements.btnDisputeSubmit.disabled = false;
-                if (!result || !result.ok) { window.alert(result && result.message ? result.message : 'The dispute could not be submitted.'); return; }
+                if (!result || !result.ok) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error(result && result.message ? result.message : 'The dispute could not be submitted.', 'Dispute Failed');
+                    }
+                    return;
+                }
                 window.location.reload();
             })
-            .catch(function () { elements.btnDisputeSubmit.disabled = false; window.alert('The dispute could not be saved. Refresh and try again.'); });
+            .catch(function () {
+                elements.btnDisputeSubmit.disabled = false;
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error('The dispute could not be saved. Refresh and try again.', 'Dispute Failed');
+                }
+            });
     }
 
     function bindFlowModalEvents() {
@@ -2106,14 +2611,18 @@
             var rental = flow.rental;
             var condition = elements.ownerReturnCondition.value;
             if (!rental || !rental.CanManageRequest || !condition) {
-                window.alert('Select the returned item condition before confirming.');
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.warning('Select the returned item condition before confirming.', 'Condition Required');
+                }
                 return;
             }
             elements.btnOwnerConfirmReturnedCondition.disabled = true;
             postRentalAction('data-condition-url', rental.BookingObjectId, function (result) {
                 if (!result || !result.ok) {
                     elements.btnOwnerConfirmReturnedCondition.disabled = false;
-                    window.alert(result && result.message ? result.message : 'The item condition could not be saved.');
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error(result && result.message ? result.message : 'The item condition could not be saved.', 'Save Failed');
+                    }
                     return;
                 }
                 rental.OwnerReturnConditionConfirmed = true;
@@ -2121,7 +2630,12 @@
                 rental.OwnerReturnConditionNotes = elements.ownerReturnConditionNotes.value;
                 elements.ownerReturnCondition.disabled = true;
                 elements.ownerReturnConditionNotes.disabled = true;
-                elements.ownerReturnConditionStatus.textContent = 'Item condition confirmed.';
+                elements.ownerReturnConditionStatus.classList.add('rm-condition-status--confirmed');
+                elements.ownerReturnConditionStatus.hidden = false;
+                elements.ownerReturnConditionStatus.textContent = 'Condition saved. You can now mark this rental as completed.';
+                var badgeEl = document.getElementById('ownerReturnConditionBadge');
+                if (badgeEl) badgeEl.hidden = false;
+                elements.btnOwnerConfirmReturnedCondition.innerHTML = '<span aria-hidden="true">&#10003;</span><span>Condition Saved</span>';
             }, { phase: 'RETURN', condition: condition, notes: elements.ownerReturnConditionNotes.value });
         });
 
@@ -2138,6 +2652,107 @@
             e.preventDefault();
             confirmHandover();
         });
+        ['btnAcceptedConfirmPayment', 'btnOngoingConfirmPayment', 'btnOverdueConfirmPayment', 'btnReturnConfirmPayment'].forEach(function (btnId) {
+            var payBtn = document.getElementById(btnId);
+            if (payBtn) {
+                payBtn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    confirmCashPayment(flow.rental, payBtn);
+                });
+            }
+        });
+        var counterForm = document.getElementById('disputedCounterForm');
+        if (counterForm) {
+            counterForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var rental = flow.rental;
+                if (!rental) return;
+                var stmtEl = document.getElementById('disputedCounterStatement');
+                var statement = stmtEl ? stmtEl.value.trim() : '';
+                if (!statement) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning('Please enter your counter-statement before submitting.', 'Counter-Statement Required');
+                    }
+                    if (stmtEl) stmtEl.focus();
+                    return;
+                }
+                var files = counterPhotoUploader.getFiles();
+                if (files.length > 5) {
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning('Upload no more than 5 supporting photos.', 'Too Many Files');
+                    }
+                    return;
+                }
+                var root = document.querySelector('.my-rentals-page');
+                var token = document.querySelector('input[name="__RequestVerificationToken"]');
+                var fd = new FormData();
+                fd.append('id', rental.BookingObjectId || '');
+                fd.append('statement', statement);
+                if (token) fd.append('__RequestVerificationToken', token.value);
+                for (var k = 0; k < files.length; k++) {
+                    fd.append('evidenceFiles', files[k], files[k].name);
+                }
+                var submitBtn = document.getElementById('btnSubmitCounterStatement');
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Submitting…';
+                }
+                fetch(root.getAttribute('data-counter-url'), { method: 'POST', credentials: 'same-origin', body: fd })
+                    .then(function (r) { return r.json(); })
+                    .then(function (result) {
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                            submitBtn.textContent = 'Submit Counter-Statement';
+                        }
+                        if (!result || !result.ok) {
+                            if (window.UniShareUI && window.UniShareUI.toast) {
+                                window.UniShareUI.toast.error(result && result.message ? result.message : 'Counter-statement could not be submitted.', 'Submission Failed');
+                            }
+                            return;
+                        }
+                        rental.RespondentStatement = result.respondentStatement || statement;
+                        rental.RespondentSubmittedAtFormatted = result.respondentSubmittedAtFormatted || '';
+                        rental.RespondentEvidenceUrls = result.respondentEvidenceUrls || [];
+                        renderDisputeCounterSection(rental);
+                        if (window.UniShareUI && window.UniShareUI.toast) {
+                            window.UniShareUI.toast.success(result.message || 'Counter-statement submitted.', 'Counter-Statement Saved');
+                        }
+                    })
+                    .catch(function () {
+                        if (submitBtn) {
+                            submitBtn.disabled = false;
+                            submitBtn.textContent = 'Submit Counter-Statement';
+                        }
+                        if (window.UniShareUI && window.UniShareUI.toast) {
+                            window.UniShareUI.toast.error('Could not submit counter-statement. Refresh and try again.', 'Network Error');
+                        }
+                    });
+            });
+        }
+        if (elements.btnAcceptedReportNoShow) {
+            elements.btnAcceptedReportNoShow.addEventListener('click', function (e) {
+                e.preventDefault();
+                openNoShowModal();
+            });
+        }
+        if (elements.btnCloseNoShowModal) {
+            elements.btnCloseNoShowModal.addEventListener('click', function (e) {
+                e.preventDefault();
+                cancelConfirmation();
+            });
+        }
+        if (elements.btnNoShowCancel) {
+            elements.btnNoShowCancel.addEventListener('click', function (e) {
+                e.preventDefault();
+                cancelConfirmation();
+            });
+        }
+        if (elements.btnNoShowSubmit) {
+            elements.btnNoShowSubmit.addEventListener('click', function (e) {
+                e.preventDefault();
+                submitNoShowReport();
+            });
+        }
 
         // Declined (view only)
         elements.btnCloseDeclinedModal.addEventListener('click', function (e) {

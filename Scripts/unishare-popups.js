@@ -67,7 +67,12 @@
         fetch(form.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }, body: body.toString() })
             .then(function (response) { return response.json().then(function (result) { if (!response.ok || !result.ok) throw new Error(result.message || 'Notification status could not be saved.'); return result; }); })
             .then(function () { note.unread = !isRead; renderNotes(); if (onSuccess) onSuccess(); })
-            .catch(function () { if (onFailure) onFailure(); window.alert('Notification status could not be saved. Please try again.'); });
+            .catch(function () {
+                if (onFailure) onFailure();
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error('Notification status could not be saved. Please try again.', 'Notification Error');
+                }
+            });
     }
 
     $('pm-notes-readall').addEventListener('click', function (event) {
@@ -76,7 +81,11 @@
         if (form) fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
             .then(function (response) { return response.json().then(function (result) { if (!response.ok || !result.ok) throw new Error('Could not mark notifications as read.'); return result; }); })
             .then(function () { notes.forEach(function (n) { n.unread = false; }); renderNotes(); })
-            .catch(function () { window.alert('Could not mark notifications as read. Please try again.'); });
+            .catch(function () {
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.error('Could not mark notifications as read. Please try again.', 'Notification Error');
+                }
+            });
     });
     $('pm-notes-list').addEventListener('click', function (e) {
         var toggle = e.target.closest('[data-note-toggle]');

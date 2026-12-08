@@ -108,21 +108,26 @@ namespace UniShare.Controllers
             catch (MongoException) { ViewBag.DatabaseUnavailable = true; return View(new System.Collections.Generic.List<UniShare.Models.NoShowIncidentViewModel>()); }
         }
 
-        [Authorize, HttpPost, ValidateAntiForgeryToken]
+        [Authorize, VerifiedStudent, HttpPost, ValidateAntiForgeryToken]
         public ActionResult Report(string bookingId, string reason, string returnUrl)
         {
+            var isJson = Request.IsAjaxRequest() || ((Request.Headers["Accept"] ?? "").IndexOf("application/json", StringComparison.OrdinalIgnoreCase) >= 0);
             ObjectId reporterId;
             if (!ObjectId.TryParse(User.Identity.Name, out reporterId)) return new HttpStatusCodeResult(401);
             try
             {
                 var saved = AdminAccountabilityService.ReportNoShow(reporterId, bookingId, reason);
                 TempData[saved ? "Success" : "Error"] = saved ? "No-show report sent to the admin review queue." : "This booking is not eligible for a no-show report, or one is already open.";
-                if (Request.IsAjaxRequest()) return Json(new { ok = saved, message = saved ? (string)TempData["Success"] : (string)TempData["Error"] });
+                if (isJson)
+                {
+                    if (!saved) Response.StatusCode = 409;
+                    return Json(new { ok = saved, message = saved ? (string)TempData["Success"] : (string)TempData["Error"] });
+                }
             }
             catch (MongoException)
             {
                 TempData["Error"] = "The report could not be saved.";
-                if (Request.IsAjaxRequest()) { Response.StatusCode = 500; return Json(new { ok = false, message = (string)TempData["Error"] }); }
+                if (isJson) { Response.StatusCode = 500; return Json(new { ok = false, message = (string)TempData["Error"] }); }
             }
             return !String.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl) ? (ActionResult)Redirect(returnUrl) : RedirectToAction("Index", "MyRentals");
         }

@@ -107,8 +107,24 @@ namespace UniShare.Controllers
         public ActionResult ConfirmPayment(string bookingId)
         {
             ObjectId ownerId;
-            if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return new HttpStatusCodeResult(401);
+            var isAjax = Request.IsAjaxRequest() ||
+                string.Equals(Request.Headers["Accept"], "application/json", StringComparison.OrdinalIgnoreCase) ||
+                (Request.Headers["Accept"] ?? "").IndexOf("application/json", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!ObjectId.TryParse(User.Identity.Name, out ownerId))
+            {
+                if (isAjax) return Json(new { ok = false, message = "Please sign in again." });
+                return new HttpStatusCodeResult(401);
+            }
             var saved = PaymentFeeService.ConfirmReceipt(bookingId, ownerId);
+            if (isAjax)
+            {
+                return Json(new
+                {
+                    ok = saved,
+                    message = saved ? "Cash payment receipt confirmed." : "No unpaid cash payment awaits confirmation.",
+                    paymentStatus = saved ? "PAID" : ""
+                });
+            }
             TempData[saved ? "Success" : "Error"] = saved ? "Payment receipt confirmed." : "No unpaid payment awaits confirmation.";
             return RedirectToAction("Details", new { id = bookingId });
         }
@@ -153,10 +169,21 @@ namespace UniShare.Controllers
         [HttpPost, ValidateAntiForgeryToken]
         public ActionResult ConfirmHandover(string id)
         {
-            ObjectId ownerId;
-            if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return Json(new { ok = false, message = "Please sign in again." });
-            var saved = BorrowedItemsService.ConfirmHandoverByOwner(ownerId, id);
-            var booking = BookingService.GetForParticipant(id, ownerId);
+            ObjectId userId;
+            if (!ObjectId.TryParse(User.Identity.Name, out userId)) return Json(new { ok = false, message = "Please sign in again." });
+            var booking = BookingService.GetForParticipant(id, userId);
+            var saved = false;
+            if (booking != null)
+            {
+                var ownerValue = booking.GetValue("ownerId", BsonNull.Value);
+                var borrowerValue = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
+                var isOwner = ownerValue.IsObjectId && ownerValue.AsObjectId == userId;
+                var isBorrower = (borrowerValue.IsObjectId && borrowerValue.AsObjectId == userId) ||
+                                 (borrowerValue.IsString && string.Equals(borrowerValue.AsString, userId.ToString(), StringComparison.OrdinalIgnoreCase));
+                if (isOwner) saved = BorrowedItemsService.ConfirmHandoverByOwner(userId, id);
+                else if (isBorrower) saved = BorrowedItemsService.ConfirmHandover(userId, id);
+            }
+            booking = BookingService.GetForParticipant(id, userId);
             var handoverValue = booking == null ? BsonNull.Value : booking.GetValue("handoverAt", BsonNull.Value);
             return Json(new { ok = saved, message = saved ? "Your handover confirmation has been saved." : "This handover is no longer awaiting your confirmation.", ownerConfirmed = booking != null && booking.GetValue("ownerHandoverConfirmed", false).ToBoolean(), borrowerConfirmed = booking != null && booking.GetValue("borrowerHandoverConfirmed", booking.GetValue("handoverConfirmed", false)).ToBoolean(), status = booking == null ? "" : booking.GetValue("status", "").ToString(), handoverAt = handoverValue.IsValidDateTime ? handoverValue.ToUniversalTime().ToString("o") : "" });
         }
@@ -172,8 +199,10 @@ namespace UniShare.Controllers
                 : null;
             if (booking == null || !new[] { "RETURN_REQUESTED", "RETURN PENDING" }.Contains(booking.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
                 return Json(new { ok = false, message = "This return is no longer awaiting owner confirmation." });
+            if (!PaymentFeeService.HasConfirmedPayment(booking))
+                return Json(new { ok = false, message = "Cannot complete return while rental payment is still unpaid. Confirm payment receipt first." });
             var saved = BorrowedItemsService.ConfirmReturnByOwner(ownerId, id);
-            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This return is no longer awaiting owner confirmation." });
+            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This return is no longer awaiting owner confirmation, or the rental payment is still unpaid." });
         }
 
         internal static RentalRecordDto MapBooking(BsonDocument booking)
@@ -212,12 +241,122 @@ namespace UniShare.Controllers
                 var savedRate = booking.GetValue("hourlyRate", booking.GetValue("pricePerHour", BsonNull.Value));
                 hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (hours > 0 ? (double)(fee / hours) : 0d);
             }
+            var ownerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString());
+            var isDisputed = String.Equals(status, "DISPUTED", StringComparison.OrdinalIgnoreCase) || booking.Contains("disputedAt");
+            BsonDocument disputeDoc = null;
+            if (isDisputed)
+            {
+                var bookingObjectId = booking.GetValue("bookingId", booking.GetValue("_id", BsonNull.Value));
+                if (bookingObjectId.IsObjectId)
+                {
+                    disputeDoc = MongoDatabase.Disputes
+                        .Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingObjectId.AsObjectId))
+                        .SortByDescending(x => x["createdAt"])
+                        .FirstOrDefault();
+                }
+            }
+            var reporterValue = disputeDoc == null ? BsonNull.Value : disputeDoc.GetValue("reporterId", BsonNull.Value);
+            var reporterByOwner = reporterValue.IsObjectId && ownerValue.IsObjectId && reporterValue.AsObjectId == ownerValue.AsObjectId;
+            var reporterRole = reporterValue.IsObjectId ? (reporterByOwner ? "Lender" : "Borrower") : "";
+            var reporterName = reporterRole == "Lender" ? ownerName : (reporterRole == "Borrower" ? fullName : "");
+            var disputeCategory = FirstAvailableOr("",
+                disputeDoc == null ? "" : disputeDoc.GetValue("category", "").ToString(),
+                booking.GetValue("disputeCategory", "").ToString(),
+                booking.GetValue("disputeReason", "").ToString());
+            var disputeDescription = FirstAvailableOr("",
+                disputeDoc == null ? "" : disputeDoc.GetValue("details", "").ToString(),
+                booking.GetValue("disputeDetails", "").ToString(),
+                disputeDoc == null ? "" : disputeDoc.GetValue("incidentStatement", "").ToString(),
+                booking.GetValue("disputeReason", "").ToString());
+            var disputeSubmittedAt = disputeDoc != null
+                ? FirstAvailableOr(FormatDate(booking, "disputedAt"), FormatDate(disputeDoc, "createdAt"))
+                : FormatDate(booking, "disputedAt");
+            var disputeEvidence = new List<string>();
+            if (disputeDoc != null)
+            {
+                var rawEvidence = disputeDoc.GetValue("evidenceUrls", BsonNull.Value);
+                if (rawEvidence.IsBsonArray)
+                {
+                    foreach (var entry in rawEvidence.AsBsonArray)
+                    {
+                        var url = entry == null || entry.IsBsonNull ? "" : NormalizeEvidenceUrl(entry.ToString());
+                        if (!String.IsNullOrWhiteSpace(url)) disputeEvidence.Add(url);
+                    }
+                }
+                else if (rawEvidence.IsString && !String.IsNullOrWhiteSpace(rawEvidence.AsString))
+                {
+                    var text = rawEvidence.AsString.Trim();
+                    if (text.StartsWith("["))
+                    {
+                        try
+                        {
+                            var arr = MongoDB.Bson.Serialization.BsonSerializer.Deserialize<BsonArray>(text);
+                            foreach (var entry in arr)
+                            {
+                                var url = entry == null || entry.IsBsonNull ? "" : NormalizeEvidenceUrl(entry.ToString());
+                                if (!String.IsNullOrWhiteSpace(url)) disputeEvidence.Add(url);
+                            }
+                        }
+                        catch
+                        {
+                            var url = NormalizeEvidenceUrl(text);
+                            if (!String.IsNullOrWhiteSpace(url)) disputeEvidence.Add(url);
+                        }
+                    }
+                    else
+                    {
+                        var url = NormalizeEvidenceUrl(text);
+                        if (!String.IsNullOrWhiteSpace(url)) disputeEvidence.Add(url);
+                    }
+                }
+            }
+            var respondentStatement = "";
+            var respondentSubmittedAt = "";
+            var respondentEvidence = new List<string>();
+            if (disputeDoc != null)
+            {
+                foreach (var key in new[] { "respondentStatement", "counterStatement", "respondentReply", "response" })
+                {
+                    if (disputeDoc.Contains(key) && disputeDoc[key].IsString && !String.IsNullOrWhiteSpace(disputeDoc[key].AsString))
+                    {
+                        respondentStatement = disputeDoc[key].AsString;
+                        break;
+                    }
+                }
+                respondentSubmittedAt = FormatDate(disputeDoc, "respondentSubmittedAt");
+                var rawRespEv = disputeDoc.GetValue("respondentEvidenceUrls", BsonNull.Value);
+                if (rawRespEv.IsBsonArray)
+                {
+                    foreach (var entry in rawRespEv.AsBsonArray)
+                    {
+                        var url = entry == null || entry.IsBsonNull ? "" : NormalizeEvidenceUrl(entry.ToString());
+                        if (!String.IsNullOrWhiteSpace(url)) respondentEvidence.Add(url);
+                    }
+                }
+            }
+            var bookingObjectIdForPayment = booking.GetValue("bookingId", booking.GetValue("_id", BsonNull.Value));
+            var paymentDoc = bookingObjectIdForPayment.IsObjectId
+                ? MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingObjectIdForPayment.AsObjectId)).FirstOrDefault()
+                : null;
+            var rawPayStatus = paymentDoc == null ? "UNPAID" : paymentDoc.GetValue("status", "UNPAID").ToString().Trim().ToUpperInvariant();
+            if (String.IsNullOrWhiteSpace(rawPayStatus) || rawPayStatus == "UNCONFIRMED") rawPayStatus = "UNPAID";
+            var rawPayMethod = paymentDoc == null ? "CASH" : paymentDoc.GetValue("paymentMethod", "CASH").ToString();
+            var isOwnerViewer = !viewerId.Equals(ObjectId.Empty) &&
+                ownerValue.IsObjectId && ownerValue.AsObjectId == viewerId &&
+                borrowerValue.IsObjectId && borrowerValue.AsObjectId != viewerId;
+            var normalizedBookingStatus = (status ?? "").Trim().ToUpperInvariant();
+            var isClosedForPayment = new[] { "CANCELLED", "CANCELED", "DECLINED", "REJECTED", "EXPIRED", "COMPLETED", "COMPLETE" }.Contains(normalizedBookingStatus);
+            var canConfirmPay = isOwnerViewer && !isClosedForPayment &&
+                rawPayStatus != "PAID" && rawPayStatus != "CONFIRMED" && rawPayStatus != "COMPLETED" &&
+                rawPayStatus != "VOIDED" && rawPayStatus != "REFUNDED" && rawPayStatus != "DISPUTED";
+
             return new RentalRecordDto
             {
                 BookingObjectId = booking.GetValue("_id", ObjectId.Empty).ToString(),
-                CanManageRequest = !viewerId.Equals(ObjectId.Empty) &&
-                    booking.GetValue("ownerId", BsonNull.Value).IsObjectId && booking["ownerId"].AsObjectId == viewerId &&
-                    booking.GetValue("borrowerId", BsonNull.Value).IsObjectId && booking["borrowerId"].AsObjectId != viewerId,
+                CanManageRequest = isOwnerViewer,
+                PaymentMethod = String.Equals(rawPayMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : rawPayMethod,
+                PaymentStatus = rawPayStatus,
+                CanConfirmPayment = canConfirmPay,
                 RequestId = booking.GetValue("requestId", booking.GetValue("_id", "").ToString()).ToString(),
                 ItemName = item == null ? booking.GetValue("itemName", "Item").ToString() : item.Name,
                 BorrowerName = fullName, BorrowerInitials = string.Concat(fullName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0]))),
@@ -231,12 +370,23 @@ namespace UniShare.Controllers
                 Duration = hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
                 GracePeriodMinutes = booking.GetValue("lateGraceMinutes", 30).IsNumeric ? booking.GetValue("lateGraceMinutes", 30).ToInt32() : 30,
                 RentalFee = fee, RentalFeeFormatted = "₱" + fee.ToString("N2"), Status = ToDisplayStatus(status),
-                ReturnedAtFormatted = FormatDate(booking, "returnedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
+                ReturnedAtFormatted = FormatDate(booking, "returnedAt", "returnRequestedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
                 CompletedAtFormatted = FormatDate(booking, "completedAt", "returnedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
                 OwnerReturnConditionConfirmed = booking.GetValue("ownerReturnConditionConfirmed", false).ToBoolean(),
                 OwnerReturnCondition = booking.GetValue("ownerReturnCondition", "").ToString(),
                 OwnerReturnConditionNotes = booking.GetValue("ownerReturnConditionNotes", "").ToString(),
-                OwnerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString()),
+                OwnerName = ownerName,
+                DisputeCategory = disputeCategory,
+                DisputeDescription = disputeDescription,
+                DisputeStatus = disputeDoc == null ? "" : disputeDoc.GetValue("status", "OPEN").ToString(),
+                DisputeSubmittedAtFormatted = disputeSubmittedAt,
+                DisputeEvidenceUrls = disputeEvidence,
+                IsDisputeReporter = !viewerId.Equals(ObjectId.Empty) && reporterValue.IsObjectId && reporterValue.AsObjectId == viewerId,
+                DisputeReporterRole = reporterRole,
+                DisputeReporterName = reporterName,
+                RespondentStatement = respondentStatement,
+                RespondentSubmittedAtFormatted = respondentSubmittedAt,
+                RespondentEvidenceUrls = respondentEvidence,
                 OwnerProgram = ProfileDetails(owner),
                 ItemLocation = FirstAvailableOr("Location not recorded", itemLocation, owner == null ? "" : owner.Campus),
                 HandoverLocation = handoverLocation,
@@ -250,9 +400,39 @@ namespace UniShare.Controllers
                     new[] { "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED", "COMPLETE", "RETURNED", "DISPUTED" }.Contains(status.Trim().ToUpperInvariant()),
                 BorrowerHandoverConfirmedAt = FormatDate(booking, "borrowerHandoverConfirmedAt"),
                 OwnerHandoverConfirmedAt = FormatDate(booking, "ownerHandoverConfirmedAt"),
+                CanReportNoShow = AdminAccountabilityService.CanReportNoShow(booking),
+                NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(booking),
                 DeclineReason = booking.GetValue("declineReason", "").ToString(), DeclineNote = booking.GetValue("declineNotes", "").ToString(),
                 DeclinedAtFormatted = FormatDate(booking, "declinedAt"), AcceptedAtFormatted = FormatDate(booking, "acceptedAt")
             };
+        }
+
+        private static string NormalizeEvidenceUrl(string raw)
+        {
+            if (String.IsNullOrWhiteSpace(raw)) return "";
+            var path = raw.Trim().Replace("\\", "/");
+            if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return path;
+            }
+            if (path.StartsWith("wwwroot/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = path.Substring("wwwroot/".Length);
+            }
+            else if (path.StartsWith("/wwwroot/", StringComparison.OrdinalIgnoreCase))
+            {
+                path = path.Substring("/wwwroot/".Length);
+            }
+            if (path.StartsWith("~/"))
+            {
+                return System.Web.VirtualPathUtility.ToAbsolute(path);
+            }
+            if (!path.StartsWith("/"))
+            {
+                path = "/" + path;
+            }
+            return path;
         }
 
         private static string ProfileDetails(UserDocument user)

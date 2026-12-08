@@ -5,6 +5,7 @@ namespace UniShare.Models
     public class DashboardViewModel
     {
         public string UserName { get; set; }
+        public StudentStandingViewModel AccountStanding { get; set; }
         public List<MetricViewModel> Metrics { get; set; } = new List<MetricViewModel>();
         public List<CategoryViewModel> Categories { get; set; } = new List<CategoryViewModel>();
         public List<RentalItemViewModel> FeaturedItems { get; set; } = new List<RentalItemViewModel>();

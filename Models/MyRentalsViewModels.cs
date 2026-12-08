@@ -59,8 +59,15 @@ namespace UniShare.Models
         public string AcceptedAtFormatted { get; set; }
         public string DisputeCategory { get; set; }
         public string DisputeDescription { get; set; }
+        public string DisputeStatus { get; set; }
         public string DisputeSubmittedAtFormatted { get; set; }
         public List<string> DisputeEvidenceUrls { get; set; }
+        public bool IsDisputeReporter { get; set; }
+        public string DisputeReporterRole { get; set; }
+        public string DisputeReporterName { get; set; }
+        public string RespondentStatement { get; set; }
+        public string RespondentSubmittedAtFormatted { get; set; }
+        public List<string> RespondentEvidenceUrls { get; set; }
         public string ReturnedAtFormatted { get; set; }
         public bool OwnerReturnConditionConfirmed { get; set; }
         public string OwnerReturnCondition { get; set; }
@@ -77,6 +84,8 @@ namespace UniShare.Models
         public bool CanChoosePayment { get; set; }
         public bool CanConfirmPayment { get; set; }
         public bool CanFinalizeLateFee { get; set; }
+        public bool CanReportNoShow { get; set; }
+        public bool NoShowReported { get; set; }
     }
 
     /// <summary>Strongly typed page model for Views/MyRentals/Index.cshtml.</summary>

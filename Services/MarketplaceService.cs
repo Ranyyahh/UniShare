@@ -11,24 +11,46 @@ namespace UniShare.Services
 {
     public static class MarketplaceService
     {
+        public static bool IsOwnerActive(ObjectId ownerId)
+        {
+            if (ownerId == ObjectId.Empty) return false;
+            if (AdminAccountabilityService.IsUserRestricted(ownerId)) return false;
+            var owner = MongoDatabase.Users.Find(x => x.Id == ownerId).FirstOrDefault();
+            return owner != null && string.Equals((owner.Status ?? "").Trim(), "ACTIVE", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static List<ItemDocument> GetApprovedItems()
         {
-            return MongoDatabase.Items.Find(x => x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE")
+            AdminAccountabilityService.ExpireOverdueRestrictions();
+            var items = MongoDatabase.Items.Find(x => x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE")
                 .SortByDescending(x => x.CreatedAt).ToList();
+            if (items.Count == 0) return items;
+
+            var ownerIds = items.Select(x => x.OwnerId).Distinct().ToList();
+            var activeOwnerIds = new HashSet<ObjectId>(
+                MongoDatabase.Users.Find(
+                    Builders<UserDocument>.Filter.In(x => x.Id, ownerIds) &
+                    Builders<UserDocument>.Filter.Regex(x => x.Status, new BsonRegularExpression("^ACTIVE$", "i")))
+                .Project(x => x.Id)
+                .ToList());
+
+            return items.Where(x => activeOwnerIds.Contains(x.OwnerId)).ToList();
         }
 
         public static ItemDocument GetItem(string id)
         {
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId)) return null;
-            return MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE").FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE").FirstOrDefault();
+            return item != null && IsOwnerActive(item.OwnerId) ? item : null;
         }
 
         public static ItemDocument GetApprovedItemForDetails(string id)
         {
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId)) return null;
-            return MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED").FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED").FirstOrDefault();
+            return item != null && IsOwnerActive(item.OwnerId) ? item : null;
         }
 
         public static List<ListingItemViewModel> GetOwnerListings(ObjectId ownerId)

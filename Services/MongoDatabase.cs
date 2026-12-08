@@ -27,6 +27,7 @@ namespace UniShare.Services
         public static IMongoCollection<BsonDocument> BookingLocks { get { return Database.Value.GetCollection<BsonDocument>("bookingLocks"); } }
         public static IMongoCollection<BsonDocument> Rentals { get { return Database.Value.GetCollection<BsonDocument>("rentals"); } }
         public static IMongoCollection<BsonDocument> Ratings { get { return Database.Value.GetCollection<BsonDocument>("ratings"); } }
+        public static IMongoCollection<BsonDocument> Notifications { get { return Database.Value.GetCollection<BsonDocument>("notifications"); } }
         public static IMongoCollection<BsonDocument> NotificationReads { get { return Database.Value.GetCollection<BsonDocument>("notificationReads"); } }
         public static IMongoCollection<BsonDocument> Payments { get { return Database.Value.GetCollection<BsonDocument>("payments"); } }
         public static IMongoCollection<BsonDocument> LateFees { get { return Database.Value.GetCollection<BsonDocument>("lateFees"); } }

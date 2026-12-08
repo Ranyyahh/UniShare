@@ -52,15 +52,17 @@ namespace UniShare.Controllers
             var pendingRequests = myRentals.Count(x => new[] { "PENDING", "REQUESTED" }.Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
             var completedRentals = myRentals.Count(x => new[] { "COMPLETED", "COMPLETE" }.Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
 
+            var standing = AdminAccountabilityService.GetStudentStanding(userId);
             var vm = new DashboardViewModel
             {
                 UserName = user == null || string.IsNullOrWhiteSpace(user.FirstName) ? "Student" : user.FirstName,
+                AccountStanding = standing,
                 Metrics =
                 {
                     new MetricViewModel { Title = "My Listings", Value = (int)myListingCount, IconName = "store", TintClasses = "bg-blue-50 text-blue-600", LinkText = "View Listings", LinkUrl = Url.Action("ItemListings", "MyListings") },
                     new MetricViewModel { Title = "Active Rentals", Value = (int)activeRentals, IconName = "calendar-check-2", TintClasses = "bg-sky-50 text-sky-600", LinkText = "View Details", LinkUrl = Url.Action("Index", "MyRentals") },
                     new MetricViewModel { Title = "Pending Requests", Value = (int)pendingRequests, IconName = "archive", TintClasses = "bg-amber-50 text-amber-600", LinkText = "Review Requests", LinkUrl = Url.Action("Index", "MyRentals") },
-                    new MetricViewModel { Title = "Completed Rentals", Value = (int)completedRentals, IconName = "check-circle-2", TintClasses = "bg-blue-50 text-blue-600" }
+                    new MetricViewModel { Title = "Completed Rentals", Value = (int)completedRentals, IconName = "check-circle-2", TintClasses = "bg-blue-50 text-blue-600", LinkText = "View History", LinkUrl = Url.Action("Index", "MyRentals") }
                 },
                 Categories = categories,
                 FeaturedItems = featured,

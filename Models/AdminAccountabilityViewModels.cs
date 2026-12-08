@@ -102,7 +102,41 @@ namespace UniShare.Models
         public string CreatedBy { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? ExpiresAt { get; set; }
-        public bool CanRevoke { get { return Status == "ACTIVE" && Type != "WARNING"; } }
+        public bool CanRevoke { get { return Status == "ACTIVE" && Type != "WARNING" && (!ExpiresAt.HasValue || ExpiresAt.Value > DateTime.Now); } }
+    }
+
+    public class StudentWarningInfoViewModel
+    {
+        public string Id { get; set; }
+        public string Reason { get; set; }
+        public string Source { get; set; }
+        public string SourceLabel { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public string CreatedAtFormatted { get; set; }
+    }
+
+    public class ActiveRestrictionInfoViewModel
+    {
+        public string Id { get; set; }
+        public string Type { get; set; }
+        public string TypeLabel { get; set; }
+        public bool IsPermanentBan { get; set; }
+        public string Reason { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public string CreatedAtFormatted { get; set; }
+        public DateTime? ExpiresAt { get; set; }
+        public string ExpiresAtFormatted { get; set; }
+        public string RemainingSummary { get; set; }
+    }
+
+    public class StudentStandingViewModel
+    {
+        public string Status { get; set; }
+        public int ActiveWarningsCount { get; set; }
+        public int ConfirmedNoShowsCount { get; set; }
+        public int StrikesCount { get; set; }
+        public IList<StudentWarningInfoViewModel> Warnings { get; set; } = new List<StudentWarningInfoViewModel>();
+        public ActiveRestrictionInfoViewModel ActiveRestriction { get; set; }
     }
 
     public class RatingsReviewsViewModel

@@ -637,6 +637,11 @@
             });
 
             /* ===================== INIT ===================== */
+            var initialSearch = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject((Request.QueryString["search"] ?? "").Trim()));
+            if (initialSearch) {
+                state.search = initialSearch;
+                $("search-input").value = initialSearch;
+            }
             buildSidebar();
             writeSidebar();
             render();

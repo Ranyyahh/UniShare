@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyRentals.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyRentals.css")).Ticks)" />
 }
 
-<div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
+<div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
     @Html.AntiForgeryToken()
     <!-- A. Page Header -->
     <header class="my-rentals-header">
@@ -761,7 +761,10 @@
                     </div>
                     <div class="rm-return-fee">
                         <span class="rm-detail-label">Rental Fee</span>
-                        <span class="rm-fee-large" id="ongoingFeeBreakdown"></span>
+                        <span class="rm-fee-line">
+                            <span class="rm-fee-large tabular-nums" id="ongoingFeeBreakdown"></span>
+                            <span class="rm-payment-pill" id="ongoingPaymentStatusPill"></span>
+                        </span>
                     </div>
                 </div>
                 <!-- Countdown + progress (kept together) -->
@@ -789,9 +792,12 @@
                     </div>
                 </div>
             </div>
-            <footer class="my-rentals-modal__footer">
+            <footer class="my-rentals-modal__footer rm-footer-split">
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOngoingClose">Close</button>
-                <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOngoingConfirmReturn" disabled title="The borrower must submit the return request first.">Awaiting Borrower Return</button>
+                <span class="rm-footer-group">
+                    <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnOngoingConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
+                    <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOngoingConfirmReturn" disabled title="The borrower must submit the return request first.">Awaiting Borrower Return</button>
+                </span>
             </footer>
         </div>
     </div>
@@ -867,7 +873,10 @@
                     </div>
                     <div class="rm-return-fee">
                         <span class="rm-detail-label">Rental Fee</span>
-                        <span class="rm-fee-large" id="overdueBaseFee"></span>
+                        <span class="rm-fee-line">
+                            <span class="rm-fee-large tabular-nums" id="overdueBaseFee"></span>
+                            <span class="rm-payment-pill" id="overduePaymentStatusPill"></span>
+                        </span>
                     </div>
                 </div>
 
@@ -924,9 +933,12 @@
                     <p class="rm-breakdown-note">Late fees are charged per started hour once the grace period has passed. This estimate keeps updating until the item is returned.</p>
                 </div>
             </div>
-            <footer class="my-rentals-modal__footer">
+            <footer class="my-rentals-modal__footer rm-footer-split">
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOverdueClose">Close</button>
-                <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOverdueProceedReturn" disabled title="The borrower must submit the return request first.">Awaiting Borrower Return</button>
+                <span class="rm-footer-group">
+                    <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnOverdueConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
+                    <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOverdueProceedReturn" disabled title="The borrower must submit the return request first.">Awaiting Borrower Return</button>
+                </span>
             </footer>
         </div>
     </div>
@@ -1002,7 +1014,10 @@
                     </div>
                     <div class="rm-return-fee">
                         <span class="rm-detail-label">Rental Fee</span>
-                        <span class="rm-fee-large" id="returnFeeBreakdown"></span>
+                        <span class="rm-fee-line">
+                            <span class="rm-fee-large tabular-nums" id="returnFeeBreakdown"></span>
+                            <span class="rm-payment-pill" id="returnPaymentStatusPill"></span>
+                        </span>
                     </div>
                 </div>
                 <!-- Only shown when the rental was overdue when it was returned -->
@@ -1046,18 +1061,25 @@
                     <p class="rm-return-confirmation-box__text">Click <strong>Mark as Completed</strong> once you have checked the item and everything is in order. If there is damage, missing parts, or any other unresolved issue, use <strong>Report a Dispute</strong> instead.</p>
                 </div>
                 <section class="rm-condition-panel" id="ownerReturnConditionPanel" aria-labelledby="ownerReturnConditionTitle" hidden>
-                    <div class="rm-condition-panel__heading">
-                        <h3 id="ownerReturnConditionTitle">Confirm returned item condition</h3>
-                        <p>Inspect the item and save its condition before completing the rental.</p>
+                    <div class="rm-condition-panel__heading rm-condition-panel__heading--split">
+                        <div>
+                            <h3 id="ownerReturnConditionTitle">Confirm returned item condition</h3>
+                            <p>Inspect the item and save its condition before completing the rental.</p>
+                        </div>
+                        <span class="rm-condition-saved-pill" id="ownerReturnConditionBadge" hidden><span aria-hidden="true">&#10003;</span><span>Condition Saved</span></span>
                     </div>
-                    <label class="rm-condition-field" for="ownerReturnCondition">Condition
-                        <select id="ownerReturnCondition"><option value="" selected disabled>Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select>
-                    </label>
-                    <label class="rm-condition-field" for="ownerReturnConditionNotes">Inspection notes
-                        <textarea id="ownerReturnConditionNotes" maxlength="1000" rows="3" placeholder="Optional notes about the returned item"></textarea>
-                    </label>
-                    <p class="rm-condition-warning" id="ownerReturnConditionStatus" role="status"></p>
-                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnOwnerConfirmReturnedCondition">Confirm item condition</button>
+                    <div class="rm-condition-grid">
+                        <label class="rm-condition-field" for="ownerReturnCondition">Condition
+                            <select id="ownerReturnCondition"><option value="" selected disabled>Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select>
+                        </label>
+                        <label class="rm-condition-field" for="ownerReturnConditionNotes">Inspection notes
+                            <textarea id="ownerReturnConditionNotes" maxlength="1000" rows="3" placeholder="Optional notes about the returned item"></textarea>
+                        </label>
+                    </div>
+                    <p class="rm-condition-warning" id="ownerReturnConditionStatus" role="status" hidden></p>
+                    <div class="rm-condition-actions">
+                        <button type="button" class="my-rentals-btn rm-btn-accept" id="btnOwnerConfirmReturnedCondition">Confirm item condition</button>
+                    </div>
                 </section>
                 <p class="rm-condition-warning" id="borrowerReturnWaiting" hidden>Return submitted. The owner needs to inspect and confirm the item's condition.</p>
             </div>
@@ -1068,7 +1090,8 @@
                         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 1.5 13.5h13L8 2zm0 4.5v3m0 2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
                         Report a Dispute
                     </button>
-                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnReturnConfirm" hidden>&#10003; Mark as Completed</button>
+                    <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnReturnConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
+                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnReturnConfirm" hidden><span aria-hidden="true">&#10003;</span><span>Mark as Completed</span></button>
                 </span>
             </footer>
         </div>
@@ -1245,7 +1268,10 @@
                     </div>
                     <div class="rm-return-fee">
                         <span class="rm-detail-label">Estimated Rental Fee</span>
-                        <span class="rm-fee-large" id="acceptedFeeBreakdown"></span>
+                        <span class="rm-fee-line">
+                            <span class="rm-fee-large tabular-nums" id="acceptedFeeBreakdown"></span>
+                            <span class="rm-payment-pill" id="acceptedPaymentStatusPill"></span>
+                        </span>
                     </div>
                 </div>
                 <div class="rm-request-note"><span class="rm-section-label">BORROWER'S REQUEST NOTE</span><p id="acceptedRequestNote"></p></div>
@@ -1281,7 +1307,7 @@
                         <span id="acceptedHandoverNoticeText">The rental timer will only start after both parties confirm the physical handover in person.</span>
                     </div>
                 </section>
-                <section class="rm-condition-panel" aria-labelledby="ownerHandoverConditionTitle">
+                <section class="rm-condition-panel" id="acceptedHandoverConditionPanel" aria-labelledby="ownerHandoverConditionTitle">
                     <div class="rm-condition-panel__heading">
                         <h3 id="ownerHandoverConditionTitle">Record handover condition</h3>
                         <p>Save the item's condition and photos before confirming the physical handover.</p>
@@ -1294,16 +1320,78 @@
                         <label class="rm-condition-field" for="ownerHandoverNotes">Notes
                             <textarea id="ownerHandoverNotes" maxlength="1000" rows="3" placeholder="Describe the item's condition or included accessories"></textarea>
                         </label>
-                        <label class="rm-condition-field rm-condition-field--photos" for="ownerHandoverPhotos">Condition photos
-                            <input id="ownerHandoverPhotos" type="file" accept="image/jpeg,image/png" multiple />
-                            <span class="rm-condition-help">JPG or PNG, up to 5 photos (5 MB each).</span>
-                        </label>
+                        <div class="rm-condition-field rm-condition-field--photos">
+                            <span class="rm-condition-label">Condition photos</span>
+                            <label class="rm-photo-dropzone" id="ownerHandoverPhotoDropzone" for="ownerHandoverPhotos">
+                                <input id="ownerHandoverPhotos" class="rm-photo-input-hidden" type="file" accept="image/jpeg,image/png" multiple />
+                                <span class="rm-photo-dropzone__icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                                </span>
+                                <span class="rm-photo-dropzone__title">Click to upload or drag &amp; drop condition photos</span>
+                                <span class="rm-condition-help">JPG or PNG, up to 5 photos (5 MB each).</span>
+                            </label>
+                            <div class="rm-photo-previews" id="ownerHandoverPhotoPreviews" hidden></div>
+                        </div>
                     </div>
                 </section>
+                <div class="rm-warning-notice rm-warning-notice--danger" id="acceptedNoShowNotice" role="status" hidden>
+                    <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17h17L10 2zm0 5.5v4m0 2.5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                    <span>A <strong>No-Show Report</strong> has been filed for this handover and is pending administrator review.</span>
+                </div>
+            </div>
+            <footer class="my-rentals-modal__footer rm-footer-split">
+                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnAcceptedCancelRental">Cancel Rental</button>
+                <span class="rm-footer-group">
+                    <button type="button" class="my-rentals-btn rm-btn-report-dispute" id="btnAcceptedReportNoShow" hidden>
+                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 1.5 13.5h13L8 2zm0 4.5v3m0 2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                        Report No-Show
+                    </button>
+                    <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnAcceptedConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
+                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnAcceptedConfirmHandover"><span aria-hidden="true">&#10003;</span><span>Confirm Handover</span></button>
+                </span>
+            </footer>
+        </div>
+    </div>
+
+    <!-- MODAL H2: Report No-Show -->
+    <div id="modalNoShow"
+         class="my-rentals-modal-overlay"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="noShowModalTitle">
+        <div class="my-rentals-modal my-rentals-modal--lg">
+            <header class="my-rentals-modal__header">
+                <div class="my-rentals-modal__header-copy">
+                    <h2 class="my-rentals-modal__title" id="noShowModalTitle">Report Handover No-Show <span class="rm-request-id" id="noShowRequestId"></span></h2>
+                    <p class="my-rentals-modal__description">Report an absent counterparty after the scheduled pickup window and grace period have passed.</p>
+                </div>
+                <button type="button" class="my-rentals-modal__close-btn" id="btnCloseNoShowModal" aria-label="Close">&times;</button>
+            </header>
+            <div class="my-rentals-modal__body">
+                <div class="rm-item-card rm-item-card--compact">
+                    <div class="rm-item-thumb" id="noShowItemThumb" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.5" fill="none" /><path d="M3 9h18M9 21V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+                    </div>
+                    <div class="rm-item-info">
+                        <span class="rm-item-category" id="noShowItemCategory"></span>
+                        <span class="rm-item-name" id="noShowItemName"></span>
+                        <span class="rm-item-location" id="noShowParticipants"></span>
+                        <span class="rm-item-location" id="noShowSchedule"></span>
+                    </div>
+                </div>
+
+                <div class="rm-section-label rm-section-label--spaced"><label for="noShowReasonText">NO-SHOW DETAILS *</label></div>
+                <textarea id="noShowReasonText" class="rm-textarea" rows="4" maxlength="500" placeholder="Describe when you arrived at the agreed campus handover point and any messages sent to the other party..." aria-describedby="noShowReasonError"></textarea>
+                <span id="noShowReasonError" class="rm-field-error" role="alert" style="display:none;">Please enter the no-show details before submitting.</span>
+
+                <div class="rm-warning-notice rm-warning-notice--danger" role="note" style="margin-top:14px;">
+                    <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17h17L10 2zm0 5.5v4m0 2.5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                    <span><strong>Admin Verification &amp; Strike Policy:</strong> Confirming a no-show cancels this booking, releases the schedule, and records an official strike against the absent student (1st = Warning, 2nd = 7-Day Suspension, 3rd = Permanent Ban).</span>
+                </div>
             </div>
             <footer class="my-rentals-modal__footer">
-                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnAcceptedCancelRental">Cancel Rental</button>
-                <button type="button" class="my-rentals-btn rm-btn-accept" id="btnAcceptedConfirmHandover">&#10003; Confirm Handover</button>
+                <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnNoShowCancel">Back</button>
+                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnNoShowSubmit">Submit No-Show Report</button>
             </footer>
         </div>
     </div>
@@ -1423,7 +1511,7 @@
                 <div class="my-rentals-modal__header-copy">
                     <span class="rm-modal-status-badge rm-modal-status-badge--disputed">&#9679; Disputed</span>
                     <h2 class="my-rentals-modal__title" id="disputedModalTitle">Disputed Rental Details <span class="rm-request-id" id="disputedRequestId"></span></h2>
-                    <p class="my-rentals-modal__description">A reported issue is under review. Mark it as resolved once you and the borrower have settled it.</p>
+                    <p class="my-rentals-modal__description" id="disputedModalDescription">This reported issue is currently under review by QCU Admin.</p>
                 </div>
                 <button type="button" class="my-rentals-modal__close-btn" id="btnCloseDisputedModal" aria-label="Close">&times;</button>
             </header>
@@ -1494,7 +1582,10 @@
                     </div>
                 </div>
                 <!-- Submitted dispute -->
-                <div class="rm-section-label">REPORTED ISSUE</div>
+                <div class="rm-dispute-heading-row">
+                    <div class="rm-section-label rm-section-label--flush">REPORTED ISSUE</div>
+                    <span class="rm-reporter-badge" id="disputedReporterBadge" hidden></span>
+                </div>
                 <div class="rm-dispute-card">
                     <div class="rm-dispute-card__row">
                         <div>
@@ -1512,14 +1603,46 @@
                     <div class="rm-evidence-grid" id="disputedEvidence"></div>
                     <p class="rm-evidence-empty" id="disputedEvidenceEmpty">No evidence images were submitted with this report.</p>
                 </div>
+                <!-- Respondent Counter-Statement -->
+                <section class="rm-counter-section" id="disputedCounterSection" hidden>
+                    <div class="rm-dispute-heading-row">
+                        <div class="rm-section-label rm-section-label--flush" id="disputedCounterHeading">RESPONDENT COUNTER-STATEMENT</div>
+                        <span class="rm-detail-value" id="disputedCounterTimestamp" hidden></span>
+                    </div>
+                    <form class="rm-counter-form" id="disputedCounterForm" hidden>
+                        <label class="rm-condition-field" for="disputedCounterStatement">
+                            <span>Your Counter-Statement</span>
+                            <textarea id="disputedCounterStatement" name="statement" required maxlength="1000" rows="3" placeholder="Explain your side of the incident, condition at handover/return, or timeline details..."></textarea>
+                        </label>
+                        <div class="rm-condition-field rm-condition-field--photos">
+                            <span class="rm-condition-label">Supporting Evidence (optional)</span>
+                            <label class="rm-photo-dropzone" id="disputedCounterDropzone" for="disputedCounterPhotos">
+                                <input id="disputedCounterPhotos" class="rm-photo-input-hidden" type="file" name="evidenceFiles" accept="image/jpeg,image/png" multiple />
+                                <span class="rm-photo-dropzone__icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                                </span>
+                                <span class="rm-photo-dropzone__title">Click to upload or drag &amp; drop supporting photos</span>
+                                <span class="rm-condition-help">JPG or PNG, up to 5 photos (5 MB each).</span>
+                            </label>
+                            <div class="rm-photo-previews" id="disputedCounterPreviews" hidden></div>
+                        </div>
+                        <div class="rm-condition-actions">
+                            <button type="submit" class="my-rentals-btn rm-btn-accept" id="btnSubmitCounterStatement">Submit Counter-Statement</button>
+                        </div>
+                    </form>
+                    <div class="rm-dispute-card" id="disputedCounterReadonly" hidden>
+                        <div class="rm-note-box" id="disputedCounterReadonlyText"></div>
+                        <div class="rm-evidence-grid" id="disputedCounterReadonlyEvidence" style="margin-top:10px;" hidden></div>
+                    </div>
+                </section>
                 <div class="rm-info-notice rm-info-notice--review" role="note">
                     <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16A8 8 0 0 0 10 2zm0 4v4m0 4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none" /></svg>
-                    <span>Your reported issue has been submitted and is currently under review by QCU Admin. You may coordinate with the borrower while the issue is being addressed.</span>
+                    <span id="disputedInfoNoticeText">Your reported issue has been submitted and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.</span>
                 </div>
             </div>
-            <footer class="my-rentals-modal__footer">
+            <footer class="my-rentals-modal__footer rm-disputed-footer">
+                <p class="rm-disputed-footer-note">This dispute is awaiting administrator review.</p>
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnDisputedClose">Close</button>
-                <p class="text-muted">This dispute is awaiting administrator review.</p>
             </footer>
         </div>
     </div>

@@ -1,0 +1,468 @@
+/* ==========================================================================
+   UniShareUI — Custom Dark-Mode Modal & Toast Notification System
+   ========================================================================== */
+
+dialog.usui-dialog {
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #f8fafc;
+    max-width: min(440px, calc(100vw - 32px));
+    width: 100%;
+    overflow: visible;
+    outline: none;
+}
+
+dialog.usui-dialog::backdrop {
+    background: rgba(5, 8, 17, 0.75);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    animation: usui-fade-in 150ms ease-out forwards;
+}
+
+.usui-card {
+    background: linear-gradient(180deg, rgba(17, 24, 39, 0.98) 0%, rgba(15, 23, 42, 0.99) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    box-shadow:
+        0 24px 48px -12px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    padding: 22px 24px 20px;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #f8fafc;
+    animation: usui-modal-in 160ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    box-sizing: border-box;
+}
+
+.usui-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.usui-icon-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.usui-icon-badge svg {
+    width: 20px;
+    height: 20px;
+}
+
+.usui-icon-badge--default {
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(96, 165, 250, 0.25);
+    color: #60a5fa;
+}
+
+.usui-icon-badge--danger {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(248, 113, 113, 0.28);
+    color: #f87171;
+}
+
+.usui-icon-badge--warning {
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.28);
+    color: #fbbf24;
+}
+
+.usui-icon-badge--success {
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    color: #34d399;
+}
+
+.usui-header-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.usui-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #f8fafc;
+    letter-spacing: -0.01em;
+}
+
+.usui-message {
+    margin: 8px 0 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #94a3b8;
+    white-space: pre-line;
+    word-break: break-word;
+}
+
+.usui-prompt-wrap {
+    margin-top: 14px;
+}
+
+.usui-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: rgba(2, 6, 23, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: #f8fafc;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.usui-input::placeholder {
+    color: #64748b;
+}
+
+.usui-input:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+
+.usui-input--invalid {
+    border-color: rgba(248, 113, 113, 0.7);
+}
+
+.usui-input--invalid:focus {
+    border-color: #ef4444;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+}
+
+.usui-error {
+    margin-top: 6px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: #fca5a5;
+}
+
+.usui-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 22px;
+}
+
+.usui-btn {
+    appearance: none;
+    border-radius: 10px;
+    padding: 9px 16px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 80ms ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.usui-btn:active {
+    transform: scale(0.98);
+}
+
+.usui-btn:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+}
+
+.usui-btn--cancel {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    color: #cbd5e1;
+}
+
+.usui-btn--cancel:hover {
+    background: rgba(255, 255, 255, 0.10);
+    color: #f8fafc;
+}
+
+.usui-btn--default {
+    background: #2563eb;
+    border: 1px solid rgba(96, 165, 250, 0.35);
+    color: #ffffff;
+}
+
+.usui-btn--default:hover {
+    background: #1d4ed8;
+}
+
+.usui-btn--danger {
+    background: #dc2626;
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: #ffffff;
+}
+
+.usui-btn--danger:hover {
+    background: #b91c1c;
+}
+
+.usui-btn--warning {
+    background: #d97706;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    color: #ffffff;
+}
+
+.usui-btn--warning:hover {
+    background: #b45309;
+}
+
+.usui-btn--success {
+    background: #059669;
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    color: #ffffff;
+}
+
+.usui-btn--success:hover {
+    background: #047857;
+}
+
+/* ==========================================================================
+   Toast Notification Stack
+   ========================================================================== */
+
+.usui-toast-region {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    inset: 20px 20px auto auto;
+    z-index: 2147483647;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(396px, calc(100vw - 24px));
+    max-width: min(396px, calc(100vw - 24px));
+    pointer-events: none;
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    overflow: visible;
+}
+
+.usui-toast {
+    pointer-events: auto;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 14px 15px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(17, 24, 39, 0.97) 0%, rgba(15, 23, 42, 0.98) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow:
+        0 18px 36px -10px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #f8fafc;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    animation: usui-toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    box-sizing: border-box;
+}
+
+.usui-toast--leaving {
+    animation: usui-toast-out 150ms ease-in forwards;
+}
+
+.usui-toast--success {
+    border-color: rgba(52, 211, 153, 0.28);
+}
+
+.usui-toast--error {
+    border-color: rgba(248, 113, 113, 0.30);
+}
+
+.usui-toast--warning {
+    border-color: rgba(251, 191, 36, 0.30);
+}
+
+.usui-toast--info {
+    border-color: rgba(96, 165, 250, 0.28);
+}
+
+.usui-toast__icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.usui-toast__icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+.usui-toast--success .usui-toast__icon {
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+}
+
+.usui-toast--error .usui-toast__icon {
+    background: rgba(239, 68, 68, 0.14);
+    color: #f87171;
+}
+
+.usui-toast--warning .usui-toast__icon {
+    background: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+}
+
+.usui-toast--info .usui-toast__icon {
+    background: rgba(59, 130, 246, 0.14);
+    color: #60a5fa;
+}
+
+.usui-toast__content {
+    flex: 1;
+    min-width: 0;
+}
+
+.usui-toast__title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #f8fafc;
+}
+
+.usui-toast__message {
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #cbd5e1;
+    word-break: break-word;
+    white-space: pre-line;
+}
+
+.usui-toast__title + .usui-toast__message {
+    color: #94a3b8;
+}
+
+.usui-toast__close {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #64748b;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    font-size: 16px;
+    line-height: 1;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.usui-toast__close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #f8fafc;
+}
+
+.usui-toast__close:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 1px;
+}
+
+.usui-toast__bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    transform-origin: left center;
+    animation: usui-toast-bar linear forwards;
+}
+
+.usui-toast:hover .usui-toast__bar {
+    animation-play-state: paused;
+}
+
+.usui-toast--success .usui-toast__bar {
+    background: rgba(52, 211, 153, 0.75);
+}
+
+.usui-toast--error .usui-toast__bar {
+    background: rgba(248, 113, 113, 0.78);
+}
+
+.usui-toast--warning .usui-toast__bar {
+    background: rgba(251, 191, 36, 0.78);
+}
+
+.usui-toast--info .usui-toast__bar {
+    background: rgba(96, 165, 250, 0.78);
+}
+
+@keyframes usui-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes usui-modal-in {
+    from {
+        opacity: 0;
+        transform: scale(0.96) translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}
+
+@keyframes usui-toast-in {
+    from {
+        opacity: 0;
+        transform: translateX(14px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
+}
+
+@keyframes usui-toast-out {
+    from {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateX(14px) scale(0.97);
+    }
+}
+
+@keyframes usui-toast-bar {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}

@@ -19,7 +19,7 @@
     var timeInput = document.getElementById('handover-time');
     var durationInput = document.getElementById('duration');
     var slotContainer = document.getElementById('time-slots');
-    var submitButton = form.querySelector('.submit-btn');
+    var submitButtons = document.querySelectorAll('#rental-form .submit-btn, [form="rental-form"].submit-btn');
 
     function $(id) { return document.getElementById(id); }
     function pad(value) { return value < 10 ? '0' + value : String(value); }
@@ -47,10 +47,57 @@
         return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
     }
     function selectedDuration() { return Number(durationInput.value) || 2; }
+    function setStatusState(text, state) {
+        var statusEl = $('availability-status');
+        var pillEl = $('availability-pill');
+        if (statusEl) statusEl.textContent = text;
+        if (pillEl) {
+            pillEl.classList.remove('availability-pill--loading', 'availability-pill--warn');
+            if (state === 'loading') pillEl.classList.add('availability-pill--loading');
+            else if (state === 'warn') pillEl.classList.add('availability-pill--warn');
+        }
+    }
+    function updateCutoffHelper() {
+        var helperEl = $('cutoff-helper');
+        if (!helperEl) return;
+        if (isLoading || !selected || !slots.length) {
+            helperEl.hidden = true;
+            return;
+        }
+        var hours = selectedDuration();
+        var cutoffSlot = slots[slots.length - 1];
+        var lastAllowedIndex = slots.length - 1 - hours;
+        var hasAvailableBeforeCutoff = false;
+        for (var i = 0; i <= lastAllowedIndex; i++) {
+            if (unavailable.indexOf(slots[i]) < 0) {
+                hasAvailableBeforeCutoff = true;
+                break;
+            }
+        }
+        var tailBlocked = lastAllowedIndex >= 0 && lastAllowedIndex < slots.length - 1;
+        if (tailBlocked) {
+            for (var j = lastAllowedIndex + 1; j < slots.length; j++) {
+                if (unavailable.indexOf(slots[j]) < 0) {
+                    tailBlocked = false;
+                    break;
+                }
+            }
+        }
+        if (tailBlocked && hasAvailableBeforeCutoff) {
+            helperEl.textContent = 'Slots after ' + slots[lastAllowedIndex] + ' are unavailable for a ' + hours + '-hour rental due to the ' + cutoffSlot + ' return cutoff.';
+            helperEl.hidden = false;
+        } else {
+            helperEl.hidden = true;
+        }
+    }
     function updateSummary() {
         var hours = selectedDuration();
+        var formattedTotal = '₱' + (rate * hours).toFixed(2);
         $('duration-label').textContent = hours + ' hour' + (hours === 1 ? '' : 's');
-        $('fee-total').textContent = '₱' + (rate * hours).toFixed(2);
+        $('fee-total').textContent = formattedTotal;
+        var mobileFeeEl = $('mobile-fee-total');
+        if (mobileFeeEl) mobileFeeEl.textContent = formattedTotal;
+
         if (selected && selectedTime) {
             var parts = selectedTime.match(/(\d+):(\d+) (AM|PM)/);
             var handover = new Date(selected);
@@ -63,7 +110,8 @@
         dateInput.value = selected ? dateKey(selected) : '';
         timeInput.value = selectedTime || '';
         $('time-select').value = selectedTime || '';
-        submitButton.disabled = isLoading || !selected || !selectedTime || unavailable.indexOf(selectedTime) >= 0;
+        var isDisabled = isLoading || !selected || !selectedTime || unavailable.indexOf(selectedTime) >= 0;
+        submitButtons.forEach(function (btn) { btn.disabled = isDisabled; });
     }
     function renderCalendar() {
         var grid = $('calendar-grid');
@@ -75,16 +123,19 @@
             var heading = document.createElement('span'); heading.textContent = label; grid.appendChild(heading);
         });
         for (var blank = 0; blank < first.getDay(); blank++) grid.appendChild(document.createElement('span'));
+        var todayMidnight = new Date(new Date().setHours(0, 0, 0, 0));
         for (var day = 1; day <= daysInMonth; day++) {
             var date = new Date(month.getFullYear(), month.getMonth(), day);
             var button = document.createElement('button');
             button.type = 'button'; button.textContent = day;
-            var past = date < new Date(new Date().setHours(0, 0, 0, 0));
+            var past = date < todayMidnight;
             var onSchedule = isOwnerDay(date);
-            if (past || !onSchedule) button.disabled = true;
+            if (past) button.classList.add('past-day');
             if (!onSchedule) button.classList.add('owner-off');
+            if (!past && onSchedule) button.classList.add('owner-day');
+            if (past || !onSchedule) button.disabled = true;
             if (isSameDate(date, selected)) button.classList.add('selected');
-            button.setAttribute('aria-label', formatDate(date) + (onSchedule ? ', owner handover day' : ', unavailable'));
+            button.setAttribute('aria-label', formatDate(date) + (onSchedule && !past ? ', owner handover day' : ', unavailable'));
             button.addEventListener('click', function (chosenDate) {
                 return function () { selected = chosenDate; selectedTime = ''; renderCalendar(); refreshAvailability(); };
             }(date));
@@ -110,17 +161,17 @@
             });
             slotContainer.appendChild(button);
         });
+        updateCutoffHelper();
     }
     function refreshAvailability() {
-        var status = $('availability-status');
         if (!selected) {
             unavailable = slots.slice(); isLoading = false;
-            status.textContent = 'No handover days are available in the owner schedule.';
+            setStatusState('No handover days are available in the owner schedule.', 'warn');
             renderSlots(); updateSummary(); return;
         }
         var callId = ++requestNumber;
         isLoading = true; unavailable = slots.slice();
-        status.textContent = 'Checking current bookings…'; renderSlots(); updateSummary();
+        setStatusState('Checking current bookings…', 'loading'); renderSlots(); updateSummary();
         var url = new URL(form.getAttribute('data-availability-url'), window.location.href);
         url.searchParams.set('id', form.querySelector('input[name="id"]').value);
         url.searchParams.set('date', dateKey(selected));
@@ -133,13 +184,17 @@
                 unavailable = data.unavailableSlots || [];
                 isLoading = false;
                 if (slots.indexOf(selectedTime) < 0 || unavailable.indexOf(selectedTime) >= 0) selectedTime = slots.find(function (slot) { return unavailable.indexOf(slot) < 0; }) || '';
-                status.textContent = selectedTime ? 'Availability is up to date for ' + formatDate(selected) + '.' : 'No handover times are available for this date and duration.';
+                if (selectedTime) {
+                    setStatusState('Availability is up to date for ' + formatDate(selected) + '.', 'ready');
+                } else {
+                    setStatusState('No handover times are available for this date and duration.', 'warn');
+                }
                 renderSlots(); updateSummary();
             })
             .catch(function () {
                 if (callId !== requestNumber) return;
                 unavailable = slots.slice(); isLoading = false; selectedTime = '';
-                status.textContent = 'Could not check availability. Refresh the page and try again.';
+                setStatusState('Could not check availability. Refresh the page and try again.', 'warn');
                 renderSlots(); updateSummary();
             });
     }
@@ -155,7 +210,7 @@
     form.addEventListener('submit', function (event) {
         if (isLoading || !selectedTime || unavailable.indexOf(selectedTime) >= 0) {
             event.preventDefault();
-            $('availability-status').textContent = 'Choose an available handover time before submitting.';
+            setStatusState('Choose an available handover time before submitting.', 'warn');
         }
     });
 

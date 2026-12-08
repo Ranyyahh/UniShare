@@ -38,9 +38,21 @@
             borrowerHandoverConfirmed = b.BorrowerHandoverConfirmed,
             ownerHandoverConfirmed = b.OwnerHandoverConfirmed,
             canConfirmHandover = b.CanConfirmHandover,
+            canReportNoShow = b.CanReportNoShow,
+            noShowReported = b.NoShowReported,
             rating = b.Rating,
             review = b.Review,
             dispute = b.DisputeReason,
+            disputeCategory = b.DisputeCategory,
+            disputeStatus = b.DisputeStatus,
+            disputeSubmittedAt = b.DisputeSubmittedAtFormatted,
+            disputeEvidence = b.DisputeEvidenceUrls,
+            isDisputeReporter = b.IsDisputeReporter,
+            disputeReporterRole = b.DisputeReporterRole,
+            disputeReporterName = b.DisputeReporterName,
+            respondentStatement = b.RespondentStatement,
+            respondentSubmittedAt = b.RespondentSubmittedAtFormatted,
+            respondentEvidence = b.RespondentEvidenceUrls,
             theme = b.Theme,
             returnRequested = b.ReturnRequested,
             returnRequestedOn = b.ReturnRequestedOn,
@@ -68,6 +80,8 @@
      data-return-url="@Url.Action("ReturnItem", "BorrowedItems")"
      data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")"
      data-dispute-url="@Url.Action("Dispute", "BorrowedItems")"
+     data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")"
+     data-noshow-url="@Url.Action("Report", "NoShowReports")"
      data-rate-url="@Url.Action("Rate", "BorrowedItems")">
     @Html.AntiForgeryToken()
 
@@ -172,23 +186,77 @@
     </dialog>
 
     @* ===== Confirm handover (Borrower) ===== *@
-    <dialog class="bi-dialog bi-dialog--sm" id="bi-confirm" aria-labelledby="bi-confirm-title">
-        <form id="bi-confirm-form">
-            <header class="bi-dialog__head">
-                <h2 id="bi-confirm-title">Confirm handover?</h2>
+    <dialog class="bi-dialog bi-dialog--accept" id="bi-confirm" aria-labelledby="bi-confirm-title">
+        <form id="bi-confirm-form" class="bi-accept-form">
+            <header class="bi-dialog__head bi-accept-head">
+                <div class="bi-accept-head__copy">
+                    <span class="bi-accept-badge">&#9679; Accepted</span>
+                    <h2 id="bi-confirm-title">Accepted Booking Details <span class="bi-req-pill" id="bi-confirm-txn"></span></h2>
+                    <p class="bi-accept-head__sub">Review handover status and confirm physical receipt of <strong id="bi-confirm-item"></strong> from <strong id="bi-confirm-lender"></strong>.</p>
+                </div>
                 <button type="button" class="bi-x" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>
             </header>
-            <div class="bi-dialog__pad">
-                <p>Confirm that you received <strong id="bi-confirm-item"></strong> from <strong id="bi-confirm-lender"></strong>. The rental timer starts after both you and the lender confirm the handover.</p>
-                <label class="bi-check"><input type="checkbox" name="received" value="true" required /> I received the item and it matches the listing.</label>
-                <label class="bi-field">Handover condition<select name="condition" required><option value="">Select condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
-                <label class="bi-field">Notes<textarea name="conditionNotes" rows="2" maxlength="1000"></textarea></label>
-                <label class="bi-field">Condition photos<input type="file" name="conditionPhotos" accept="image/jpeg,image/png" multiple /></label>
-                <div class="bi-modal-actions">
-                    <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
-                    <button type="submit" class="us-btn us-btn--primary">Confirm Handover</button>
+            <div class="bi-dialog__pad bi-accept-body">
+                <section class="bi-verify-section" aria-label="Two-Party Handover Verification">
+                    <div class="bi-verify-head">
+                        <h3>
+                            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 2 3.5 4.5v5c0 4 2.7 6.9 6.5 8.5 3.8-1.6 6.5-4.5 6.5-8.5v-5L10 2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none" /><path d="m7.3 10 2 2 3.6-3.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                            <span>Two-Party Handover Verification</span>
+                        </h3>
+                        <span class="bi-verify-progress" id="bi-confirm-progress">0 of 2 Verified</span>
+                    </div>
+                    <p class="bi-verify-sub">Each party confirms separately once the item has been handed over in person.</p>
+                    <div class="bi-verify-grid">
+                        <div class="bi-verify-card" id="bi-confirm-owner-card">
+                            <div class="bi-verify-card__top">
+                                <span class="bi-verify-role">Owner</span>
+                                <span class="bi-verify-chip" id="bi-confirm-owner-chip">Awaiting Confirmation</span>
+                            </div>
+                            <strong class="bi-verify-name" id="bi-confirm-owner-name"></strong>
+                            <p class="bi-verify-msg" id="bi-confirm-owner-msg"></p>
+                            <span class="bi-verify-foot" id="bi-confirm-owner-foot"></span>
+                        </div>
+                        <div class="bi-verify-card" id="bi-confirm-borrower-card">
+                            <div class="bi-verify-card__top">
+                                <span class="bi-verify-role">Borrower</span>
+                                <span class="bi-verify-chip" id="bi-confirm-borrower-chip">Awaiting Confirmation</span>
+                            </div>
+                            <strong class="bi-verify-name" id="bi-confirm-borrower-name">You</strong>
+                            <p class="bi-verify-msg" id="bi-confirm-borrower-msg"></p>
+                            <span class="bi-verify-foot" id="bi-confirm-borrower-foot"></span>
+                        </div>
+                    </div>
+                    <div class="bi-verify-note" role="note">
+                        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16A8 8 0 0 0 10 2zm0 4v4m0 4h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none" /></svg>
+                        <span>The rental timer will only start after both parties confirm the physical handover in person.</span>
+                    </div>
+                </section>
+
+                <div class="bi-condition-card">
+                    <label class="bi-check"><input type="checkbox" name="received" value="true" required /> <span>I received the item and it matches the listing.</span></label>
+                    <label class="bi-field">Handover condition<select name="condition" required><option value="">Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
+                    <label class="bi-field">Notes<textarea name="conditionNotes" rows="3" maxlength="1000" placeholder="Describe the item's condition or included accessories..."></textarea></label>
+                    <div class="bi-field">
+                        <span>Condition photos</span>
+                        <label class="bi-dropzone" id="bi-confirm-dropzone" for="bi-confirm-photos">
+                            <input id="bi-confirm-photos" class="bi-file-hidden" type="file" name="conditionPhotos" accept="image/jpeg,image/png" multiple />
+                            <span class="bi-dropzone__icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                            </span>
+                            <span class="bi-dropzone__title">Click to upload or drag &amp; drop condition photos</span>
+                            <span class="bi-dropzone__help">JPG or PNG, up to 5 photos (5 MB each)</span>
+                        </label>
+                        <div class="bi-photo-previews" id="bi-confirm-previews" hidden></div>
+                    </div>
                 </div>
             </div>
+            <footer class="bi-accept-foot">
+                <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
+                <span class="bi-accept-foot__group">
+                    <button type="button" class="us-btn us-btn--danger" id="bi-confirm-noshow" hidden>Report No-Show</button>
+                    <button type="submit" class="us-btn us-btn--primary" id="bi-confirm-submit"><span aria-hidden="true">&#10003;</span><span>Confirm Handover</span></button>
+                </span>
+            </footer>
         </form>
     </dialog>
 
@@ -201,13 +269,24 @@
             </header>
             <div class="bi-dialog__pad">
                 <p>Confirm that you gave <strong id="bi-return-item"></strong> back to <strong id="bi-return-lender"></strong>. This sends a return request to the lender. The rental is completed after the lender confirms receipt.</p>
-                <label class="bi-check"><input type="checkbox" name="returned" value="true" required /> I returned the item in the agreed condition.</label>
+                <label class="bi-check"><input type="checkbox" name="returned" value="true" required /> <span>I returned the item in the agreed condition.</span></label>
                 <label class="bi-field">Return condition<select name="condition" required><option value="">Select condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
-                <label class="bi-field">Notes<textarea name="conditionNotes" rows="2" maxlength="1000"></textarea></label>
-                <label class="bi-field">Condition photos<input type="file" name="conditionPhotos" accept="image/jpeg,image/png" multiple /></label>
+                <label class="bi-field">Notes<textarea name="conditionNotes" rows="3" maxlength="1000" placeholder="Describe the returned condition or any accessories included..."></textarea></label>
+                <div class="bi-field">
+                    <span>Condition photos</span>
+                    <label class="bi-dropzone" id="bi-return-dropzone" for="bi-return-photos">
+                        <input id="bi-return-photos" class="bi-file-hidden" type="file" name="conditionPhotos" accept="image/jpeg,image/png" multiple />
+                        <span class="bi-dropzone__icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+                        </span>
+                        <span class="bi-dropzone__title">Click to upload or drag &amp; drop condition photos</span>
+                        <span class="bi-dropzone__help">JPG or PNG, up to 5 photos (5 MB each)</span>
+                    </label>
+                    <div class="bi-photo-previews" id="bi-return-previews" hidden></div>
+                </div>
                 <div class="bi-modal-actions">
                     <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
-                    <button type="submit" class="us-btn us-btn--primary">Return Item</button>
+                    <button type="submit" class="us-btn us-btn--primary" id="bi-return-submit">Return Item</button>
                 </div>
             </div>
         </form>
@@ -237,9 +316,38 @@
                     Details
                     <textarea name="details" rows="3" maxlength="400" placeholder="Describe the problem (optional)"></textarea>
                 </label>
+                <label class="bi-field">
+                    Evidence photos (optional)
+                    <input type="file" name="evidenceFiles" accept="image/jpeg,image/png" multiple />
+                    <small style="color:#94a3b8; font-size:11.5px;">Upload up to 5 JPG or PNG photos (max 5 MB each).</small>
+                </label>
                 <div class="bi-modal-actions">
                     <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
                     <button type="submit" class="us-btn us-btn--danger">Submit Dispute</button>
+                </div>
+            </div>
+        </form>
+    </dialog>
+
+    @* ===== Report No-Show modal ===== *@
+    <dialog class="bi-dialog bi-dialog--sm" id="bi-noshow" aria-labelledby="bi-noshow-title">
+        <form id="bi-noshow-form">
+            <header class="bi-dialog__head">
+                <h2 id="bi-noshow-title">Report Lender No-Show</h2>
+                <button type="button" class="bi-x" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>
+            </header>
+            <div class="bi-dialog__pad">
+                <p>Report that <strong id="bi-noshow-lender"></strong> did not arrive for the scheduled handover of <strong id="bi-noshow-item"></strong> after the pickup window and grace period passed.</p>
+                <label class="bi-field">
+                    No-Show Details
+                    <textarea name="reason" rows="3" maxlength="500" required placeholder="Describe when you arrived at the handover location and any attempts to message the lender..."></textarea>
+                </label>
+                <div class="bi-notice" style="margin-top:8px;">
+                    An administrator will review this report. Confirmed no-shows cancel the booking and issue a no-show strike to the absent party.
+                </div>
+                <div class="bi-modal-actions">
+                    <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
+                    <button type="submit" class="us-btn us-btn--danger">Submit No-Show Report</button>
                 </div>
             </div>
         </form>

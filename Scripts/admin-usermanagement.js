@@ -223,8 +223,17 @@
 
         var approveBtn = document.getElementById('umApproveStudentBtn');
         if (approveBtn) {
-            approveBtn.addEventListener('click', function () {
-                if (!window.confirm('Approve and verify ' + name + ' on UniShare?')) return;
+            approveBtn.addEventListener('click', async function () {
+                var confirmed = window.UniShareUI
+                    ? await window.UniShareUI.confirm({
+                        title: 'Approve & Verify Student',
+                        message: 'Approve and verify ' + name + ' on UniShare?',
+                        confirmText: 'Approve Student',
+                        cancelText: 'Cancel',
+                        variant: 'success'
+                    })
+                    : false;
+                if (!confirmed) return;
                 approveBtn.disabled = true;
                 postAjax(approveUrl, { id: id }).then(function (r) {
                     if (!r.ok) throw new Error('Verification approval failed.');
@@ -243,8 +252,17 @@
 
         var liftBtn = document.getElementById('umLiftRestrictionBtn');
         if (liftBtn) {
-            liftBtn.addEventListener('click', function () {
-                if (!window.confirm('Lift the active restriction for ' + name + '?')) return;
+            liftBtn.addEventListener('click', async function () {
+                var confirmed = window.UniShareUI
+                    ? await window.UniShareUI.confirm({
+                        title: 'Lift Active Restriction',
+                        message: 'Lift the active restriction for ' + name + '?',
+                        confirmText: 'Lift Restriction',
+                        cancelText: 'Cancel',
+                        variant: 'warning'
+                    })
+                    : false;
+                if (!confirmed) return;
                 liftBtn.disabled = true;
                 postAjax(revokeUrl, { id: activeResId, notes: 'Lifted from User Management directory.' }).then(function (r) {
                     if (!r.ok) throw new Error('Could not revoke restriction.');

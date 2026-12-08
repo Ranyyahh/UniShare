@@ -51,6 +51,7 @@
     @RenderSection("Styles", required: false)
     <link rel="stylesheet" href="@cssVer("~/Content/ResponsiveScale.css")" />
     <link rel="stylesheet" href="@cssVer("~/Content/ui-system.css")" />
+    <link rel="stylesheet" href="@cssVer("~/Content/unishare-ui.css")" />
     @if (showAdminSidebar)
     {
         <link rel="stylesheet" href="@cssVer("~/Content/admin-consistency.css")" />
@@ -250,6 +251,7 @@
     </dialog>
 
     @Scripts.Render("~/bundles/jquery")
+    <script src="@Url.Content("~/Scripts/unishare-ui.js")"></script>
     <script src="@Url.Content("~/Scripts/unishare-popups.js")"></script>
     <script src="@Url.Content("~/Scripts/pending-restriction.js")"></script>
     @if (Request.IsAuthenticated)

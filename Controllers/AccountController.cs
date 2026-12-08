@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
 using System.Web.Mvc;
@@ -27,8 +28,72 @@ namespace UniShare.Controllers
         [AllowAnonymous, HttpGet]
         public ActionResult Pending() { return View("PendingApproval"); }
 
+        private static readonly string[] RestrictedTokenPurpose = { "UniShare.RestrictedAccount.v1" };
+
+        public static string CreateRestrictedToken(ObjectId userId)
+        {
+            if (userId == ObjectId.Empty) return null;
+            try
+            {
+                var payload = Encoding.UTF8.GetBytes(userId.ToString() + "|" + DateTime.UtcNow.AddHours(12).Ticks.ToString(CultureInfo.InvariantCulture));
+                var protectedBytes = MachineKey.Protect(payload, RestrictedTokenPurpose);
+                return HttpServerUtility.UrlTokenEncode(protectedBytes);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool TryReadRestrictedToken(string token, out ObjectId userId)
+        {
+            userId = ObjectId.Empty;
+            if (string.IsNullOrWhiteSpace(token)) return false;
+            try
+            {
+                var protectedBytes = HttpServerUtility.UrlTokenDecode(token);
+                if (protectedBytes == null) return false;
+                var payload = Encoding.UTF8.GetString(MachineKey.Unprotect(protectedBytes, RestrictedTokenPurpose));
+                var parts = payload.Split('|');
+                long expiryTicks;
+                if (parts.Length != 2 || !long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out expiryTicks))
+                    return false;
+                if (new DateTime(expiryTicks, DateTimeKind.Utc) < DateTime.UtcNow) return false;
+                return ObjectId.TryParse(parts[0], out userId);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         [AllowAnonymous, HttpGet]
-        public ActionResult Restricted() { return View(); }
+        public ActionResult Restricted(string t = null)
+        {
+            ActiveRestrictionInfoViewModel restriction = null;
+            ObjectId userId = ObjectId.Empty;
+            if (!TryReadRestrictedToken(t, out userId) && Session != null && Session["RestrictedUserId"] != null)
+            {
+                ObjectId.TryParse(Session["RestrictedUserId"].ToString(), out userId);
+            }
+
+            if (userId != ObjectId.Empty)
+            {
+                try
+                {
+                    restriction = AdminAccountabilityService.GetActiveBlockingRestriction(userId);
+                    var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                    if (user != null)
+                    {
+                        ViewBag.RestrictedStudentName = string.Join(" ", new[] { user.FirstName, user.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
+                        ViewBag.RestrictedStudentEmail = user.SchoolEmail;
+                    }
+                }
+                catch (MongoException) { }
+            }
+
+            return View(restriction);
+        }
 
         public static void RefreshUserSession(HttpSessionStateBase session, string userIdString)
         {
@@ -79,9 +144,24 @@ namespace UniShare.Controllers
                 }
                 var accountStatus = (user.Status ?? "").Trim().ToUpperInvariant();
                 if (accountStatus == "PENDING") return RedirectToAction("Pending");
-                if (accountStatus == "REJECTED") return RedirectToAction("Login", new { status = "rejected" });
+                if (accountStatus == "REJECTED")
+                {
+                    // Migrate legacy rejected student records to ACTIVE account status with REJECTED verificationStatus
+                    // so they can sign in to view rejection notes on Verification/Status and re-upload via Verification/Apply.
+                    MongoDatabase.Users.UpdateOne(
+                        x => x.Id == user.Id && x.Status == user.Status,
+                        Builders<UserDocument>.Update.Set(x => x.Status, "ACTIVE").Set(x => x.VerificationStatus, "REJECTED").Set(x => x.UpdatedAt, DateTime.UtcNow));
+                    user.Status = "ACTIVE";
+                    user.VerificationStatus = "REJECTED";
+                    accountStatus = "ACTIVE";
+                }
                 if (accountStatus == "DEACTIVATED" || accountStatus == "INACTIVE" || accountStatus == "DISABLED")
                     return RedirectToAction("Login", new { status = "deactivated" });
+                if (accountStatus == "SUSPENDED" || accountStatus == "BANNED" || AdminAccountabilityService.IsUserRestricted(user.Id))
+                {
+                    if (Session != null) Session["RestrictedUserId"] = user.Id.ToString();
+                    return RedirectToAction("Restricted", "Account", new { t = CreateRestrictedToken(user.Id) });
+                }
                 if (accountStatus != "ACTIVE")
                 {
                     ModelState.AddModelError("", "This account cannot sign in. Please contact UniShare administration.");
@@ -197,21 +277,28 @@ namespace UniShare.Controllers
                     var adminName = !string.IsNullOrWhiteSpace(user.Username) ? user.Username : "Administrator";
                     return Json(new
                     {
-                        displayName       = adminName,
-                        initials          = "A",
-                        email             = user.SchoolEmail,
-                        role              = role,
-                        isAdmin           = true,
-                        username          = user.Username ?? "admin",
-                        contactNumber     = user.ContactNumber ?? user.Phone ?? "",
-                        profilePhoto      = MarketplaceService.ToImageUrl(user.ProfilePhoto),
-                        registered        = user.CreatedAt != default(DateTime)
-                                              ? user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")
-                                              : "Active"
+                        displayName            = adminName,
+                        initials               = "A",
+                        email                  = user.SchoolEmail,
+                        role                   = role,
+                        status                 = "ACTIVE",
+                        isAdmin                = true,
+                        username               = user.Username ?? "admin",
+                        contactNumber          = user.ContactNumber ?? user.Phone ?? "",
+                        profilePhoto           = MarketplaceService.ToImageUrl(user.ProfilePhoto),
+                        activeWarningsCount    = 0,
+                        confirmedNoShowsCount  = 0,
+                        strikesCount           = 0,
+                        warnings               = new object[0],
+                        activeRestriction      = (object)null,
+                        registered             = user.CreatedAt != default(DateTime)
+                                                   ? user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")
+                                                   : "Active"
                     }, JsonRequestBehavior.AllowGet);
                 }
 
                 var verif = MongoDatabase.Verifications.Find(x => x.UserId == user.Id).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
+                var standing = AdminAccountabilityService.GetStudentStanding(user.Id);
                 var studentName = string.Join(" ", new[] { user.FirstName, user.MiddleName, user.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
                 var sFn = (user.FirstName ?? "").Trim();
                 var sLn = (user.LastName ?? "").Trim();
@@ -231,21 +318,43 @@ namespace UniShare.Controllers
 
                 return Json(new
                 {
-                    displayName        = string.IsNullOrWhiteSpace(studentName) ? "Student" : studentName,
-                    initials           = studentInitials,
-                    email              = user.SchoolEmail,
-                    role               = role,
-                    isAdmin            = false,
-                    verificationStatus = user.VerificationStatus ?? "PENDING",
-                    studentId          = user.StudentIdNumber ?? (verif != null ? verif.StudentIdNumber : ""),
-                    program            = !string.IsNullOrWhiteSpace(user.Program) ? user.Program : (verif != null ? verif.Program ?? "" : ""),
-                    yearLevel          = !string.IsNullOrWhiteSpace(user.YearLevel) ? user.YearLevel : (verif != null ? verif.YearLevel ?? "" : ""),
-                    section            = user.Section ?? "",
-                    phone              = user.ContactNumber ?? user.Phone ?? "",
-                    profilePhoto       = MarketplaceService.ToImageUrl(user.ProfilePhoto),
-                    registered         = user.CreatedAt != default(DateTime)
-                                           ? user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")
-                                           : "Active"
+                    displayName            = string.IsNullOrWhiteSpace(studentName) ? "Student" : studentName,
+                    initials               = studentInitials,
+                    email                  = user.SchoolEmail,
+                    role                   = role,
+                    status                 = standing.Status,
+                    isAdmin                = false,
+                    verificationStatus     = user.VerificationStatus ?? "PENDING",
+                    studentId              = user.StudentIdNumber ?? (verif != null ? verif.StudentIdNumber : ""),
+                    program                = !string.IsNullOrWhiteSpace(user.Program) ? user.Program : (verif != null ? verif.Program ?? "" : ""),
+                    yearLevel              = !string.IsNullOrWhiteSpace(user.YearLevel) ? user.YearLevel : (verif != null ? verif.YearLevel ?? "" : ""),
+                    section                = user.Section ?? "",
+                    phone                  = user.ContactNumber ?? user.Phone ?? "",
+                    profilePhoto           = MarketplaceService.ToImageUrl(user.ProfilePhoto),
+                    activeWarningsCount    = standing.ActiveWarningsCount,
+                    confirmedNoShowsCount  = standing.ConfirmedNoShowsCount,
+                    strikesCount           = standing.StrikesCount,
+                    warnings               = standing.Warnings.Select(w => new
+                    {
+                        id          = w.Id,
+                        reason      = w.Reason,
+                        source      = w.Source,
+                        sourceLabel = w.SourceLabel,
+                        createdAt   = w.CreatedAtFormatted
+                    }).ToList(),
+                    activeRestriction      = standing.ActiveRestriction == null ? null : new
+                    {
+                        type             = standing.ActiveRestriction.Type,
+                        typeLabel        = standing.ActiveRestriction.TypeLabel,
+                        isPermanentBan   = standing.ActiveRestriction.IsPermanentBan,
+                        reason           = standing.ActiveRestriction.Reason,
+                        createdAt        = standing.ActiveRestriction.CreatedAtFormatted,
+                        expiresAt        = standing.ActiveRestriction.ExpiresAtFormatted,
+                        remainingSummary = standing.ActiveRestriction.RemainingSummary
+                    },
+                    registered             = user.CreatedAt != default(DateTime)
+                                               ? user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")
+                                               : "Active"
                 }, JsonRequestBehavior.AllowGet);
             }
             catch { return new HttpUnauthorizedResult(); }

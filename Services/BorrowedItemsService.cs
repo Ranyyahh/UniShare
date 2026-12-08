@@ -71,8 +71,7 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.Eq("renterId", borrowerId) |
                 Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId.ToString()) |
                 Builders<BsonDocument>.Filter.Eq("renterId", borrowerId.ToString());
-            var notYetConfirmed = Builders<BsonDocument>.Filter.Eq("borrowerHandoverConfirmed", false) |
-                Builders<BsonDocument>.Filter.Exists("borrowerHandoverConfirmed", false);
+            var notYetConfirmed = Builders<BsonDocument>.Filter.Ne("borrowerHandoverConfirmed", true);
             var changed = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & borrowerFilter &
                 Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")) & notYetConfirmed, update).ModifiedCount == 1;
             if (!changed) return false;
@@ -182,6 +181,7 @@ namespace UniShare.Services
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             if (doc == null) return false;
+            if (!PaymentFeeService.HasConfirmedPayment(doc)) return false;
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("returnedAt", now).Set("completedAt", now).Set("updatedAt", now);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.Eq("status", doc["status"]);
@@ -308,7 +308,7 @@ namespace UniShare.Services
             return context != null && File.Exists(context.Server.MapPath("~/Uploads/" + photo));
         }
 
-        public static bool SubmitDispute(ObjectId participantId, string recordId, string reason, string details)
+        public static bool SubmitDispute(ObjectId participantId, string recordId, string reason, string details, IEnumerable<string> evidenceUrls = null)
         {
             ObjectId id;
             if (!ObjectId.TryParse(recordId, out id)) return false;
@@ -333,7 +333,7 @@ namespace UniShare.Services
             if (collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", id) & participantFilter &
                 Builders<BsonDocument>.Filter.In("status", new[] { "ONGOING", "OVERDUE", "ACCEPTED", "APPROVED", "RETURN_REQUESTED", "RETURN PENDING" }), update).ModifiedCount != 1) return false;
             UpdateLinkedRental(doc, participantId, update);
-            AdminAccountabilityService.RecordDispute(doc, participantId, reason.Trim(), (details ?? "").Trim());
+            AdminAccountabilityService.RecordDispute(doc, participantId, reason.Trim(), (details ?? "").Trim(), evidenceUrls);
             return true;
         }
 
@@ -360,6 +360,29 @@ namespace UniShare.Services
                 { "ownerRating", ownerRating }, { "rating", ownerRating }, { "review", (review ?? "").Trim() }, { "createdAt", now } };
             MongoDatabase.Ratings.InsertOne(rating);
             UpdateLinkedRental(doc, borrowerId, update);
+            AdminAccountabilityService.LogActivity(
+                borrowerId,
+                "REVIEW_SUBMITTED",
+                "RATING",
+                rating["_id"].AsObjectId,
+                new BsonDocument
+                {
+                    { "bookingId", bookingId },
+                    { "itemId", itemId },
+                    { "reviewedUserId", ownerId },
+                    { "itemRating", itemRating },
+                    { "ownerRating", ownerRating }
+                });
+            var reviewedItem = MongoDatabase.Items.Find(x => x.Id == itemId.AsObjectId).FirstOrDefault();
+            var reviewedItemName = reviewedItem != null && !string.IsNullOrWhiteSpace(reviewedItem.Name)
+                ? reviewedItem.Name
+                : doc.GetValue("itemName", "your item").ToString();
+            NotificationService.Create(
+                ownerId.AsObjectId,
+                "REVIEW_RECEIVED",
+                "New Rental Review Received",
+                "A borrower rated \"" + reviewedItemName + "\" (" + itemRating + "/5 item, " + ownerRating + "/5 communication).",
+                "/BrowseItems/OwnerProfile/" + ownerId.AsObjectId);
             return true;
         }
 
@@ -383,8 +406,50 @@ namespace UniShare.Services
                     var graceMinutesValue = doc.GetValue("lateGraceMinutes", 30);
                     var graceMinutes = graceMinutesValue.IsNumeric ? Math.Max(0, Math.Min(60, graceMinutesValue.ToInt32())) : 30;
                     if (!start.HasValue || start.Value.AddHours(ReadHours(doc)).AddMinutes(graceMinutes) > now) continue;
-                    collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")),
-                        Builders<BsonDocument>.Update.Set("status", "OVERDUE").Set("overdueAt", now).Set("updatedAt", now));
+                    var modified = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")),
+                        Builders<BsonDocument>.Update.Set("status", "OVERDUE").Set("overdueAt", now).Set("updatedAt", now)).ModifiedCount == 1;
+                    if (modified)
+                    {
+                        var bookingKey = doc.GetValue("bookingId", doc.GetValue("_id", BsonNull.Value)).ToString();
+                        var itemName = doc.GetValue("itemName", "your rental item").ToString();
+                        var itemValue = doc.GetValue("itemId", BsonNull.Value);
+                        if (itemValue.IsObjectId)
+                        {
+                            var itemDoc = MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault();
+                            if (itemDoc != null && !string.IsNullOrWhiteSpace(itemDoc.Name)) itemName = itemDoc.Name;
+                        }
+
+                        ObjectId borrowerId;
+                        var bVal = doc.GetValue("borrowerId", doc.GetValue("renterId", BsonNull.Value));
+                        if (bVal.IsObjectId) borrowerId = bVal.AsObjectId;
+                        else ObjectId.TryParse(bVal.ToString(), out borrowerId);
+
+                        ObjectId ownerId;
+                        var oVal = doc.GetValue("ownerId", BsonNull.Value);
+                        if (oVal.IsObjectId) ownerId = oVal.AsObjectId;
+                        else ObjectId.TryParse(oVal.ToString(), out ownerId);
+
+                        if (borrowerId != ObjectId.Empty)
+                        {
+                            NotificationService.Create(
+                                borrowerId,
+                                "RENTAL_OVERDUE",
+                                "Rental Overdue",
+                                "Your rental for \"" + itemName + "\" is now overdue. Please request and complete the return immediately to avoid additional late fees.",
+                                "/BorrowedItems/Index",
+                                "overdue:borrower:" + bookingKey);
+                        }
+                        if (ownerId != ObjectId.Empty)
+                        {
+                            NotificationService.Create(
+                                ownerId,
+                                "RENTAL_OVERDUE",
+                                "Lending Item Overdue",
+                                "The rental for \"" + itemName + "\" has passed its scheduled return time and grace period.",
+                                "/MyRentals/Index",
+                                "overdue:owner:" + bookingKey);
+                        }
+                    }
                 }
             }
         }
@@ -493,6 +558,61 @@ namespace UniShare.Services
             var period = start.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture) + " – " + end.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture);
             var tx = doc.GetValue("transactionId", doc.GetValue("requestId", "#UNI-" + idValue.ToString().Substring(Math.Max(0, idValue.ToString().Length - 6)).ToUpperInvariant())).ToString();
             var theme = status == "DISPUTED" ? "mint" : status == "COMPLETED" || status == "COMPLETE" ? "peach" : "indigo";
+            string disputeCategory = null, disputeStatus = null, disputeSubmittedAt = null, respondentStatement = null, respondentSubmittedAt = null;
+            string reporterRole = null, reporterName = null;
+            bool isDisputeReporter = false;
+            var disputeEvidenceUrls = new List<string>();
+            var respondentEvidenceUrls = new List<string>();
+            if (status == "DISPUTED")
+            {
+                ObjectId bookingOid;
+                if (ObjectId.TryParse(bookingId, out bookingOid))
+                {
+                    var disputeDoc = MongoDatabase.Disputes
+                        .Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid))
+                        .SortByDescending(x => x["createdAt"])
+                        .FirstOrDefault();
+                    if (disputeDoc != null)
+                    {
+                        disputeCategory = disputeDoc.GetValue("category", "").ToString();
+                        disputeStatus = disputeDoc.GetValue("status", "OPEN").ToString();
+                        var created = ReadDate(disputeDoc, "createdAt");
+                        if (created.HasValue) disputeSubmittedAt = created.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
+                        var repVal = disputeDoc.GetValue("reporterId", BsonNull.Value);
+                        isDisputeReporter = repVal.IsObjectId && repVal.AsObjectId == borrowerId;
+                        var docOwnerVal = doc.GetValue("ownerId", BsonNull.Value);
+                        var repIsOwner = repVal.IsObjectId && docOwnerVal.IsObjectId && repVal.AsObjectId == docOwnerVal.AsObjectId;
+                        reporterRole = repVal.IsObjectId ? (repIsOwner ? "Lender" : "Borrower") : "";
+                        reporterName = repIsOwner ? ownerName : "You";
+                        if (disputeDoc.GetValue("evidenceUrls", BsonNull.Value).IsBsonArray)
+                        {
+                            foreach (var e in disputeDoc["evidenceUrls"].AsBsonArray)
+                            {
+                                var u = NormalizeWebUrl(e == null || e.IsBsonNull ? "" : e.ToString());
+                                if (!string.IsNullOrWhiteSpace(u)) disputeEvidenceUrls.Add(u);
+                            }
+                        }
+                        foreach (var key in new[] { "respondentStatement", "counterStatement", "respondentReply", "response" })
+                        {
+                            if (disputeDoc.Contains(key) && disputeDoc[key].IsString && !string.IsNullOrWhiteSpace(disputeDoc[key].AsString))
+                            {
+                                respondentStatement = disputeDoc[key].AsString;
+                                break;
+                            }
+                        }
+                        var respAt = ReadDate(disputeDoc, "respondentSubmittedAt");
+                        if (respAt.HasValue) respondentSubmittedAt = respAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
+                        if (disputeDoc.GetValue("respondentEvidenceUrls", BsonNull.Value).IsBsonArray)
+                        {
+                            foreach (var e in disputeDoc["respondentEvidenceUrls"].AsBsonArray)
+                            {
+                                var u = NormalizeWebUrl(e == null || e.IsBsonNull ? "" : e.ToString());
+                                if (!string.IsNullOrWhiteSpace(u)) respondentEvidenceUrls.Add(u);
+                            }
+                        }
+                    }
+                }
+            }
             var record = new BorrowedItem
             {
                 RecordId = idValue.ToString(),
@@ -504,8 +624,21 @@ namespace UniShare.Services
                 Status = displayStatus, HandoverConfirmed = handoverConfirmed,
                 BorrowerHandoverConfirmed = borrowerHandoverConfirmed, OwnerHandoverConfirmed = ownerHandoverConfirmed,
                 CanConfirmHandover = (AwaitingHandover.Contains(status) || legacyAcceptedPending) && !borrowerHandoverConfirmed && !handoverConfirmed,
+                CanReportNoShow = AdminAccountabilityService.CanReportNoShow(doc),
+                NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(doc),
                 Rating = ReadNullableInt(doc, "itemRating"), ItemRating = ReadNullableDouble(doc, "itemRating"), OwnerRating = ownerRating,
-                Review = doc.GetValue("review", "").ToString(), DisputeReason = doc.GetValue("disputeReason", "").ToString(), Theme = theme,
+                Review = doc.GetValue("review", "").ToString(), DisputeReason = doc.GetValue("disputeReason", "").ToString(),
+                DisputeCategory = disputeCategory ?? doc.GetValue("disputeCategory", "").ToString(),
+                DisputeStatus = disputeStatus ?? "OPEN",
+                DisputeSubmittedAtFormatted = disputeSubmittedAt ?? (disputeAt.HasValue ? disputeAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : ""),
+                DisputeEvidenceUrls = disputeEvidenceUrls,
+                IsDisputeReporter = isDisputeReporter,
+                DisputeReporterRole = reporterRole,
+                DisputeReporterName = reporterName,
+                RespondentStatement = respondentStatement,
+                RespondentSubmittedAtFormatted = respondentSubmittedAt,
+                RespondentEvidenceUrls = respondentEvidenceUrls,
+                Theme = theme,
                 RequestedOn = ReadDate(doc, "createdAt") ?? ReadDate(doc, "requestedAt"), ApprovedOn = ReadDate(doc, "acceptedAt") ?? ReadDate(doc, "approvedAt"),
                 HandoverOn = actualHandover, HandoverAt = actualHandover,
                 CompletedOn = ReadDate(doc, "completedAt") ?? ReadDate(doc, "returnedAt") ?? ReadDate(doc, "actualReturnAt"), ReturnedOn = (ReadDate(doc, "returnedAt") ?? ReadDate(doc, "actualReturnAt"))?.ToLocalTime().ToString("MMM d, h:mm tt"),
@@ -531,5 +664,15 @@ namespace UniShare.Services
         private static int? ReadNullableInt(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (int?)v.ToInt32() : null; }
         private static double? ReadNullableDouble(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (double?)v.ToDouble() : null; }
         private static string Initials(string name) { return string.Concat((name ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0]))); }
+        private static string NormalizeWebUrl(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            var path = raw.Trim().Replace("\\", "/");
+            if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return path;
+            if (path.StartsWith("wwwroot/", StringComparison.OrdinalIgnoreCase)) path = path.Substring("wwwroot/".Length);
+            else if (path.StartsWith("/wwwroot/", StringComparison.OrdinalIgnoreCase)) path = path.Substring("/wwwroot/".Length);
+            if (path.StartsWith("~/")) return System.Web.VirtualPathUtility.ToAbsolute(path);
+            return path.StartsWith("/") ? path : "/" + path;
+        }
     }
 }

@@ -183,9 +183,10 @@
             row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + it.hours + ' hrs)</small>', PESO + fee.toFixed(2)) +
             row('Overdue', overdue, overCls) +
             row('Late Fee' + calc, money(late.fee), late.over ? 'bi-facts__late' : '', late.over && late.live ? ' data-lfee="' + id + '"' : '') +
-            row('Total Amount', money(fee + late.fee), 'bi-facts__total', ' data-ltotal="' + id + '"') +
-            '</dl><p class="bi-facts__note">Grace period: ' + GRACE_MIN + ' minutes with no late fee. After that: ' + money(perMinute(it)) +
-            ' for every minute late. </p>';
+            '</dl>' +
+            '<div class="bi-total-row"><span class="bi-total-row__label">Total Amount</span><strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(fee + late.fee) + '</strong></div>' +
+            '<p class="bi-facts__note"><span aria-hidden="true">&#9432;</span><span>Grace period: ' + GRACE_MIN + ' minutes with no late fee. After that: ' + money(perMinute(it)) +
+            ' for every minute late.</span></p>';
     }
 
     function cardHTML(it) {
@@ -193,12 +194,16 @@
         var tag = '<span class="bi-duration">' + SVG_CLOCK + it.hours + ' hrs</span>';
         var foot = '';
 
-        if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
-            foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to confirm handover</div>';
+        if (it.status === 'Pending' && it.noShowReported) {
+            foot = '<div class="bi-notice bi-notice--danger">' + SVG_ALERT + ' No-show report pending admin review</div>';
+        } else if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
+            foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to confirm handover</div>' +
+                (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger us-btn--block" style="margin-top:8px;" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
             foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to approve this request</div>';
         } else if (isAwaiting(it)) {
-            foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button>';
+            foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button>' +
+                (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger us-btn--block" style="margin-top:8px;" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '');
         } else if (it.returnRequested) {
             foot = '<div class="bi-notice">' + SVG_RETURN + ' Return request sent to the lender</div>';
         } else if (isInUse(it)) {
@@ -273,12 +278,17 @@
 
     function detailHTML(it) {
         var actions = '';
-        if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
-            actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your handover confirmation is saved. The rental starts after the lender confirms.</div>';
+        if (it.status === 'Pending' && it.noShowReported) {
+            actions = '<div class="bi-notice bi-notice--danger bi-notice--block">' + SVG_ALERT + ' A no-show report has been submitted and is awaiting administrator review.</div>';
+        } else if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
+            actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your handover confirmation is saved. The rental starts after the lender confirms.</div>' +
+                (it.canReportNoShow ? '<div class="bi-modal-actions" style="margin-top:10px;"><button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button></div>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your request is waiting for the lender to approve it.</div>';
         } else if (isAwaiting(it)) {
-            actions = '<div class="bi-modal-actions"><button type="button" class="us-btn us-btn--danger" data-act="report" data-id="' + it.id + '">Report a problem</button>' +
+            actions = '<div class="bi-modal-actions">' +
+                (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '') +
+                '<button type="button" class="us-btn us-btn--ghost" data-act="report" data-id="' + it.id + '">Report a problem</button>' +
                 '<button type="button" class="us-btn us-btn--primary" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button></div>';
         } else if (it.returnRequested) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_RETURN + ' Return request sent to the lender' + (it.returnRequestedOn ? ' on ' + esc(it.returnRequestedOn) : '') + '. Completion is recorded after lender confirmation.</div>';
@@ -294,8 +304,47 @@
                 actions += '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">To Rate</button>';
             }
         } else {
-            actions = '<div class="bi-notice bi-notice--danger bi-notice--block"><strong>Dispute under review by admin</strong><p>' + esc(it.dispute) +
-                '</p><small>You will be notified once the admin resolves this case.</small></div>';
+            var isRep = !!it.isDisputeReporter;
+            var repRole = it.disputeReporterRole || (isRep ? 'Borrower' : 'Lender');
+            var repBadge = isRep ? 'Reported by You (' + repRole + ')' : 'Reported by ' + repRole + (it.disputeReporterName ? ' \u00b7 ' + esc(it.disputeReporterName) : '');
+            var repEv = (it.disputeEvidence || []).map(function (u, idx) {
+                return '<a class="bi-ev-thumb" href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Evidence ' + (idx + 1) + '" /></a>';
+            }).join('');
+            var st = String(it.disputeStatus || 'OPEN').toUpperCase();
+            var isActive = st === 'OPEN' || st === 'UNDER_REVIEW' || st === 'INFO_REQUESTED';
+            var hasResp = !!(it.respondentStatement && String(it.respondentStatement).trim());
+
+            var counterHtml = '';
+            if (hasResp) {
+                var respEv = (it.respondentEvidence || []).map(function (u, idx) {
+                    return '<a class="bi-ev-thumb" href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Supporting evidence ' + (idx + 1) + '" /></a>';
+                }).join('');
+                counterHtml = '<div class="bi-counter-box">' +
+                    '<div class="bi-counter-box__head"><strong>' + (isRep ? 'Respondent Counter-Statement' : 'Your Counter-Statement') + '</strong>' +
+                    (it.respondentSubmittedAt ? '<small>Submitted ' + esc(it.respondentSubmittedAt) + '</small>' : '') + '</div>' +
+                    '<p>' + esc(it.respondentStatement) + '</p>' +
+                    (respEv ? '<div class="bi-ev-grid">' + respEv + '</div>' : '') +
+                    '</div>';
+            } else if (!isRep && isActive) {
+                counterHtml = '<form class="bi-counter-form" id="bi-counter-form" data-id="' + it.id + '">' +
+                    '<h4 class="bi-h4" style="margin-bottom:6px;">Your Counter-Statement</h4>' +
+                    '<label class="bi-field" style="margin:0 0 10px;">Counter-Statement<textarea name="statement" rows="3" maxlength="1000" required placeholder="Explain your side of the incident, condition at handover/return, or timeline details..."></textarea></label>' +
+                    '<div class="bi-field" style="margin:0 0 12px;"><span>Supporting Evidence (optional)</span>' +
+                    '<label class="bi-dropzone" id="bi-counter-dropzone" for="bi-counter-photos">' +
+                    '<input id="bi-counter-photos" class="bi-file-hidden" type="file" name="evidenceFiles" accept="image/jpeg,image/png" multiple />' +
+                    '<span class="bi-dropzone__title">Click to upload or drag &amp; drop supporting photos</span>' +
+                    '<span class="bi-dropzone__help">JPG or PNG, up to 5 photos (5 MB each)</span></label>' +
+                    '<div class="bi-photo-previews" id="bi-counter-previews" hidden></div></div>' +
+                    '<div class="bi-modal-actions" style="margin-top:8px; padding-top:10px;"><button type="submit" class="us-btn us-btn--primary" id="bi-counter-submit">Submit Counter-Statement</button></div>' +
+                    '</form>';
+            }
+
+            actions = '<div class="bi-dispute-box">' +
+                '<div class="bi-dispute-box__head"><strong>Dispute Under Admin Review</strong><span class="bi-rep-badge">' + repBadge + '</span></div>' +
+                (it.disputeCategory ? '<div class="bi-dispute-box__meta"><span>Category: <strong>' + esc(it.disputeCategory) + '</strong></span>' + (it.disputeSubmittedAt ? '<span>Submitted: <strong>' + esc(it.disputeSubmittedAt) + '</strong></span>' : '') + '</div>' : '') +
+                '<p class="bi-dispute-box__desc">' + esc(it.dispute || 'Issue reported and awaiting administrator review.') + '</p>' +
+                (repEv ? '<div class="bi-ev-grid">' + repEv + '</div>' : '') +
+                '</div>' + counterHtml;
         }
 
         return '<div class="bi-dialog__body"><aside class="bi-dialog__side">' + tile(it, true) +
@@ -346,7 +395,137 @@
     function renderDetail() {
         if (state.detailId === null) { return; }
         var it = byId(state.detailId);
-        if (it) { detailBody.innerHTML = detailHTML(it); }
+        if (it) {
+            detailBody.innerHTML = detailHTML(it);
+            bindDetailCounterForm(it);
+        }
+    }
+
+    function createBiPhotoUploader(inputEl, dropzoneEl, previewEl, maxFiles) {
+        var selected = [];
+        var limit = maxFiles || 5;
+        var maxBytes = 5 * 1024 * 1024;
+
+        function syncInput() {
+            if (!inputEl || typeof DataTransfer === 'undefined') return;
+            var dt = new DataTransfer();
+            selected.forEach(function (f) { dt.items.add(f); });
+            inputEl.files = dt.files;
+        }
+
+        function render() {
+            if (!previewEl) return;
+            previewEl.innerHTML = '';
+            if (!selected.length) { previewEl.hidden = true; return; }
+            previewEl.hidden = false;
+            selected.forEach(function (file, idx) {
+                var card = document.createElement('div');
+                card.className = 'bi-photo-preview';
+                if (file.type === 'image/jpeg' || file.type === 'image/png') {
+                    var img = document.createElement('img');
+                    img.alt = file.name;
+                    var url = URL.createObjectURL(file);
+                    img.src = url;
+                    img.onload = function () { URL.revokeObjectURL(url); };
+                    card.appendChild(img);
+                }
+                var rm = document.createElement('button');
+                rm.type = 'button';
+                rm.className = 'bi-photo-preview__rm';
+                rm.setAttribute('aria-label', 'Remove ' + file.name);
+                rm.innerHTML = '&times;';
+                rm.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    selected.splice(idx, 1);
+                    syncInput();
+                    render();
+                });
+                var label = document.createElement('span');
+                label.textContent = file.name;
+                label.title = file.name;
+                card.appendChild(rm);
+                card.appendChild(label);
+                previewEl.appendChild(card);
+            });
+        }
+
+        function addFiles(fileList) {
+            var incoming = fileList ? Array.prototype.slice.call(fileList) : [];
+            incoming.forEach(function (f) {
+                if (selected.length >= limit) { toast('Upload no more than ' + limit + ' photos.'); return; }
+                if (f.type !== 'image/jpeg' && f.type !== 'image/png') { toast('Only JPG or PNG photos are supported.'); return; }
+                if (f.size > maxBytes) { toast('Each photo must be 5 MB or smaller.'); return; }
+                var dup = selected.some(function (x) { return x.name === f.name && x.size === f.size && x.lastModified === f.lastModified; });
+                if (!dup) selected.push(f);
+            });
+            if (inputEl) inputEl.value = '';
+            syncInput();
+            render();
+        }
+
+        if (inputEl) {
+            inputEl.addEventListener('change', function () {
+                if (inputEl.files && inputEl.files.length) addFiles(inputEl.files);
+            });
+        }
+        if (dropzoneEl) {
+            dropzoneEl.addEventListener('dragover', function (e) { e.preventDefault(); dropzoneEl.classList.add('is-dragover'); });
+            dropzoneEl.addEventListener('dragleave', function () { dropzoneEl.classList.remove('is-dragover'); });
+            dropzoneEl.addEventListener('drop', function (e) {
+                e.preventDefault(); dropzoneEl.classList.remove('is-dragover');
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+            });
+        }
+
+        return {
+            getFiles: function () { return selected.slice(); },
+            clear: function () {
+                selected = [];
+                if (inputEl) inputEl.value = '';
+                syncInput();
+                render();
+            }
+        };
+    }
+
+    function bindDetailCounterForm(it) {
+        var form = $('bi-counter-form');
+        var input = $('bi-counter-photos');
+        var previews = $('bi-counter-previews');
+        var dropzone = $('bi-counter-dropzone');
+        if (!form) return;
+
+        var counterUploader = createBiPhotoUploader(input, dropzone, previews, 5);
+
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var statement = (form.elements.statement.value || '').trim();
+            if (!statement) { toast('Enter your counter-statement before submitting.'); return; }
+            var files = counterUploader.getFiles();
+            if (files.length > 5) { toast('Upload no more than five supporting photos.'); return; }
+            var submitBtn = $('bi-counter-submit');
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
+            var body = new FormData();
+            var token = root.querySelector('input[name="__RequestVerificationToken"]');
+            if (token) body.append('__RequestVerificationToken', token.value);
+            body.append('id', it.id);
+            body.append('statement', statement);
+            files.forEach(function (file) { body.append('evidenceFiles', file, file.name); });
+            fetch(root.getAttribute('data-counter-url'), { method: 'POST', credentials: 'same-origin', body: body })
+                .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Counter-statement could not be saved.'); return res; }); })
+                .then(function (res) {
+                    it.respondentStatement = res.respondentStatement || statement;
+                    it.respondentSubmittedAt = res.respondentSubmittedAtFormatted || '';
+                    it.respondentEvidence = res.respondentEvidenceUrls || [];
+                    renderDetail();
+                    toast(res.message || 'Counter-statement submitted.');
+                })
+                .catch(function (err) {
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Counter-Statement'; }
+                    toast(err.message || 'Counter-statement could not be saved.');
+                });
+        });
     }
 
     function render() { renderTabs(); renderGrid(); renderDetail(); }
@@ -445,21 +624,21 @@
     function openDialog(d) { if (d && typeof d.showModal === 'function' && !d.open) { d.showModal(); } }
     function closeDialog(d) { if (d && d.open) { d.close(); } }
 
-    function postAction(url, values, callback) {
+    function postAction(url, values, callback, onError) {
         var token = root.querySelector('input[name="__RequestVerificationToken"]');
         var body = new URLSearchParams();
         body.append('__RequestVerificationToken', token ? token.value : '');
         Object.keys(values).forEach(function (key) { body.append(key, values[key] === null || values[key] === undefined ? '' : values[key]); });
-        fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() })
+        fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }, body: body.toString() })
             .then(function (response) { return response.json().then(function (result) { if (!response.ok) { throw new Error(result.message || 'The request could not be completed.'); } return result; }); })
             .then(function (result) { if (!result.ok) { throw new Error(result.message || 'The request could not be completed.'); } callback(result); })
-            .catch(function (error) { toast(error.message || 'The request could not be completed. Refresh and try again.'); });
+            .catch(function (error) { if (onError) { onError(); } toast(error.message || 'The request could not be completed. Refresh and try again.'); });
     }
 
-    function postCondition(id, phase, formId, callback) {
+    function postCondition(id, phase, formId, callback, onError) {
         var formEl = $(formId);
         var files = formEl.querySelector('[name="conditionPhotos"]').files;
-        if (files.length > 5) { toast('Upload no more than five condition photos.'); return; }
+        if (files.length > 5) { if (onError) { onError(); } toast('Upload no more than five condition photos.'); return; }
         var body = new FormData();
         var token = root.querySelector('input[name="__RequestVerificationToken"]');
         body.append('id', id);
@@ -471,7 +650,61 @@
         fetch(root.getAttribute('data-condition-url'), { method: 'POST', credentials: 'same-origin', body: body })
             .then(function (response) { return response.json().then(function (result) { if (!response.ok || !result.ok) throw new Error(result.message || 'Condition details could not be saved.'); return result; }); })
             .then(callback)
-            .catch(function (error) { toast(error.message || 'Condition details could not be saved.'); });
+            .catch(function (error) { if (onError) { onError(); } toast(error.message || 'Condition details could not be saved.'); });
+    }
+
+    var returnPhotoUploader = createBiPhotoUploader($('bi-return-photos'), $('bi-return-dropzone'), $('bi-return-previews'), 5);
+    var confirmPhotoUploader = createBiPhotoUploader(
+        $('bi-confirm-photos'),
+        $('bi-confirm-dropzone'),
+        $('bi-confirm-previews'),
+        5
+    );
+    var reportPhotoUploader = createBiPhotoUploader(
+        document.querySelector('#bi-report-form [name="evidenceFiles"]'),
+        null,
+        null,
+        5
+    );
+
+    function renderReturnPreviews() {
+        returnPhotoUploader.clear();
+    }
+
+    function populateConfirmModalVerification(it) {
+        var ownerDone = !!it.ownerHandoverConfirmed;
+        var borrowerDone = !!it.borrowerHandoverConfirmed;
+        var count = (ownerDone ? 1 : 0) + (borrowerDone ? 1 : 0);
+
+        if ($('bi-confirm-txn')) $('bi-confirm-txn').textContent = it.txn || '';
+        if ($('bi-confirm-progress')) $('bi-confirm-progress').textContent = count + ' of 2 Verified';
+
+        var ownerCard = $('bi-confirm-owner-card');
+        var ownerChip = $('bi-confirm-owner-chip');
+        var ownerFoot = $('bi-confirm-owner-foot');
+        if ($('bi-confirm-owner-name')) $('bi-confirm-owner-name').textContent = it.lender || 'Owner';
+        if ($('bi-confirm-owner-msg')) $('bi-confirm-owner-msg').textContent = ownerDone ? 'The owner has confirmed the physical handover.' : 'The owner hasn\u2019t confirmed the physical handover yet.';
+        if (ownerChip) ownerChip.textContent = ownerDone ? 'Confirmed' : 'Awaiting Confirmation';
+        if (ownerFoot) ownerFoot.textContent = ownerDone ? 'Confirmed' : 'Waiting for the owner';
+        if (ownerCard) ownerCard.className = 'bi-verify-card ' + (ownerDone ? 'is-confirmed' : 'is-awaiting');
+
+        var brwCard = $('bi-confirm-borrower-card');
+        var brwChip = $('bi-confirm-borrower-chip');
+        var brwFoot = $('bi-confirm-borrower-foot');
+        if ($('bi-confirm-borrower-msg')) $('bi-confirm-borrower-msg').textContent = borrowerDone ? 'You have confirmed the physical handover.' : 'You haven\u2019t confirmed the physical handover yet.';
+        if (brwChip) brwChip.textContent = borrowerDone ? 'Confirmed' : 'Awaiting Confirmation';
+        if (brwFoot) brwFoot.textContent = borrowerDone ? 'Confirmed' : 'Your confirmation required';
+        if (brwCard) brwCard.className = 'bi-verify-card ' + (borrowerDone ? 'is-confirmed' : 'is-awaiting');
+
+        var noshowBtn = $('bi-confirm-noshow');
+        if (noshowBtn) {
+            noshowBtn.hidden = !it.canReportNoShow || !!it.noShowReported;
+        }
+        var submitBtn = $('bi-confirm-submit');
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<span aria-hidden="true">&#10003;</span><span>Confirm Handover</span>';
+        }
     }
 
     function openAsk(dialogId, formId, id, fields) {
@@ -479,6 +712,12 @@
         if (!it) { return; }
         state.pendingId = id;
         $(formId).reset();
+        if (formId === 'bi-return-form') { returnPhotoUploader.clear(); }
+        if (formId === 'bi-confirm-form') {
+            confirmPhotoUploader.clear();
+            populateConfirmModalVerification(it);
+        }
+        if (formId === 'bi-report-form') { reportPhotoUploader.clear(); }
         fields.forEach(function (f) { $(f[0]).textContent = f[1](it); });
         openDialog($(dialogId));
     }
@@ -486,8 +725,17 @@
     function doHandover(id) {
         var it = byId(id);
         if (!it || !isAwaiting(it)) { return; }
+        var submitBtn = $('bi-confirm-submit');
+        function restoreBtn() {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<span aria-hidden="true">&#10003;</span><span>Confirm Handover</span>';
+            }
+        }
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
         postCondition(id, 'HANDOVER', 'bi-confirm-form', function () {
             postAction(root.getAttribute('data-handover-url'), { id: id, received: true }, function (result) {
+                restoreBtn();
                 it.borrowerHandoverConfirmed = true; it.canConfirmHandover = false;
                 it.handover = !!it.ownerHandoverConfirmed;
                 if (it.handover) {
@@ -497,29 +745,68 @@
                 }
                 closeDialog($('bi-confirm'));
                 render(); toast(result.message);
-            });
-        });
+            }, restoreBtn);
+        }, restoreBtn);
     }
 
     function doReturn(id) {
         var it = byId(id);
         if (!it || !isInUse(it)) { return; }
+        var submitBtn = $('bi-return-submit');
+        function restoreBtn() {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Return Item'; }
+        }
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
         postCondition(id, 'RETURN', 'bi-return-form', function () {
             postAction(root.getAttribute('data-return-url'), { id: id, returned: true }, function (result) {
+                restoreBtn();
                 it.status = 'Return Requested'; it.returnRequested = true;
                 it.returnRequestedOn = new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
                 closeDialog($('bi-return'));
                 render(); toast(result.message);
-            });
-        });
+            }, restoreBtn);
+        }, restoreBtn);
     }
 
-    function doDispute(id, reason, details) {
+    function doDispute(id, reason, details, evidenceInput) {
         var it = byId(id);
         if (!it || it.status === 'Disputed' || it.status === 'Completed' || it.returnRequested) { return; }
-        postAction(root.getAttribute('data-dispute-url'), { id: id, reason: reason, details: details }, function (result) {
-            if (it.endsAt !== null) { var left = it.endsAt - Date.now(); it.pausedMs = left >= 0 ? left : 0; if (left < 0) it.lateMs = -left; it.endsAt = null; }
-            it.status = 'Disputed'; it.dispute = details ? reason + ': ' + details : reason; render(); toast(result.message);
+        var files = evidenceInput && evidenceInput.files ? evidenceInput.files : [];
+        if (files.length > 5) { toast('Upload no more than five evidence photos.'); return; }
+        var body = new FormData();
+        var token = root.querySelector('input[name="__RequestVerificationToken"]');
+        if (token) body.append('__RequestVerificationToken', token.value);
+        body.append('id', id);
+        body.append('reason', reason);
+        body.append('details', details || '');
+        Array.prototype.forEach.call(files, function (file) { body.append('evidenceFiles', file, file.name); });
+
+        fetch(root.getAttribute('data-dispute-url'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            body: body
+        })
+            .then(function (response) { return response.json().then(function (result) { if (!response.ok || !result.ok) throw new Error(result.message || 'The dispute could not be submitted.'); return result; }); })
+            .then(function (result) {
+                if (it.endsAt !== null) { var left = it.endsAt - Date.now(); it.pausedMs = left >= 0 ? left : 0; if (left < 0) it.lateMs = -left; it.endsAt = null; }
+                it.status = 'Disputed'; it.dispute = details ? reason + ': ' + details : reason;
+                closeDialog($('bi-report'));
+                render(); toast(result.message);
+            })
+            .catch(function (error) { toast(error.message || 'The dispute could not be submitted.'); });
+    }
+
+    function doNoShow(id, reason) {
+        var it = byId(id);
+        if (!it || !it.canReportNoShow) { return; }
+        var targetBookingId = it.bookingId || it.id;
+        postAction(root.getAttribute('data-noshow-url'), { bookingId: targetBookingId, reason: reason }, function (result) {
+            it.canReportNoShow = false;
+            it.noShowReported = true;
+            closeDialog($('bi-noshow'));
+            render();
+            toast(result.message || 'No-show report submitted.');
         });
     }
 
@@ -535,6 +822,7 @@
         if (name === 'handover') { openAsk('bi-confirm', 'bi-confirm-form', id, [['bi-confirm-item', function (i) { return i.name; }], ['bi-confirm-lender', function (i) { return i.lender; }]]); }
         else if (name === 'return') { openAsk('bi-return', 'bi-return-form', id, [['bi-return-item', function (i) { return i.name; }], ['bi-return-lender', function (i) { return i.lender; }]]); }
         else if (name === 'report') { openAsk('bi-report', 'bi-report-form', id, [['bi-report-item', function (i) { return i.name; }]]); }
+        else if (name === 'noshow') { openAsk('bi-noshow', 'bi-noshow-form', id, [['bi-noshow-item', function (i) { return i.name; }], ['bi-noshow-lender', function (i) { return i.lender; }]]); }
         else if (name === 'rate') {
             var it = byId(id);
             if (!it) return;
@@ -583,13 +871,28 @@
     });
 
     $('bi-confirm-form').addEventListener('submit', function (e) { e.preventDefault(); doHandover(state.pendingId); });
+    if ($('bi-confirm-noshow')) {
+        $('bi-confirm-noshow').addEventListener('click', function () {
+            var id = state.pendingId;
+            closeDialog($('bi-confirm'));
+            if (id) act('noshow', id);
+        });
+    }
     $('bi-return-form').addEventListener('submit', function (e) { e.preventDefault(); doReturn(state.pendingId); });
     $('bi-report-form').addEventListener('submit', function (e) {
         e.preventDefault();
         var f = e.target;
-        closeDialog($('bi-report'));
-        doDispute(state.pendingId, f.elements.reason.value, f.elements.details.value.trim());
+        doDispute(state.pendingId, f.elements.reason.value, f.elements.details.value.trim(), f.elements.evidenceFiles);
     });
+    if ($('bi-noshow-form')) {
+        $('bi-noshow-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            var f = e.target;
+            var reason = (f.elements.reason.value || '').trim();
+            if (!reason) { toast('Enter the no-show details before submitting.'); return; }
+            doNoShow(state.pendingId, reason);
+        });
+    }
 
     $('bi-rate-form').addEventListener('submit', function (e) {
         e.preventDefault();

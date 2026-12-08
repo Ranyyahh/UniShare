@@ -82,18 +82,60 @@ $(document).ready(function () {
         }, 1300);
     });
 
-    // 3. Drawer Outcome Quick Chips & Restriction Toggle
+    // 3. Drawer Outcome Quick Chips, Adjudication Binding & Restriction Toggle
     $(document).on("click", ".dm-outcome-chip", function () {
         var $chip = $(this);
         var outcomeText = $chip.attr("data-dm-outcome") || "";
+        var adjudication = $chip.attr("data-dm-adjudication") || "";
         $(".dm-outcome-chip").removeClass("is-selected");
         $chip.addClass("is-selected");
+        $("#dmAdjudicationInput").val(adjudication);
 
         var $notes = $("#adminDisputeNotes");
         if ($notes.length && outcomeText) {
             var current = ($notes.val() || "").replace(/^\[Adjudication:[^\]]*\]\s*/i, "");
             $notes.val("[Adjudication: " + outcomeText + "]" + (current ? "\n" + current : ""));
             $notes.focus();
+        }
+    });
+
+    $(document).on("click", "#dmResolutionForm button[type='submit'][data-dm-decision]", async function (e) {
+        var btn = this;
+        var decision = $(btn).attr("data-dm-decision") || "";
+        if (decision === "RESOLVED") {
+            var ruling = ($("#dmAdjudicationInput").val() || "").trim();
+            if (!ruling) {
+                e.preventDefault();
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.warning(
+                        "Please select an Adjudication Ruling (Favor Lender, Favor Borrower / Refund, or Split / Mutual Accord) before resolving the dispute.",
+                        "Ruling Required"
+                    );
+                }
+                return false;
+            }
+            e.preventDefault();
+            var label = ruling === "FAVOR_BORROWER" ? "Favor Borrower (Refund / Void Payment)"
+                : (ruling === "FAVOR_LENDER" ? "Favor Lender (Confirm Settlement)" : "Split / Mutual Accord");
+            var confirmed = window.UniShareUI
+                ? await window.UniShareUI.confirm({
+                    title: "Finalize Dispute Resolution",
+                    message: "Finalize resolution with ruling: " + label + "?",
+                    confirmText: "Resolve Dispute",
+                    cancelText: "Cancel",
+                    variant: "success"
+                })
+                : false;
+            if (!confirmed) {
+                return false;
+            }
+            var form = document.getElementById("dmResolutionForm");
+            if (window.UniShareUI && typeof window.UniShareUI.submitFormWithSubmitter === "function") {
+                window.UniShareUI.submitFormWithSubmitter(form, btn);
+            } else if (form) {
+                HTMLFormElement.prototype.submit.call(form);
+            }
+            return false;
         }
     });
 

@@ -495,6 +495,160 @@ body.auth-page {
 .pending-approval-thanks { margin: 18px 0 22px; color: #94a3b8; font-size: 13.5px; line-height: 1.65; }
 .pending-login-button { text-align: center; text-decoration: none; }
 
+/* Dark-mode Restricted Account Card (#0B1120, #151E32, #1E293B + UniShare royal blue CTA) */
+.restricted-account-card {
+    width: min(100%, 580px);
+    padding: 40px 42px 36px;
+    text-align: center;
+    background: #151E32;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    box-shadow: 0 24px 54px rgba(2, 6, 23, 0.65);
+}
+.restricted-account-card.is-temp-suspension { border-color: rgba(245, 158, 11, 0.34); }
+.restricted-account-card.is-permanent-ban { border-color: rgba(244, 63, 94, 0.38); }
+.restricted-account-icon {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 16px;
+    border-radius: 18px;
+}
+.restricted-account-icon svg { width: 30px; height: 30px; }
+.restricted-account-icon.is-suspension {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+}
+.restricted-account-icon.is-ban {
+    color: #fb7185;
+    background: rgba(244, 63, 94, 0.14);
+    border: 1px solid rgba(244, 63, 94, 0.38);
+}
+.restricted-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 6px 14px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+}
+.restricted-badge--suspension {
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+}
+.restricted-badge--ban {
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.15);
+    border: 1px solid rgba(244, 63, 94, 0.38);
+}
+.restricted-badge__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.restricted-account-card h1 {
+    margin: 0;
+    font: 800 23px/1.3 var(--font-display);
+    letter-spacing: -0.35px;
+    color: #f8fafc;
+}
+.restricted-account-lead {
+    margin: 12px 0 22px;
+    color: #94a3b8;
+    font-size: 14px;
+    line-height: 1.65;
+}
+.restricted-details-box {
+    text-align: left;
+    background: #0B1120;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.restricted-detail-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 11px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+}
+.restricted-detail-row:last-child {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+.restricted-detail-row--reason {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+}
+.restricted-detail-label {
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+}
+.restricted-detail-value {
+    color: #f1f5f9;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: right;
+}
+.restricted-detail-value.text-suspension { color: #fcd34d; }
+.restricted-detail-value.text-ban { color: #fda4af; }
+.restricted-detail-reason {
+    margin: 0;
+    padding: 11px 13px;
+    background: #1E293B;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 10px;
+    color: #f8fafc;
+    font-size: 13.5px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.restricted-expiry-group {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+}
+.restricted-remaining-pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(59, 130, 246, 0.34);
+}
+.restricted-account-help {
+    margin: 18px 0 22px;
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1.6;
+}
+.restricted-login-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    text-align: center;
+    text-decoration: none;
+}
+
 .verification-status h1 {
     text-align: center;
 }

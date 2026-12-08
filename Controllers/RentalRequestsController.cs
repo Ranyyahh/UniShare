@@ -19,7 +19,7 @@ namespace UniShare.Controllers
                 .Select(MyRentalsController.MapBooking).ToList());
         }
 
-        [HttpPost, ValidateAntiForgeryToken]
+        [HttpPost, ValidateAntiForgeryToken, VerifiedStudent]
         public ActionResult Decide(string id, bool accept, string reason, string notes)
         {
             ObjectId bookingId, ownerId;

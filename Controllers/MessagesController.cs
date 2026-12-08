@@ -11,6 +11,7 @@ using System.Globalization;
 namespace UniShare.Controllers
 {
     [Authorize]
+    [VerifiedStudent]
     public class MessagesController : Controller
     {
         [HttpGet]
