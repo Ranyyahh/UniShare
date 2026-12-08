@@ -3,6 +3,9 @@
 @{
     ViewBag.Title = Model.Name + " | Owner Profile";
     var categories = Model.Listings.Select(x => x.CategoryLabel).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().OrderBy(x => x).ToList();
+    var metaParts = new[] { Model.Program, Model.YearLevel, string.IsNullOrWhiteSpace(Model.Campus) ? null : (Model.Campus.EndsWith("Campus", StringComparison.OrdinalIgnoreCase) ? Model.Campus : Model.Campus + " Campus") }
+        .Where(x => !string.IsNullOrWhiteSpace(x))
+        .ToList();
 }
 
 @section Styles {
@@ -11,64 +14,149 @@
 }
 
 <main class="owner-profile-page">
-    <a class="op-back" href="@Url.Action("Index", "BrowseItems")"><span aria-hidden="true">←</span> Browse items</a>
-    <section class="op-hero mt-3">
-        <div class="op-identity">
-            @if (!string.IsNullOrWhiteSpace(Model.ProfilePhoto))
-            {
-                <img src="@Url.Content(Model.ProfilePhoto)" alt="@Model.Name" class="op-avatar" />
-            }
-            else
-            {
-                <div class="op-avatar op-avatar--initials" aria-hidden="true">@Model.Initials</div>
-            }
-            <div class="op-owner-copy">
-                <div class="op-name-line">
-                    <h1>@Model.Name</h1>
-                    @if (Model.Rating.HasValue)
+    <nav class="op-breadcrumb" aria-label="Breadcrumb">
+        <a class="op-back" href="@Url.Action("Index", "BrowseItems")">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+            <span>Back to Browse Items</span>
+        </a>
+        <span class="op-breadcrumb__sep" aria-hidden="true">/</span>
+        <span class="op-breadcrumb__current">Owner Profile</span>
+    </nav>
+
+    <section class="op-hero">
+        <div class="op-hero__grid">
+            <div class="op-identity">
+                @if (!string.IsNullOrWhiteSpace(Model.ProfilePhoto))
+                {
+                    <img src="@Url.Content(Model.ProfilePhoto)" alt="@Model.Name" class="op-avatar" />
+                }
+                else
+                {
+                    <div class="op-avatar op-avatar--initials" aria-hidden="true">@Model.Initials</div>
+                }
+
+                <div class="op-owner-copy">
+                    <div class="op-name-line">
+                        <h1>@Model.Name</h1>
+                        @if (Model.IsVerified)
+                        {
+                            <span class="op-verified">
+                                <svg viewBox="0 0 20 20" aria-hidden="true">
+                                    <path d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.75-3.78a1 1 0 1 1 1.42-1.41l3.04 3.065 6.54-6.584a1 1 0 0 1 1.414-.005Z" fill="currentColor" stroke="none" />
+                                </svg>
+                                Verified Student
+                            </span>
+                        }
+                    </div>
+
+                    @if (metaParts.Count > 0)
                     {
-                        <span class="op-owner-rating" aria-label="Owner rating @Model.Rating.Value.ToString("0.0") out of 5">
-                            <span aria-hidden="true">★</span> @Model.Rating.Value.ToString("0.0") <small>(@Model.ReviewCount)</small>
-                        </span>
+                        <p class="op-meta-line">@string.Join(" • ", metaParts)</p>
                     }
-                    @if (Model.IsVerified) { <span class="op-verified"><i class="bi bi-patch-check-fill" aria-hidden="true"></i> Verified student</span> }
+
+                    <p class="op-member-since">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+                        <span>Member since @(string.IsNullOrWhiteSpace(Model.MemberSince) ? "Active" : Model.MemberSince)</span>
+                    </p>
                 </div>
-                <div class="op-meta">
-                    @if (!string.IsNullOrWhiteSpace(Model.Campus)) { <span><i class="bi bi-geo-alt" aria-hidden="true"></i>@Model.Campus</span> }
-                    @if (!string.IsNullOrWhiteSpace(Model.Program)) { <span>@Model.Program</span> }
-                    @if (!string.IsNullOrWhiteSpace(Model.YearLevel)) { <span>@Model.YearLevel</span> }
+            </div>
+
+            <div class="op-hero__right">
+                <div class="op-stat-tiles">
+                    <div class="op-stat-tile">
+                        <span class="op-stat-tile__label">Lender Rating</span>
+                        <div class="op-stat-tile__value op-stat-tile__value--rating">
+                            <span class="op-star" aria-hidden="true">★</span>
+                            @if (Model.Rating.HasValue)
+                            {
+                                <span>@Model.Rating.Value.ToString("0.0")</span>
+                                <small>(@Model.ReviewCount)</small>
+                            }
+                            else
+                            {
+                                <span>New</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="op-stat-tile">
+                        <span class="op-stat-tile__label">Completed @(Model.CompletedRentals == 1 ? "Rental" : "Rentals")</span>
+                        <div class="op-stat-tile__value tabular-nums">@Model.CompletedRentals</div>
+                    </div>
+
+                    <div class="op-stat-tile">
+                        <span class="op-stat-tile__label">Active @(Model.Listings.Count == 1 ? "Listing" : "Listings")</span>
+                        <div class="op-stat-tile__value tabular-nums">@Model.Listings.Count</div>
+                    </div>
                 </div>
-                <div class="op-stats">
-                    <span><strong>@Model.CompletedRentals</strong> completed rentals</span>
-                    <span><strong>@Model.Listings.Count</strong> available listings</span>
+
+                <div class="op-hero__actions">
+                    <a class="op-action-btn op-action-btn--primary" href="@Url.Action("Index", "Messages")">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                        <span>Message Owner</span>
+                    </a>
+                    <button type="button" class="op-action-btn op-action-btn--secondary" id="op-share-profile">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98" /></svg>
+                        <span id="op-share-label">Share Profile</span>
+                    </button>
                 </div>
             </div>
         </div>
-        @if (!string.IsNullOrWhiteSpace(Model.Bio)) { <p class="op-bio">@Model.Bio</p> }
+
+        @if (!string.IsNullOrWhiteSpace(Model.Bio))
+        {
+            <p class="op-bio">@Model.Bio</p>
+        }
     </section>
 
-    <section class="op-section" aria-labelledby="ownerListingsTitle">
-        <div class="op-section-heading">
-            <div>
-                <span class="op-eyebrow">Marketplace</span>
-                <h2 id="ownerListingsTitle">Available listings</h2>
-                <p><span id="owner-visible-count">@Model.Listings.Count</span> of @Model.Listings.Count items</p>
+    <div class="op-tabs-bar" role="tablist" aria-label="Owner profile sections">
+        <button type="button" role="tab" aria-selected="true" aria-controls="op-panel-listings" id="op-tab-listings" class="op-tab is-active" data-op-tab="listings">
+            <span>Available Listings</span>
+            <span class="op-tab__count">@Model.Listings.Count</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" aria-controls="op-panel-reviews" id="op-tab-reviews" class="op-tab" data-op-tab="reviews">
+            <span>Lender Reviews</span>
+            <span class="op-tab__count">@Model.Reviews.Count</span>
+        </button>
+    </div>
+
+    <section class="op-section" id="op-panel-listings" role="tabpanel" aria-labelledby="op-tab-listings">
+        <div class="owner-profile-tools">
+            <div class="op-search-box">
+                <svg class="op-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.35-4.35" />
+                </svg>
+                <input id="owner-item-search" type="search" placeholder="Search this owner's items..." aria-label="Search this owner's items" />
             </div>
+
+            <select id="owner-category-filter" class="op-select" aria-label="Filter by category">
+                <option value="">All Categories</option>
+                @foreach (var category in categories)
+                {
+                    <option value="@category">@category</option>
+                }
+            </select>
+
+            <select id="owner-condition-filter" class="op-select" aria-label="Filter by condition">
+                <option value="">All Conditions</option>
+                @foreach (var condition in new[] { "Like New", "Good", "Fair", "Heavy Use" })
+                {
+                    <option value="@condition">@condition</option>
+                }
+            </select>
+
+            <select id="owner-sort-filter" class="op-select" aria-label="Sort listings">
+                <option value="newest">Sort: Newest</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+            </select>
+
+            <button type="button" class="owner-profile-reset" id="owner-filter-reset">Clear Filters</button>
         </div>
 
-        <div class="owner-profile-tools">
-            <label class="op-search"><span class="visually-hidden">Search this owner's items</span><i class="bi bi-search" aria-hidden="true"></i>
-                <input id="owner-item-search" type="search" placeholder="Search items, categories, or condition" aria-label="Search this owner's items" />
-            </label>
-            <select id="owner-category-filter" aria-label="Filter by category">
-                <option value="">All categories</option>
-                @foreach (var category in categories) { <option value="@category">@category</option> }
-            </select>
-            <select id="owner-condition-filter" aria-label="Filter by condition">
-                <option value="">All conditions</option>
-                @foreach (var condition in new[] { "Like New", "Good", "Fair", "Heavy Use" }) { <option value="@condition">@condition</option> }
-            </select>
-            <button type="button" class="owner-profile-reset" id="owner-filter-reset">Clear filters</button>
+        <div class="op-results-bar">
+            <p class="op-results-count">Showing <strong id="owner-visible-count">@Model.Listings.Count</strong> of @Model.Listings.Count available items</p>
         </div>
 
         @if (Model.Listings.Count == 0)
@@ -77,30 +165,68 @@
         }
         else
         {
-            <div class="row g-4" id="owner-listings-grid">
+            <div class="op-listings-grid" id="owner-listings-grid">
                 @foreach (var item in Model.Listings)
                 {
-                    <div class="col-sm-6 col-xl-4 owner-listing-result" data-title="@item.Title" data-category="@item.CategoryLabel" data-condition="@item.Condition">
-                        <a class="owner-listing-card" href="@Url.Action("ItemDetails", "BrowseItems", new { id = item.Id })">
-                            @if (!string.IsNullOrWhiteSpace(item.ImageUrl)) { <img src="@Url.Content(item.ImageUrl)" alt="@item.Title" loading="lazy" /> }
-                            else { <div class="owner-listing-placeholder">No photo uploaded</div> }
-                            <div class="op-listing-copy">
-                                <div class="op-listing-meta"><span>@item.CategoryLabel</span><span>@item.Condition</span></div>
-                                <h3>@item.Title</h3>
-                                <div class="op-listing-price">₱@((item.Price / Math.Max(1, item.PerHours)).ToString("0.00")) <small>/ hr</small></div>
+                    var hourlyRate = item.Price / Math.Max(1, item.PerHours);
+                    var locationText = !string.IsNullOrWhiteSpace(item.Location) ? item.Location : (string.IsNullOrWhiteSpace(Model.Campus) ? "QCU Campus" : Model.Campus);
+                    <article class="op-item-card group owner-listing-result"
+                             data-title="@item.Title"
+                             data-category="@item.CategoryLabel"
+                             data-condition="@item.Condition"
+                             data-price="@hourlyRate.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                             data-created="@item.CreatedAt.Ticks">
+                        <div>
+                            <div class="op-item-card__media">
+                                @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
+                                {
+                                    <img src="@Url.Content(item.ImageUrl)" alt="@item.Title" loading="lazy" />
+                                }
+                                else
+                                {
+                                    <div class="op-item-card__placeholder">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
+                                        <span>No photo uploaded</span>
+                                    </div>
+                                }
+                                <span class="op-item-card__condition">@item.Condition</span>
+                                <span class="op-item-card__price tabular-nums">
+                                    ₱@hourlyRate.ToString("0.##") <small>/ hr</small>
+                                </span>
                             </div>
-                        </a>
-                    </div>
+
+                            <div class="op-item-card__body">
+                                <span class="op-item-card__category">@item.CategoryLabel</span>
+                                <h3 title="@item.Title">@item.Title</h3>
+                                <div class="op-item-card__location">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                                    <span>@locationText</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="op-item-card__footer">
+                            <a href="@Url.Action("ItemDetails", "BrowseItems", new { id = item.Id })" class="op-item-card__cta">
+                                <span>View Details</span>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                            </a>
+                        </div>
+                    </article>
                 }
             </div>
             <div class="op-empty op-empty--listings" id="owner-listings-empty" hidden>No listings match your search and filters.</div>
         }
     </section>
 
-    <section class="op-section op-reviews-section" aria-labelledby="ownerReviewsTitle">
+    <section class="op-section op-reviews-section" id="op-panel-reviews" role="tabpanel" aria-labelledby="op-tab-reviews" hidden>
         <div class="op-section-heading">
-            <div><span class="op-eyebrow">Community feedback</span><h2 id="ownerReviewsTitle">Student Reviews</h2><p>@Model.Reviews.Count review@(Model.Reviews.Count == 1 ? "" : "s")</p></div>
+            <div>
+                <span class="op-eyebrow">Community Feedback</span>
+                <h2>Borrower Reviews &amp; Ratings</h2>
+                <p>@Model.Reviews.Count review@(Model.Reviews.Count == 1 ? "" : "s") submitted</p>
+            </div>
         </div>
+
         @if (Model.Reviews.Count == 0)
         {
             <div class="op-empty">No reviews have been submitted for this owner yet.</div>
@@ -112,10 +238,19 @@
                 {
                     <article class="op-review-card">
                         <div class="op-review-head">
-                            <div class="op-review-author"><strong>@review.ReviewerName</strong><time datetime="@review.CreatedAt.ToString("yyyy-MM-dd")">@review.CreatedAt.ToString("MMM d, yyyy")</time></div>
+                            <div class="op-review-author">
+                                <strong>@review.ReviewerName</strong>
+                                <time datetime="@review.CreatedAt.ToString("yyyy-MM-dd")">@review.CreatedAt.ToString("MMM d, yyyy")</time>
+                            </div>
                             <div class="op-review-ratings">
-                                @if (review.OwnerRating.HasValue) { <span><small>Owner</small> ★ @review.OwnerRating.Value.ToString("0.0")</span> }
-                                @if (review.ItemRating.HasValue) { <span><small>Item</small> ★ @review.ItemRating.Value.ToString("0.0")</span> }
+                                @if (review.OwnerRating.HasValue)
+                                {
+                                    <span><small>Owner</small> ★ @review.OwnerRating.Value.ToString("0.0")</span>
+                                }
+                                @if (review.ItemRating.HasValue)
+                                {
+                                    <span><small>Item</small> ★ @review.ItemRating.Value.ToString("0.0")</span>
+                                }
                             </div>
                         </div>
                         @if (!string.IsNullOrWhiteSpace(review.Review))
@@ -124,13 +259,13 @@
                         }
                         @if (Request.IsAuthenticated)
                         {
-                            using (Html.BeginForm("Report", "ReviewReports", FormMethod.Post, new { @class = "d-flex flex-wrap gap-2 mt-3" }))
+                            using (Html.BeginForm("Report", "ReviewReports", FormMethod.Post, new { @class = "op-review-report" }))
                             {
                                 @Html.AntiForgeryToken()
                                 <input type="hidden" name="id" value="@review.Id" />
                                 <input type="hidden" name="returnUrl" value="@Request.Url.PathAndQuery" />
-                                <input class="form-control form-control-sm" type="text" name="reason" maxlength="500" required placeholder="Why should this review be checked?" style="max-width:320px" />
-                                <button class="btn btn-sm btn-outline-secondary" type="submit">Report review</button>
+                                <input class="op-review-report__input" type="text" name="reason" maxlength="500" required placeholder="Why should this review be checked?" />
+                                <button class="op-review-report__btn" type="submit">Report review</button>
                             }
                         }
                     </article>
@@ -143,16 +278,66 @@
 @section scripts {
     <script>
         (function () {
+            var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-op-tab]'));
+            var panels = {
+                listings: document.getElementById('op-panel-listings'),
+                reviews: document.getElementById('op-panel-reviews')
+            };
+
+            tabs.forEach(function (tab) {
+                tab.addEventListener('click', function () {
+                    var target = tab.getAttribute('data-op-tab');
+                    tabs.forEach(function (t) {
+                        var active = t.getAttribute('data-op-tab') === target;
+                        t.classList.toggle('is-active', active);
+                        t.setAttribute('aria-selected', active ? 'true' : 'false');
+                    });
+                    Object.keys(panels).forEach(function (key) {
+                        if (panels[key]) panels[key].hidden = key !== target;
+                    });
+                });
+            });
+
+            var shareBtn = document.getElementById('op-share-profile');
+            var shareLabel = document.getElementById('op-share-label');
+            if (shareBtn && shareLabel) {
+                shareBtn.addEventListener('click', function () {
+                    var url = window.location.href;
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(url).then(function () {
+                            shareLabel.textContent = 'Link Copied!';
+                            setTimeout(function () { shareLabel.textContent = 'Share Profile'; }, 2000);
+                        });
+                    }
+                });
+            }
+
             var search = document.getElementById('owner-item-search');
             var category = document.getElementById('owner-category-filter');
             var condition = document.getElementById('owner-condition-filter');
+            var sortSelect = document.getElementById('owner-sort-filter');
             var reset = document.getElementById('owner-filter-reset');
+            var grid = document.getElementById('owner-listings-grid');
             var cards = Array.prototype.slice.call(document.querySelectorAll('.owner-listing-result'));
-            if (!search || !category || !condition) return;
+            if (!search || !category || !condition || !grid) return;
+
             function apply() {
                 var term = search.value.trim().toLowerCase();
+                var sortMode = sortSelect ? sortSelect.value : 'newest';
+
+                var sorted = cards.slice().sort(function (a, b) {
+                    if (sortMode === 'price-asc') {
+                        return parseFloat(a.dataset.price || '0') - parseFloat(b.dataset.price || '0');
+                    }
+                    if (sortMode === 'price-desc') {
+                        return parseFloat(b.dataset.price || '0') - parseFloat(a.dataset.price || '0');
+                    }
+                    return parseFloat(b.dataset.created || '0') - parseFloat(a.dataset.created || '0');
+                });
+
                 var visible = 0;
-                cards.forEach(function (card) {
+                sorted.forEach(function (card) {
+                    grid.appendChild(card);
                     var searchable = [card.dataset.title, card.dataset.category, card.dataset.condition].join(' ').toLowerCase();
                     var matches = searchable.indexOf(term) !== -1 &&
                         (!category.value || card.dataset.category === category.value) &&
@@ -160,14 +345,27 @@
                     card.classList.toggle('owner-profile-hidden', !matches);
                     if (matches) visible++;
                 });
-                document.getElementById('owner-visible-count').textContent = visible;
+
+                var countEl = document.getElementById('owner-visible-count');
+                if (countEl) countEl.textContent = visible;
                 var empty = document.getElementById('owner-listings-empty');
                 if (empty) empty.hidden = visible > 0;
             }
+
             search.addEventListener('input', apply);
             category.addEventListener('change', apply);
             condition.addEventListener('change', apply);
-            if (reset) reset.addEventListener('click', function () { search.value = ''; category.value = ''; condition.value = ''; apply(); search.focus(); });
+            if (sortSelect) sortSelect.addEventListener('change', apply);
+            if (reset) {
+                reset.addEventListener('click', function () {
+                    search.value = '';
+                    category.value = '';
+                    condition.value = '';
+                    if (sortSelect) sortSelect.value = 'newest';
+                    apply();
+                    search.focus();
+                });
+            }
         })();
     </script>
 }

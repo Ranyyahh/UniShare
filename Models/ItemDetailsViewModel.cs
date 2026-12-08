@@ -77,6 +77,7 @@ namespace UniShare.Models
         public string YearLevel { get; set; }
         public string Bio { get; set; }
         public string ProfilePhoto { get; set; }
+        public string MemberSince { get; set; }
         public bool IsVerified { get; set; }
         public double? Rating { get; set; }
         public int ReviewCount { get; set; }

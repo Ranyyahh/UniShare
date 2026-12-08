@@ -111,6 +111,7 @@ namespace UniShare.Controllers
                 YearLevel = owner.YearLevel,
                 Bio = owner.Bio,
                 ProfilePhoto = MarketplaceService.ToImageUrl(owner.ProfilePhoto),
+                MemberSince = owner.CreatedAt != default(DateTime) ? owner.CreatedAt.ToLocalTime().ToString("MMM yyyy") : "Active",
                 IsVerified = string.Equals(owner.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase),
                 Rating = MarketplaceService.GetOwnerRatingSummary(ownerId).Item1,
                 ReviewCount = MarketplaceService.GetOwnerRatingSummary(ownerId).Item2,
