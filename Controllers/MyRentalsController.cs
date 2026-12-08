@@ -166,6 +166,14 @@ namespace UniShare.Controllers
         {
             ObjectId ownerId;
             if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return Json(new { ok = false, message = "Please sign in again." });
+            ObjectId bookingId;
+            var booking = ObjectId.TryParse(id, out bookingId)
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId)).FirstOrDefault()
+                : null;
+            if (booking == null || !new[] { "RETURN_REQUESTED", "RETURN PENDING" }.Contains(booking.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
+                return Json(new { ok = false, message = "This return is no longer awaiting owner confirmation." });
+            if (!PaymentFeeService.HasConfirmedPayment(booking))
+                return Json(new { ok = false, message = "The item condition is saved. Confirm the payment before completing this rental." });
             var saved = BorrowedItemsService.ConfirmReturnByOwner(ownerId, id);
             return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "The return is not awaiting confirmation, or the rental payment is still unpaid." });
         }
@@ -181,6 +189,14 @@ namespace UniShare.Controllers
             var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault() : null;
             var borrowerValue = booking.GetValue("borrowerId", BsonNull.Value);
             var borrower = borrowerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.Id == borrowerValue.AsObjectId).FirstOrDefault() : null;
+            var ownerValue = booking.GetValue("ownerId", BsonNull.Value);
+            var owner = ownerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.Id == ownerValue.AsObjectId).FirstOrDefault() : null;
+            var itemLocation = item == null ? "" : MarketplaceService.FormatLocation(item.Location);
+            var handoverLocation = FirstAvailableOr("Location not recorded",
+                booking.GetValue("handoverLocation", "").ToString(),
+                item == null || item.Location == null ? "" : item.Location.HandoverLocation,
+                itemLocation,
+                owner == null ? "" : owner.Campus);
             var requestedStartValue = booking.GetValue("handoverDate", booking.GetValue("startDate", BsonDateTime.Create(DateTime.UtcNow)));
             var requestedStart = requestedStartValue.IsValidDateTime ? requestedStartValue.ToUniversalTime().ToLocalTime() : DateTime.Now;
             var actualStartValue = booking.GetValue("handoverAt", BsonNull.Value);
@@ -191,6 +207,13 @@ namespace UniShare.Controllers
             var feeValue = booking.GetValue("estimatedFee", booking.GetValue("rentalFee", booking.GetValue("totalFee", BsonInt32.Create(0))));
             decimal fee = feeValue.IsNumeric ? feeValue.ToDecimal() : 0m;
             var fullName = borrower == null ? "Student" : (borrower.FirstName + " " + borrower.LastName).Trim();
+            if (String.IsNullOrWhiteSpace(fullName)) fullName = booking.GetValue("borrowerName", "Student").ToString();
+            var hourlyRate = item == null ? 0d : RentalPricing.GetHourlyRate(item.RentalDetails);
+            if (hourlyRate <= 0d)
+            {
+                var savedRate = booking.GetValue("hourlyRate", booking.GetValue("pricePerHour", BsonNull.Value));
+                hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (hours > 0 ? (double)(fee / hours) : 0d);
+            }
             return new RentalRecordDto
             {
                 BookingObjectId = booking.GetValue("_id", ObjectId.Empty).ToString(),
@@ -200,7 +223,7 @@ namespace UniShare.Controllers
                 RequestId = booking.GetValue("requestId", booking.GetValue("_id", "").ToString()).ToString(),
                 ItemName = item == null ? booking.GetValue("itemName", "Item").ToString() : item.Name,
                 BorrowerName = fullName, BorrowerInitials = string.Concat(fullName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0]))),
-                BorrowerProgram = borrower == null ? "" : borrower.Program,
+                BorrowerProgram = ProfileDetails(borrower),
                 RequestDate = booking.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow)).ToUniversalTime().ToLocalTime(),
                 RequestDateFormatted = booking.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow)).ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy"),
                 HandoverDate = start, HandoverDateFormatted = start.ToString("MMM d, yyyy"),
@@ -210,8 +233,17 @@ namespace UniShare.Controllers
                 Duration = hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
                 GracePeriodMinutes = booking.GetValue("lateGraceMinutes", 30).IsNumeric ? booking.GetValue("lateGraceMinutes", 30).ToInt32() : 30,
                 RentalFee = fee, RentalFeeFormatted = "₱" + fee.ToString("N2"), Status = ToDisplayStatus(status),
-                OwnerName = item == null ? "" : (MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault() is UserDocument owner ? (owner.FirstName + " " + owner.LastName).Trim() : ""),
-                RequestNote = booking.GetValue("notes", "").ToString(), Category = item == null ? "" : item.Category,
+                OwnerReturnConditionConfirmed = booking.GetValue("ownerReturnConditionConfirmed", false).ToBoolean(),
+                OwnerReturnCondition = booking.GetValue("ownerReturnCondition", "").ToString(),
+                OwnerReturnConditionNotes = booking.GetValue("ownerReturnConditionNotes", "").ToString(),
+                OwnerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString()),
+                OwnerProgram = ProfileDetails(owner),
+                ItemLocation = FirstAvailableOr("Location not recorded", itemLocation, owner == null ? "" : owner.Campus),
+                HandoverLocation = handoverLocation,
+                ItemImageUrl = item != null && item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : "",
+                HourlyRate = (decimal)hourlyRate,
+                HourlyRateFormatted = hourlyRate > 0d ? "₱" + hourlyRate.ToString("N2") : "Rate not recorded",
+                RequestNote = booking.GetValue("notes", "").ToString(), Category = item == null ? booking.GetValue("category", "Rental item").ToString() : FirstAvailableOr("Rental item", item.Category, booking.GetValue("category", "Rental item").ToString()),
                 BorrowerHandoverConfirmed = booking.GetValue("borrowerHandoverConfirmed", booking.GetValue("handoverConfirmed", false)).ToBoolean() ||
                     new[] { "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED", "COMPLETE", "RETURNED", "DISPUTED" }.Contains(status.Trim().ToUpperInvariant()),
                 OwnerHandoverConfirmed = booking.GetValue("ownerHandoverConfirmed", false).ToBoolean() ||
@@ -221,6 +253,20 @@ namespace UniShare.Controllers
                 DeclineReason = booking.GetValue("declineReason", "").ToString(), DeclineNote = booking.GetValue("declineNotes", "").ToString(),
                 DeclinedAtFormatted = FormatDate(booking, "declinedAt"), AcceptedAtFormatted = FormatDate(booking, "acceptedAt")
             };
+        }
+
+        private static string ProfileDetails(UserDocument user)
+        {
+            if (user == null) return "Verified student";
+            var details = new[] { user.Program, user.YearLevel, user.Section }
+                .Where(value => !String.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).ToList();
+            if (details.Count == 0 && !String.IsNullOrWhiteSpace(user.Campus)) details.Add(user.Campus.Trim());
+            return details.Count > 0 ? String.Join(" · ", details) : "Verified student";
+        }
+
+        private static string FirstAvailableOr(string fallback, params string[] values)
+        {
+            return values.FirstOrDefault(value => !String.IsNullOrWhiteSpace(value))?.Trim() ?? fallback;
         }
 
         private static string FormatDate(BsonDocument booking, string key)

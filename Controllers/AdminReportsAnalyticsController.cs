@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Web.Mvc;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -136,7 +137,7 @@ namespace UniShare.Controllers
                 { "status", String.IsNullOrWhiteSpace(Status(doc)) ? "UNKNOWN" : Status(doc) },
                 { "amount", amount }, { "source", source },
                 { "category", FirstText(doc, "category", "disputeCategory", "—") },
-                { "details", FirstText(doc, "details", "disputeDetails", "") },
+                { "details", ReadableDetails(doc) },
                 { "dueDate", "" }, { "returnedDate", "" }, { "bookings", 0 }, { "completed", 0 }, { "revenue", 0d }
             };
         }
@@ -337,6 +338,33 @@ namespace UniShare.Controllers
                 if (!value.IsBsonNull && !String.IsNullOrWhiteSpace(value.ToString())) return value.ToString();
             }
             return "";
+        }
+        private static string ReadableDetails(BsonDocument doc)
+        {
+            foreach (var field in new[] { "details", "disputeDetails" })
+            {
+                var value = doc.GetValue(field, BsonNull.Value);
+                if (value.IsBsonNull) continue;
+                if (value.IsString) return value.AsString;
+                if (value.IsBsonDocument)
+                    return String.Join(" · ", value.AsBsonDocument.Elements.Select(element =>
+                        Regex.Replace(element.Name, "([a-z0-9])([A-Z])", "$1 $2").Replace('_', ' ').Trim()
+                        + ": " + FormatDetailValue(element.Value)));
+                if (!String.IsNullOrWhiteSpace(value.ToString())) return FormatDetailValue(value);
+            }
+            return "—";
+        }
+        private static string FormatDetailValue(BsonValue value)
+        {
+            if (value == null || value.IsBsonNull) return "—";
+            if (value.IsString) return value.AsString;
+            if (value.IsObjectId) return value.AsObjectId.ToString();
+            if (value.IsBsonDocument)
+                return String.Join(", ", value.AsBsonDocument.Elements.Select(element =>
+                    Regex.Replace(element.Name, "([a-z0-9])([A-Z])", "$1 $2").Replace('_', ' ').Trim()
+                    + ": " + FormatDetailValue(element.Value)));
+            if (value.IsBsonArray) return String.Join(", ", value.AsBsonArray.Select(FormatDetailValue));
+            return value.ToString();
         }
         private static string IdText(BsonDocument doc, params string[] fields) { return FirstText(doc, fields); }
         private static string Status(BsonDocument doc) { return FirstText(doc, "status").Trim().ToUpperInvariant(); }

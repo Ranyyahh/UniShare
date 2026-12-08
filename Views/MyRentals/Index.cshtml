@@ -1043,6 +1043,21 @@
                     <p class="rm-return-confirmation-box__title">Confirm the item is in good condition</p>
                     <p class="rm-return-confirmation-box__text">Click <strong>Mark as Completed</strong> once you have checked the item and everything is in order. If there is damage, missing parts, or any other unresolved issue, use <strong>Report a Dispute</strong> instead.</p>
                 </div>
+                <section class="rm-condition-panel" id="ownerReturnConditionPanel" aria-labelledby="ownerReturnConditionTitle" hidden>
+                    <div class="rm-condition-panel__heading">
+                        <h3 id="ownerReturnConditionTitle">Confirm returned item condition</h3>
+                        <p>Inspect the item and save its condition before completing the rental.</p>
+                    </div>
+                    <label class="rm-condition-field" for="ownerReturnCondition">Condition
+                        <select id="ownerReturnCondition"><option value="" selected disabled>Select the item's condition</option><option value="EXCELLENT">Excellent</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="POOR">Poor</option><option value="DAMAGED">Damaged</option></select>
+                    </label>
+                    <label class="rm-condition-field" for="ownerReturnConditionNotes">Inspection notes
+                        <textarea id="ownerReturnConditionNotes" maxlength="1000" rows="3" placeholder="Optional notes about the returned item"></textarea>
+                    </label>
+                    <p class="rm-condition-warning" id="ownerReturnConditionStatus" role="status"></p>
+                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnOwnerConfirmReturnedCondition">Confirm item condition</button>
+                </section>
+                <p class="rm-condition-warning" id="borrowerReturnWaiting" hidden>Return submitted. The owner needs to inspect and confirm the item's condition.</p>
             </div>
             <footer class="my-rentals-modal__footer rm-footer-split">
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnReturnClose">Close</button>

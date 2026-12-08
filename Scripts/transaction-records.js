@@ -17,11 +17,6 @@ $(document).ready(function () {
 
     // 1. Table Row Click: Open Centered Modal Form
     $(document).on("click", ".clickable-row", function (e) {
-        // Prevent opening if the user clicked directly on a checkbox
-        if ($(e.target).is("input[type='checkbox']") || $(e.target).closest("th, td").find("input[type='checkbox']").length > 0 && $(e.target).is("input")) {
-            return;
-        }
-
         if (isAjaxLoading) {
             return;
         }
@@ -83,16 +78,6 @@ $(document).ready(function () {
                 closeModal();
             }
         }
-    });
-
-    // Stop propagation on row checkbox clicks
-    $(document).on("click", ".txn-row-check", function (e) {
-        e.stopPropagation();
-    });
-
-    $(document).on("change", "#selectAllCheckbox", function () {
-        var isChecked = $(this).is(":checked");
-        $(".txn-row-check:visible").prop("checked", isChecked);
     });
 
     // 3. Client-Side Filtering (Search Input & Dropdowns)

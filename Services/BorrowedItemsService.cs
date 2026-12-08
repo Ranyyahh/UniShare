@@ -235,11 +235,21 @@ namespace UniShare.Services
             if (phase == "RETURN")
             {
                 var rolePrefix = isOwner ? "owner" : "borrower";
+                if (isOwner)
+                {
+                    MongoDatabase.Bookings.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", actorId) &
+                        Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED" }),
+                        Builders<BsonDocument>.Update.Set("ownerReturnConditionConfirmed", true)
+                            .Set("ownerReturnCondition", condition).Set("ownerReturnConditionNotes", (notes ?? "").Trim())
+                            .Set("ownerReturnConditionAt", now).Set("updatedAt", now));
+                }
                 MongoDatabase.Returns.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", id),
                     Builders<BsonDocument>.Update.SetOnInsert("_id", ObjectId.GenerateNewId()).SetOnInsert("bookingId", id)
                         .SetOnInsert("borrowerId", borrowerValue).SetOnInsert("createdAt", now)
                         .Set(rolePrefix + "ConditionAfter", condition).Set(rolePrefix + "ConditionPhotos", new BsonArray(photos.Select(x => (BsonValue)x)))
                         .Set(rolePrefix + "ConditionNotes", (notes ?? "").Trim()).Set(rolePrefix + "ConditionAt", now)
+                        .Set(isOwner ? "ownerConditionConfirmed" : "borrowerConditionConfirmed", true)
                         .Set("conditionAfter", condition).Set("conditionPhotos", new BsonArray(photos.Select(x => (BsonValue)x)))
                         .Set("conditionNotes", (notes ?? "").Trim()).Set("conditionRecordedAt", now).Set("updatedAt", now), new UpdateOptions { IsUpsert = true });
             }

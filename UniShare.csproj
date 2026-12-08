@@ -204,7 +204,6 @@
     <Compile Include="Controllers\ChatroomController.cs" />
     <Compile Include="Controllers\DashboardController.cs" />
     <Compile Include="Controllers\HomeController.cs" />
-    <Compile Include="Controllers\HomepageController.cs" />
     <Compile Include="Controllers\ItemsController.cs" />
     <Compile Include="Controllers\ListingsController.cs" />
     <Compile Include="Controllers\MessagesController.cs" />

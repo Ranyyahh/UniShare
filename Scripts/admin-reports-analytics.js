@@ -176,8 +176,6 @@
             updateStatusOptions(data.statusOptions || []);
             showRelevantCharts();
             put('totalRentals', data.cards.rentals); put('totalBookings', data.cards.bookings); put('totalPayments', data.cards.payments); put('totalLateReturns', data.cards.lateReturns); put('totalDisputes', data.cards.disputes); put('totalItems', data.cards.itemPerformance);
-            var reconciliation = data.reconciliation;
-            document.getElementById('reconciliationNote').textContent = 'Dashboard reconciliation: ' + reconciliation.bookingRecords.toLocaleString() + ' booking records + ' + reconciliation.legacyRentalRecords.toLocaleString() + ' legacy rental records; ' + reconciliation.matchedLegacyRecords.toLocaleString() + ' linked legacy duplicates excluded. Unique rental baseline: ' + reconciliation.uniqueRentalTransactions.toLocaleString() + '. The dashboard shows bookings and legacy rentals as separate raw collection counts; this report combines them and removes linked duplicates. Late-return totals are calculated from due date plus grace period, so they can differ from the dashboard count of records explicitly marked OVERDUE. Current cards reflect the selected date and status filters.';
             renderRows(data.rows || {});
             lineChart('rentalChart', data.rentalsByDate || []);
             statusBars('bookingStatusChart', data.bookingStatuses || []); statusBars('paymentStatusChart', data.paymentStatuses || []);

@@ -75,7 +75,7 @@ namespace UniShare.Controllers
             }
             ViewBag.IsAuthenticated = authenticated;
             ViewBag.IsStudentVerified = verified;
-            var item = MarketplaceService.GetItem(id);
+            var item = MarketplaceService.GetApprovedItemForDetails(id);
             if (item == null) return HttpNotFound();
             var owner = MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault();
             return View(MarketplaceService.ToDetails(item, owner));

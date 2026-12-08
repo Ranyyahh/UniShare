@@ -86,7 +86,6 @@
             <table class="dispute-table" id="txnRecordsTable">
                 <thead>
                     <tr>
-                        <th style="width: 36px;"><input type="checkbox" id="selectAllCheckbox" /></th>
                         <th>Transaction ID</th>
                         <th>Booking / Item</th>
                         <th>Borrower</th>
@@ -101,9 +100,6 @@
                     @foreach (var item in Model)
                     {
                         <tr class="clickable-row" data-id="@item.TransactionId" data-method="@item.Method" data-status="@item.Status" data-daterange="@item.DateRange" data-search="@item.TransactionId @item.BookingId @item.ItemName @item.BorrowerName @item.OwnerName @item.Method @item.Status">
-                            <td>
-                                <input type="checkbox" class="txn-row-check" value="@item.TransactionId" />
-                            </td>
                             <td>
                                 <span class="txn-code">@item.TransactionId</span>
                             </td>

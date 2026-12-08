@@ -570,7 +570,28 @@ namespace UniShare.Services
         private static AuditLogRowViewModel ToAuditRow(AuditLogDocument doc)
         {
             var actor = MongoDatabase.Users.Find(x => x.Id == doc.UserId).FirstOrDefault();
-            return new AuditLogRowViewModel { Id = doc.Id.ToString(), ActorName = actor == null ? "System" : FullName(actor), Action = doc.Action ?? "", EntityType = doc.EntityType ?? "", EntityId = doc.EntityId.HasValue ? doc.EntityId.Value.ToString() : "", Summary = doc.Details == null ? "" : doc.Details.ToString(), CreatedAt = doc.CreatedAt.ToLocalTime() };
+            return new AuditLogRowViewModel { Id = doc.Id.ToString(), ActorName = actor == null ? "System" : FullName(actor), Action = doc.Action ?? "", EntityType = doc.EntityType ?? "", EntityId = doc.EntityId.HasValue ? doc.EntityId.Value.ToString() : "", Summary = FormatAuditDetails(doc.Details), CreatedAt = doc.CreatedAt.ToLocalTime() };
+        }
+
+        private static string FormatAuditDetails(BsonDocument details)
+        {
+            if (details == null || details.ElementCount == 0) return "No additional details";
+            return String.Join(" · ", details.Elements.Select(element =>
+                Regex.Replace(element.Name, "([a-z0-9])([A-Z])", "$1 $2").Replace('_', ' ').Trim()
+                + ": " + FormatAuditValue(element.Value)));
+        }
+
+        private static string FormatAuditValue(BsonValue value)
+        {
+            if (value == null || value.IsBsonNull) return "—";
+            if (value.IsString) return value.AsString;
+            if (value.IsObjectId) return value.AsObjectId.ToString();
+            if (value.IsBsonDocument)
+                return String.Join(", ", value.AsBsonDocument.Elements.Select(element =>
+                    Regex.Replace(element.Name, "([a-z0-9])([A-Z])", "$1 $2").Replace('_', ' ').Trim()
+                    + ": " + FormatAuditValue(element.Value)));
+            if (value.IsBsonArray) return String.Join(", ", value.AsBsonArray.Select(FormatAuditValue));
+            return value.ToString();
         }
 
         private static string FullName(UserDocument user)

@@ -62,6 +62,9 @@ namespace UniShare.Models
         public string DisputeSubmittedAtFormatted { get; set; }
         public List<string> DisputeEvidenceUrls { get; set; }
         public string ReturnedAtFormatted { get; set; }
+        public bool OwnerReturnConditionConfirmed { get; set; }
+        public string OwnerReturnCondition { get; set; }
+        public string OwnerReturnConditionNotes { get; set; }
         public string CompletedAtFormatted { get; set; }
         public string PaymentMethod { get; set; }
         public string PaymentStatus { get; set; }

@@ -24,6 +24,13 @@ namespace UniShare.Services
             return MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE").FirstOrDefault();
         }
 
+        public static ItemDocument GetApprovedItemForDetails(string id)
+        {
+            ObjectId objectId;
+            if (!ObjectId.TryParse(id, out objectId)) return null;
+            return MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED").FirstOrDefault();
+        }
+
         public static List<ListingItemViewModel> GetOwnerListings(ObjectId ownerId)
         {
             var rawItems = MongoDatabase.Items.Database.GetCollection<BsonDocument>("items");
