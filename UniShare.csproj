@@ -250,6 +250,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Content\admin-accountability.css" />
+    <Content Include="Content\admin-dashboard.css" />
     <Content Include="Content\admin-item-booking.css" />
     <Content Include="Content\admin-student-verification.css" />
     <Content Include="Content\bootstrap-theme.css" />
@@ -257,12 +258,14 @@
     <Content Include="Content\bootstrap.css" />
     <Content Include="Content\bootstrap.min.css" />
     <Content Include="Content\css\glyphicons.css" />
+    <Content Include="Content\css\hero-visual.css" />
     <Content Include="Content\css\homepage.css" />
     <Content Include="Content\engineering-mechanics-statics.jpg" />
     <Content Include="Content\images\unishare-logo-text.svg" />
     <Content Include="Content\images\unishare-logo.svg" />
     <Content Include="Content\Site.css" />
     <Content Include="Content\css\glyphicons.css" />
+    <Content Include="Content\css\hero-visual.css" />
     <Content Include="Content\css\homepage.css" />
     <Content Include="Content\fonts\glyphicons-halflings-regular.woff" />
     <Content Include="Content\fonts\glyphicons-halflings-regular.woff2" />
@@ -287,6 +290,7 @@
     <Content Include="fonts\glyphicons-halflings-regular.svg" />
     <Content Include="Global.asax" />
     <Content Include="mongocrypt.dll" />
+    <Content Include="Scripts\admin-dashboard.js" />
     <Content Include="Scripts\admin-reports-analytics.js" />
     <Content Include="Scripts\admin-item-booking.js" />
     <Content Include="Scripts\admin-student-verification.js" />
@@ -357,6 +361,7 @@
     <Content Include="Views\Shared\_AdminSidebar.cshtml" />
     <Content Include="Views\Shared\_Layout.cshtml" />
     <Content Include="Views\Shared\_AuthLayout.cshtml" />
+    <Content Include="Views\Shared\_HeroVisual.cshtml" />
     <Content Include="Views\AdminDashboard\Index.cshtml" />
     <Content Include="Views\AdminItemBooking\Index.cshtml" />
     <Content Include="Views\AdminStudentVerification\Index.cshtml" />

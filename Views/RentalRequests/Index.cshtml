@@ -1,6 +1,8 @@
 @model System.Collections.Generic.List<UniShare.Models.RentalRecordDto>
 @{ ViewBag.Title = "Rental Requests"; }
-<link rel="stylesheet" href="~/Content/RentalRecords.css" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/RentalRecords.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/RentalRecords.css")).Ticks)" />
+}
 <main class="rental-records">
     <div class="rental-records__inner">
     <header class="rental-records__header">

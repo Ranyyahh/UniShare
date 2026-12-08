@@ -59,7 +59,7 @@
 }
 
 @section Styles {
-    <link href="@Url.Content("~/Content/borrowed-items.css")" rel="stylesheet" />
+    <link href="@(Url.Content("~/Content/borrowed-items.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/borrowed-items.css")).Ticks)" rel="stylesheet" />
 }
 
 <div class="bi-page" data-initial="@initial"

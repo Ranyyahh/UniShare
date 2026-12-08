@@ -1,13 +1,13 @@
 :root {
-    color-scheme: light;
-    --page-bg: #f0f3ff;
-    --ink: #171547;
-    --muted: #64748b;
-    --line: #d8ddf0;
-    --input-bg: #f8faff;
-    --accent: #4338ca;
-    --accent-hover: #3730a3;
-    --accent-light: #e0e7ff;
+    color-scheme: dark;
+    --page-bg: #0b1120;
+    --ink: #f1f5f9;
+    --muted: #94a3b8;
+    --line: #334155;
+    --input-bg: #0f172a;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-light: rgba(99, 102, 241, 0.22);
     --font-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
@@ -48,10 +48,10 @@ body.auth-page {
 /* Card Container */
 .auth-card {
     width: 100%;
-    background: #ffffff;
-    border: 1px solid rgba(44, 44, 102, 0.08);
+    background: #131c2e;
+    border: 1px solid #243047;
     border-radius: 20px;
-    box-shadow: 0 16px 40px rgba(34, 42, 91, 0.08), 0 4px 12px rgba(34, 42, 91, 0.04);
+    box-shadow: 0 20px 50px rgba(2, 6, 23, 0.6), 0 4px 14px rgba(2, 6, 23, 0.36);
 }
 
 .login-card {
@@ -70,8 +70,9 @@ body.auth-page {
     margin: 0 auto 16px;
     width: max-content;
     padding: 6px 14px;
-    background: #eef2ff;
-    color: #4338ca;
+    background: rgba(99, 102, 241, 0.16);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    color: #c7d2fe;
     border-radius: 99px;
     font-size: 12px;
     font-weight: 700;
@@ -83,7 +84,7 @@ body.auth-page {
     height: 7px;
     display: inline-block;
     border-radius: 50%;
-    background: #4f46e5;
+    background: #818cf8;
 }
 
 .brand-lockup {
@@ -98,7 +99,7 @@ body.auth-page {
     font-size: 26px;
     font-weight: 800;
     letter-spacing: -.6px;
-    color: #1e1b4b;
+    color: #f8fafc;
 }
 
 .brand-caption {
@@ -106,7 +107,7 @@ body.auth-page {
     text-align: center;
     font-size: 13.5px;
     line-height: 1.5;
-    color: #64748b;
+    color: #94a3b8;
 }
 
 .form-heading {
@@ -123,7 +124,7 @@ body.auth-page {
         line-height: 1.3;
         font-weight: 800;
         letter-spacing: -.4px;
-        color: #171547;
+        color: #f8fafc;
     }
 
 .register-card h1 {
@@ -138,8 +139,9 @@ body.auth-page {
     align-items: center;
     justify-content: center;
     border-radius: 14px;
-    background: #e0e7ff;
-    color: #4338ca;
+    background: rgba(99, 102, 241, 0.18);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    color: #c7d2fe;
 }
 
     .register-heading-icon svg {
@@ -150,7 +152,7 @@ body.auth-page {
 
 .register-subtitle {
     margin: 4px 0 24px;
-    color: #64748b;
+    color: #94a3b8;
     font-size: 14px;
     text-align: center;
 }
@@ -185,13 +187,13 @@ body.auth-page {
         font-size: 13.5px;
         font-weight: 600;
         letter-spacing: .02px;
-        color: #1e1b4b;
+        color: #cbd5e1;
     }
 
 .field-error, .field-validation-error {
     font-size: 12.5px;
     font-weight: 500;
-    color: #e11d48;
+    color: #fda4af;
     text-align: right;
     margin-left: auto;
     white-space: nowrap;
@@ -202,14 +204,14 @@ body.auth-page {
 }
 
 .text-link {
-    color: var(--accent);
+    color: #a5b4fc;
     text-decoration: none;
     font-weight: 600;
 }
 
     .text-link:hover {
         text-decoration: underline;
-        color: var(--accent-hover);
+        color: #c7d2fe;
     }
 
 .input-wrap {
@@ -235,12 +237,12 @@ body.auth-page {
 
         .input-wrap input:focus, .register-form select:focus {
             border-color: #818cf8;
-            background: #ffffff;
-            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+            background: #131c2e;
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.24);
         }
 
         .input-wrap input::placeholder {
-            color: #94a3b8;
+            color: #64748b;
             opacity: 1;
         }
 
@@ -260,14 +262,14 @@ body.auth-page {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #7d7fa4;
+    color: #94a3b8;
     background: transparent;
     cursor: pointer;
     border-radius: 6px;
 }
 
     .visibility-toggle:hover {
-        color: var(--accent);
+        color: #c7d2fe;
     }
 
     .visibility-toggle svg {
@@ -303,10 +305,10 @@ body.auth-page {
     justify-content: center;
     gap: 10px;
     overflow: hidden;
-    border: 1.5px dashed #818cf8;
+    border: 1.5px dashed rgba(129, 140, 248, 0.55);
     border-radius: 12px;
-    background: #f8faff;
-    color: #4338ca;
+    background: #0f172a;
+    color: #c7d2fe;
     font-size: 13.5px;
     font-weight: 600;
     cursor: pointer;
@@ -315,8 +317,8 @@ body.auth-page {
 }
 
     .upload-control:hover {
-        background: #eef2ff;
-        border-color: #6366f1;
+        background: rgba(99, 102, 241, 0.14);
+        border-color: #818cf8;
     }
 
     .upload-control svg {
@@ -341,7 +343,7 @@ body.auth-page {
     gap: 8px;
     margin: 4px 0 20px;
     font-size: 13.5px;
-    color: #475569;
+    color: #cbd5e1;
     cursor: pointer;
 }
 
@@ -404,7 +406,7 @@ body.auth-page {
 .form-footer {
     margin: 20px 0 0;
     text-align: center;
-    color: #64748b;
+    color: #94a3b8;
     font-size: 14px;
 }
 
@@ -414,9 +416,9 @@ body.auth-page {
     padding: 12px 16px;
     margin-bottom: 20px;
     border-radius: 10px;
-    background: #ecfdf5;
-    border: 1px solid #a7f3d0;
-    color: #065f46;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.34);
+    color: #6ee7b7;
 }
 
     .auth-notice strong {
@@ -428,7 +430,7 @@ body.auth-page {
     .auth-notice small {
         display: block;
         font-size: 12.5px;
-        color: #047857;
+        color: #a7f3d0;
     }
 
 .validation-summary-valid {
@@ -436,9 +438,9 @@ body.auth-page {
 }
 
 .auth-alert.error, .validation-summary-errors {
-    color: #b91c1c;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.34);
     border-radius: 12px;
     padding: 12px 16px;
     margin-bottom: 20px;
@@ -447,7 +449,7 @@ body.auth-page {
 }
 
 .text-danger {
-    color: #e11d48;
+    color: #fda4af;
 }
 
 .validation-summary-errors ul {
@@ -479,17 +481,18 @@ body.auth-page {
     height: 64px;
     margin: 0 auto 18px;
     border-radius: 20px;
-    color: #b45309;
-    background: #fef3c7;
+    color: #fcd34d;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.32);
 }
 
 .pending-approval-icon svg { width: 32px; height: 32px; fill: currentColor; }
 .pending-approval-card .portal-badge { margin-bottom: 18px; }
-.pending-approval-card h1 { margin: 0; font: 800 24px/1.3 var(--font-display); letter-spacing: -.4px; }
+.pending-approval-card h1 { margin: 0; font: 800 24px/1.3 var(--font-display); letter-spacing: -.4px; color: #f8fafc; }
 .pending-approval-message { margin: 14px 0 20px; color: var(--muted); font-size: 14px; line-height: 1.7; }
-.pending-approval-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 13px 16px; border: 1px solid #fcd34d; border-radius: 12px; color: #92400e; background: #fffbeb; }
+.pending-approval-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 13px 16px; border: 1px solid rgba(245, 158, 11, 0.34); border-radius: 12px; color: #fcd34d; background: rgba(245, 158, 11, 0.12); }
 .pending-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; }
-.pending-approval-thanks { margin: 18px 0 22px; color: #475569; font-size: 13.5px; line-height: 1.65; }
+.pending-approval-thanks { margin: 18px 0 22px; color: #94a3b8; font-size: 13.5px; line-height: 1.65; }
 .pending-login-button { text-align: center; text-decoration: none; }
 
 .verification-status h1 {
@@ -516,6 +519,212 @@ body.auth-page {
     .pending-approval-card { padding: 30px 22px 26px; }
 }
 
+/* Split layout on Login and Register pages: animated landing hero on the left, form card on the right. */
+body.auth-entry-page {
+    display: block;
+    position: relative;
+    padding: 0;
+    overflow-x: hidden;
+    color: #f8fafc;
+    background: #0b1120;
+}
+
+body.auth-entry-page > .glow {
+    position: fixed;
+    z-index: 0;
+}
+
+.auth-entry-page .auth-shell--split {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: min(100%, 1400px);
+    max-width: none;
+    min-height: 100vh;
+    align-items: center;
+    gap: clamp(24px, 3vw, 48px);
+    margin: 0 auto;
+    padding: 16px 4%;
+}
+
+.auth-entry-page .auth-shell--split.auth-shell--login {
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 460px);
+}
+
+.auth-entry-page .auth-shell--split.auth-shell--register {
+    grid-template-columns: minmax(400px, 1fr) minmax(440px, 600px);
+}
+
+.auth-entry-page .auth-shell--split > .auth-visual {
+    grid-column: 1;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.auth-entry-page .auth-visual .hero-visual {
+    width: 100%;
+    max-width: 620px;
+}
+
+.auth-entry-page .auth-shell--split > .auth-card {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    color: var(--ink);
+}
+
+.auth-entry-page .auth-shell--split.auth-shell--login > .login-card {
+    max-width: 460px;
+    padding: 32px 34px 28px;
+}
+
+.auth-entry-page .login-card .portal-badge {
+    margin-bottom: 12px;
+}
+
+.auth-entry-page .login-card .brand-caption {
+    margin: 4px 0 16px;
+}
+
+.auth-entry-page .login-card .form-heading {
+    margin-bottom: 14px;
+}
+
+.auth-entry-page .login-form > .field-group {
+    margin-bottom: 14px;
+}
+
+.auth-entry-page .login-card .remember-row {
+    margin: 2px 0 14px;
+}
+
+.auth-entry-page .login-card .form-footer {
+    margin-top: 14px;
+}
+
+.auth-entry-page .auth-shell--split.auth-shell--register > .register-card {
+    max-width: 600px;
+    padding: 22px 34px 20px;
+}
+
+.auth-entry-page .register-heading-icon {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 6px;
+    border-radius: 11px;
+}
+
+.auth-entry-page .register-heading-icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.auth-entry-page .register-card h1 {
+    font-size: 20px;
+}
+
+.auth-entry-page .register-subtitle {
+    margin: 2px 0 12px;
+    font-size: 12.5px;
+}
+
+.auth-entry-page .register-form {
+    gap: 9px;
+}
+
+.auth-entry-page .register-form .label-row {
+    margin-bottom: 3px;
+}
+
+.auth-entry-page .register-form .label-row label {
+    font-size: 12.5px;
+}
+
+.auth-entry-page .register-form .input-wrap input,
+.auth-entry-page .register-form select {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 13.5px;
+}
+
+.auth-entry-page .register-form .input-wrap:has(.visibility-toggle) input {
+    padding-right: 44px;
+}
+
+.auth-entry-page .register-form .verification-field {
+    margin: 2px 0;
+}
+
+.auth-entry-page .register-form .upload-control {
+    min-height: 40px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+}
+
+.auth-entry-page .register-form .primary-button {
+    height: 40px;
+    margin-top: 2px;
+    font-size: 14px;
+}
+
+.auth-entry-page .register-form .form-footer {
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+@media (max-width: 1024px) {
+    .auth-entry-page .auth-shell--split,
+    .auth-entry-page .auth-shell--split.auth-shell--login,
+    .auth-entry-page .auth-shell--split.auth-shell--register {
+        grid-template-columns: minmax(0, 1fr);
+        align-content: start;
+        gap: 36px;
+        padding: 28px 5% 44px;
+    }
+
+    .auth-entry-page .auth-shell--split > .auth-card {
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: center;
+    }
+
+    .auth-entry-page .auth-shell--split.auth-shell--login > .login-card {
+        max-width: 480px;
+    }
+
+    .auth-entry-page .auth-shell--split.auth-shell--register > .register-card {
+        max-width: 680px;
+    }
+
+    .auth-entry-page .auth-shell--split > .auth-visual {
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: center;
+        max-width: 600px;
+    }
+}
+
+@media (max-width: 640px) {
+    .auth-entry-page .auth-shell--split,
+    .auth-entry-page .auth-shell--split.auth-shell--login,
+    .auth-entry-page .auth-shell--split.auth-shell--register {
+        padding: 20px 14px 32px;
+        gap: 28px;
+    }
+
+    .auth-entry-page .auth-visual .hero-visual {
+        height: 360px;
+    }
+}
+
 .status-panel {
     margin: 16px 0;
     padding: 18px;
@@ -525,21 +734,21 @@ body.auth-page {
 }
 
     .status-panel.approved {
-        background: #ecfdf5;
-        color: #065f46;
-        border: 1px solid #a7f3d0;
+        background: rgba(16, 185, 129, 0.14);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.34);
     }
 
     .status-panel.pending {
-        background: #fffbeb;
-        color: #92400e;
-        border: 1px solid #fde68a;
+        background: rgba(245, 158, 11, 0.14);
+        color: #fcd34d;
+        border: 1px solid rgba(245, 158, 11, 0.34);
     }
 
     .status-panel.rejected {
-        background: #fef2f2;
-        color: #991b1b;
-        border: 1px solid #fecaca;
+        background: rgba(239, 68, 68, 0.14);
+        color: #fca5a5;
+        border: 1px solid rgba(239, 68, 68, 0.34);
     }
 
 .status-link {
@@ -566,9 +775,10 @@ body.auth-page {
     max-width: calc(100vw - 32px);
     padding: 12px 20px;
     border-radius: 99px;
-    background: #1e1b4b;
-    color: #ffffff;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+    background: #19243a;
+    border: 1px solid #334155;
+    color: #f8fafc;
+    box-shadow: 0 14px 32px rgba(2, 6, 23, 0.55);
     font-size: 14px;
     opacity: 0;
     transform: translate(-50%, 10px);

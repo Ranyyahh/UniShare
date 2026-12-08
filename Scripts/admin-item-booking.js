@@ -129,11 +129,56 @@
                 '</tr>';
         }
 
-        // Render whole table
+        // Render whole table + live status tabs
+        var statusTabBar = null;
+        function ensureStatusTabs() {
+            if (statusTabBar) return statusTabBar;
+            var toolbar = page.querySelector(".aib-toolbar");
+            if (!toolbar) return null;
+            statusTabBar = document.createElement("div");
+            statusTabBar.className = "aib-status-tabs";
+            statusTabBar.setAttribute("role", "tablist");
+            statusTabBar.setAttribute("aria-label", "Listing moderation status filter");
+            toolbar.appendChild(statusTabBar);
+            statusTabBar.addEventListener("click", function (e) {
+                var tab = e.target.closest("[data-aib-tab]");
+                if (!tab || !statusSelect) return;
+                statusSelect.value = tab.getAttribute("data-aib-tab");
+                applyFilters();
+                syncStatusTabs();
+            });
+            return statusTabBar;
+        }
+
+        function syncStatusTabs() {
+            var bar = ensureStatusTabs();
+            if (!bar) return;
+            var rows = page.querySelectorAll("[data-aib-row]");
+            var counts = { all: rows.length, pending: 0, approved: 0, rejected: 0 };
+            rows.forEach(function (r) {
+                var st = (r.dataset.status || "").toLowerCase();
+                if (counts[st] !== undefined) counts[st]++;
+            });
+            var current = (statusSelect ? statusSelect.value : "all").toLowerCase() || "all";
+            var defs = [
+                { key: "all", label: "All" },
+                { key: "pending", label: "Pending" },
+                { key: "approved", label: "Approved" },
+                { key: "rejected", label: "Rejected" }
+            ];
+            bar.innerHTML = defs.map(function (d) {
+                return '<button type="button" role="tab" class="aib-status-tab' + (current === d.key ? " is-active" : "") + '" data-aib-tab="' + d.key + '">' +
+                    '<span>' + d.label + '</span>' +
+                    '<span class="aib-status-tab__count">' + counts[d.key] + '</span>' +
+                    '</button>';
+            }).join("");
+        }
+
         function renderTable(items) {
             if (!tableBody) return;
             tableBody.innerHTML = items.map(buildRow).join("");
             wireRowEvents();
+            syncStatusTabs();
         }
 
         // Update KPIs
@@ -189,7 +234,7 @@
 
         if (searchInput) searchInput.addEventListener("input", applyFilters);
         if (categorySelect) categorySelect.addEventListener("change", applyFilters);
-        if (statusSelect) statusSelect.addEventListener("change", applyFilters);
+        if (statusSelect) statusSelect.addEventListener("change", function () { applyFilters(); syncStatusTabs(); });
         if (availabilitySelect) availabilitySelect.addEventListener("change", applyFilters);
 
         if (btnResetFilters) {
@@ -200,6 +245,7 @@
                 if (statusSelect) statusSelect.value = "all";
                 if (availabilitySelect) availabilitySelect.value = "all";
                 applyFilters();
+                syncStatusTabs();
             });
         }
 
@@ -372,6 +418,7 @@
                         updateRowStatusPill(row, "approved");
                         updateRowActivePill(row, "active");
                         populateDossier(row);
+                        syncStatusTabs();
                         applyFilters();
                         showNotice(data.message, false);
                     })
@@ -407,6 +454,7 @@
                         updateRowStatusPill(row, "rejected");
                         updateRowActivePill(row, "inactive");
                         populateDossier(row);
+                        syncStatusTabs();
                         applyFilters();
                         showNotice(data.message, false);
                     })

@@ -1,77 +1,293 @@
 @model UniShare.Models.AdminDashboardViewModel
 @{
-    ViewBag.Title = "Admin Dashboard";
+    ViewBag.Title = "Admin Overview";
     ViewBag.ShowAdminSidebar = true;
-    Layout = "~/Views/Shared/_Layout.cshtml";
+    Func<string, string> assetVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+    var totalUrgentCount = Model.PendingItemApprovals + Model.PendingUserApprovals + Model.BookingsOverdue + Model.OpenDisputes + Model.PendingNoShowReports;
+    var verificationPct = Model.RegisteredUsers > 0 ? Math.Round((double)Model.VerifiedUsers * 100.0 / Model.RegisteredUsers) : 0;
 }
-@section Styles { <link rel="stylesheet" href="@Url.Content("~/Content/admin-accountability.css")" /> }
 
-<main class="aa-page">
-    <header class="aa-page-head">
-        <div><h1>Platform activity</h1><p>Review rentals, incoming reports, account actions, and recent administrator activity.</p></div>
+@section Styles {
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-dashboard.css")" />
+}
+
+<section class="ad-shell"
+         id="adExecutiveDashboard"
+         data-analytics-url="@Url.Action("Data", "AdminReportsAnalytics")"
+         data-listings-url="@Url.Action("GetListings", "AdminItemBooking")"
+         data-students-url="@Url.Action("GetStudents", "AdminStudentVerification")"
+         data-listings-page="@Url.Action("Index", "AdminItemBooking")"
+         data-students-page="@Url.Action("Index", "AdminStudentVerification")"
+         data-bk-pending="@Model.BookingsPending"
+         data-bk-accepted="@Model.BookingsAccepted"
+         data-bk-ongoing="@(Model.BookingsOngoing + Model.BookingsReturnRequested)"
+         data-bk-completed="@Model.BookingsCompleted"
+         data-bk-overdue="@Model.BookingsOverdue"
+         data-bk-cancelled="@Model.BookingsCancelled">
+
+    <header class="ad-header">
+        <div>
+            <p class="ad-header__eyebrow">UniShare Operations Center</p>
+            <h1 class="ad-header__title">Platform Overview</h1>
+            <p class="ad-header__sub">Real-time rental volume, moderation queues, verification metrics, and marketplace status across Quezon City University.</p>
+        </div>
+        <div class="ad-header__actions">
+            <div class="ad-segmented" role="group" aria-label="Timeframe filter">
+                <button type="button" class="ad-segmented__btn" data-ad-range="7d">7D</button>
+                <button type="button" class="ad-segmented__btn is-active" data-ad-range="30d">30D</button>
+                <button type="button" class="ad-segmented__btn" data-ad-range="90d">90D</button>
+                <button type="button" class="ad-segmented__btn" data-ad-range="all">All Time</button>
+            </div>
+            <button type="button" class="ad-refresh-btn" id="adRefreshBtn">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+                <span>Refresh</span>
+            </button>
+        </div>
     </header>
-    @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Dashboard data is unavailable. Check the database connection.</div> }
-    <section class="aa-stats" aria-label="Platform summary">
-        <article class="aa-stat" data-metric="verified-users">
-            <span>Verified users</span>
-            <strong>@Model.VerifiedUsers</strong>
-            <a href="@Url.Action("Index", "UserManagement")">Open directory →</a>
-        </article>
-        <article class="aa-stat" data-metric="items">
-            <span>Total listed items</span>
-            <strong>@Model.TotalListedItems</strong>
-            <a href="@Url.Action("Index", "AdminItemBooking")">Monitor items →</a>
-        </article>
-        <article class="aa-stat aa-stat--warn" data-metric="pending-approvals">
-            <span>Pending approvals</span>
-            <strong>@Model.PendingApprovals</strong>
-            <div class="aa-actions" style="margin-top:auto">
-                <a href="@Url.Action("Index", "AdminStudentVerification")" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">Students →</a>
-                <a href="@Url.Action("Index", "AdminItemBooking")" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">Items →</a>
+
+    @* Tier 1: Urgent Action Banner / Alert Strip *@
+    @if (totalUrgentCount > 0)
+    {
+        <aside class="ad-alert-strip" id="adUrgentBanner" role="region" aria-label="Urgent moderation alerts">
+            <div class="ad-alert-strip__left">
+                <div class="ad-alert-strip__icon" aria-hidden="true">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><path d="M12 9v4M12 17h.01" /></svg>
+                </div>
+                <div>
+                    <p class="ad-alert-strip__title">@totalUrgentCount urgent items require administrator review</p>
+                    <p class="ad-alert-strip__desc">Jump directly into pending queues, overdue bookings, or open campus disputes.</p>
+                </div>
             </div>
-        </article>
-        <article class="aa-stat" data-metric="bookings">
-            <span>Bookings</span>
-            <strong>@Model.TotalTrackedBookings</strong>
-            <a href="@Url.Action("Index", "AdminItemBooking")">Monitor bookings →</a>
-        </article>
-        <article class="aa-stat" data-metric="rentals">
-            <span>Rentals</span>
-            <strong>@Model.TotalTrackedRentals</strong>
-            <a href="@Url.Action("Index", "AdminReportsAnalytics")">View analytics →</a>
-        </article>
-        <article class="aa-stat" data-metric="payments">
-            <span>Payments</span>
-            <strong>@Model.TotalTrackedPayments</strong>
-            <a href="@Url.Action("Index", "TransactionPaymentRecords")">View payments →</a>
-        </article>
-        <article class="aa-stat aa-stat--warn" data-metric="disputes">
-            <span>Disputes</span>
-            <strong>@Model.TotalDisputes</strong>
-            <a href="@Url.Action("Index", "DisputeManagement")">Review disputes →</a>
-        </article>
-        <article class="aa-stat aa-stat--warn" data-metric="reported-concerns">
-            <span>Reported concerns</span>
-            <strong>@Model.TotalReportedConcerns</strong>
-            <div class="aa-actions" style="margin-top:auto">
-                <a href="@Url.Action("Index", "NoShowReports")" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">No-shows →</a>
-                <a href="@Url.Action("Index", "RatingsReviews", new { filter = "reported" })" style="color:#5b3bc4;font-size:12px;font-weight:700;text-decoration:none">Reviews →</a>
+            <div class="ad-alert-strip__pills">
+                @if (Model.PendingItemApprovals > 0)
+                {
+                    <a class="ad-urgent-pill ad-urgent-pill--amber" href="@Url.Action("Index", "AdminItemBooking")">
+                        <span class="ad-urgent-pill__dot" aria-hidden="true"></span>
+                        <span>@Model.PendingItemApprovals Listings Pending</span>
+                    </a>
+                }
+                @if (Model.PendingUserApprovals > 0)
+                {
+                    <a class="ad-urgent-pill ad-urgent-pill--cyan" href="@Url.Action("Index", "AdminStudentVerification")">
+                        <span class="ad-urgent-pill__dot" aria-hidden="true"></span>
+                        <span>@Model.PendingUserApprovals Student IDs Awaiting</span>
+                    </a>
+                }
+                @if (Model.BookingsOverdue > 0)
+                {
+                    <a class="ad-urgent-pill ad-urgent-pill--rose" href="@Url.Action("Index", "AdminReportsAnalytics")">
+                        <span class="ad-urgent-pill__dot" aria-hidden="true"></span>
+                        <span>@Model.BookingsOverdue Overdue Returns</span>
+                    </a>
+                }
+                @if (Model.OpenDisputes > 0)
+                {
+                    <a class="ad-urgent-pill ad-urgent-pill--rose" href="@Url.Action("Index", "DisputeManagement")">
+                        <span class="ad-urgent-pill__dot" aria-hidden="true"></span>
+                        <span>@Model.OpenDisputes Open Disputes</span>
+                    </a>
+                }
+                @if (Model.PendingNoShowReports > 0)
+                {
+                    <a class="ad-urgent-pill ad-urgent-pill--amber" href="@Url.Action("Index", "NoShowReports")">
+                        <span class="ad-urgent-pill__dot" aria-hidden="true"></span>
+                        <span>@Model.PendingNoShowReports No-Show Reports</span>
+                    </a>
+                }
+                <button type="button" class="ad-alert-strip__dismiss" data-ad-dismiss-alert aria-label="Dismiss urgent alert strip">&times;</button>
             </div>
+        </aside>
+    }
+
+    @* Tier 2: Executive KPI Row *@
+    <section class="ad-kpi-grid" aria-label="Executive KPIs">
+        <a class="ad-kpi-card ad-kpi-card--emerald" href="@Url.Action("Index", "AdminReportsAnalytics")">
+            <div class="ad-kpi-card__top">
+                <span class="ad-kpi-card__label">Gross Rental Volume</span>
+                <span class="ad-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 8h12M6 13h6a4 4 0 0 0 0-8H8v16" /></svg>
+                </span>
+            </div>
+            <p class="ad-kpi-card__value" id="adGrossVolumeValue">&#8369;0.00</p>
+            <div class="ad-kpi-card__meta" id="adGrossVolumeMeta">
+                <span class="ad-badge-pill ad-badge-pill--emerald">Loading...</span>
+                <span>Selected period volume</span>
+            </div>
+        </a>
+
+        <a class="ad-kpi-card ad-kpi-card--cyan" href="@Url.Action("Index", "AdminReportsAnalytics")">
+            <div class="ad-kpi-card__top">
+                <span class="ad-kpi-card__label">Active &amp; Ongoing Rentals</span>
+                <span class="ad-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                </span>
+            </div>
+            <p class="ad-kpi-card__value">@Model.ActiveBookings.ToString("N0")</p>
+            <div class="ad-kpi-card__meta">
+                @if (Model.BookingsOverdue > 0)
+                {
+                    <span class="ad-badge-pill ad-badge-pill--rose">@Model.BookingsOverdue Overdue</span>
+                }
+                else
+                {
+                    <span class="ad-badge-pill ad-badge-pill--cyan">@Model.BookingsCompleted.ToString("N0") Completed</span>
+                }
+                <span>of @Model.TotalTrackedBookings.ToString("N0") tracked</span>
+            </div>
+        </a>
+
+        <a class="ad-kpi-card ad-kpi-card--amber" href="@Url.Action("Index", "AdminItemBooking")">
+            <div class="ad-kpi-card__top">
+                <span class="ad-kpi-card__label">Pending Moderation Queue</span>
+                <span class="ad-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+                </span>
+            </div>
+            <p class="ad-kpi-card__value">@Model.PendingApprovals.ToString("N0")</p>
+            <div class="ad-kpi-card__meta">
+                <span class="ad-badge-pill ad-badge-pill--amber">@Model.PendingItemApprovals Items</span>
+                <span>@Model.PendingUserApprovals Students awaiting</span>
+            </div>
+        </a>
+
+        <a class="ad-kpi-card ad-kpi-card--blue" href="@Url.Action("Index", "UserManagement")">
+            <div class="ad-kpi-card__top">
+                <span class="ad-kpi-card__label">Verified Students</span>
+                <span class="ad-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="m16 11 2 2 4-4" /></svg>
+                </span>
+            </div>
+            <p class="ad-kpi-card__value">@Model.VerifiedUsers.ToString("N0")</p>
+            <div class="ad-kpi-card__meta">
+                <span class="ad-badge-pill ad-badge-pill--blue">@verificationPct% Verified</span>
+                <span>of @Model.RegisteredUsers.ToString("N0") registered</span>
+            </div>
+        </a>
+
+        <a class="ad-kpi-card ad-kpi-card--rose" href="@Url.Action("Index", "DisputeManagement")">
+            <div class="ad-kpi-card__top">
+                <span class="ad-kpi-card__label">Open Disputes &amp; Concerns</span>
+                <span class="ad-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" /><path d="M12 8v4M12 16h.01" /></svg>
+                </span>
+            </div>
+            <p class="ad-kpi-card__value">@Model.TotalReportedConcerns.ToString("N0")</p>
+            <div class="ad-kpi-card__meta">
+                <span class="ad-badge-pill ad-badge-pill--rose">@Model.OpenDisputes Disputes</span>
+                <span>@Model.ActiveRestrictions Restricted accounts</span>
+            </div>
+        </a>
+    </section>
+
+    @* Tier 3: 2-Column Bento Visualization Grid *@
+    <section class="ad-bento-charts" aria-label="Operational analytics charts">
+        <article class="ad-card">
+            <div class="ad-card__head">
+                <div>
+                    <h2 class="ad-card__title">Rentals &amp; Revenue Overview</h2>
+                    <p class="ad-card__sub" id="adBarChartSub">Rental volume &amp; gross PHP revenue grouped by marketplace category</p>
+                </div>
+                <div class="ad-segmented" role="group" aria-label="Bar chart view mode">
+                    <button type="button" class="ad-segmented__btn is-active" data-ad-bar-mode="category">By Category</button>
+                    <button type="button" class="ad-segmented__btn" data-ad-bar-mode="timeline">Over Time</button>
+                </div>
+            </div>
+            <div class="ad-chart-stage" id="adBarChartStage"></div>
         </article>
-        <article class="aa-stat aa-stat--danger" data-metric="active-restrictions">
-            <span>Active restrictions</span>
-            <strong>@Model.ActiveRestrictions</strong>
-            <a href="@Url.Action("Index", "AccountRestriction")">Manage restrictions →</a>
+
+        <article class="ad-card">
+            <div class="ad-card__head">
+                <div>
+                    <h2 class="ad-card__title">Status Distribution</h2>
+                    <p class="ad-card__sub">Breakdown across bookings and catalog moderation states</p>
+                </div>
+                <div class="ad-segmented" role="group" aria-label="Donut chart domain">
+                    <button type="button" class="ad-segmented__btn is-active" data-ad-donut-mode="rentals">Bookings</button>
+                    <button type="button" class="ad-segmented__btn" data-ad-donut-mode="listings">Listings</button>
+                </div>
+            </div>
+            <div class="ad-chart-stage ad-chart-stage--donut" id="adDonutStage"></div>
+            <div class="ad-donut-legend" id="adDonutLegend"></div>
         </article>
     </section>
-    <section class="aa-panel">
-        <div class="aa-panel__head"><div><h2>Recent activity</h2><p>Recorded reports, reviews, and administrator decisions.</p></div><a class="aa-button aa-button--quiet" href="@Url.Action("Index", "AuditLogs")">Open audit log</a></div>
-        @if (Model.RecentActivity == null || Model.RecentActivity.Count == 0) { <p class="aa-empty">No activity has been recorded yet.</p> }
-        else
-        {
-            <div class="aa-table-wrap"><table class="aa-table"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Record</th><th>Details</th></tr></thead><tbody>
-            @foreach (var row in Model.RecentActivity) { <tr><td>@row.CreatedAt.ToString("MMM d, yyyy h:mm tt")</td><td>@row.ActorName</td><td>@row.Action.Replace('_', ' ')</td><td>@row.EntityType @row.EntityId</td><td class="aa-wrap">@row.Summary</td></tr> }
-            </tbody></table></div>
-        }
+
+    @* Tier 4: Top Rented Items / Top Lenders Leaderboard + Live Moderation & Audit Feed *@
+    <section class="ad-bento-insights" aria-label="Leaderboards and moderation queue">
+        <article class="ad-card">
+            <div class="ad-card__head">
+                <div>
+                    <h2 class="ad-card__title">Marketplace Leaderboard</h2>
+                    <p class="ad-card__sub">Top performing items and reliable student lenders</p>
+                </div>
+                <div class="ad-segmented" role="group" aria-label="Leaderboard view">
+                    <button type="button" class="ad-segmented__btn is-active" data-ad-lb-tab="items">Top Items</button>
+                    <button type="button" class="ad-segmented__btn" data-ad-lb-tab="lenders">Top Lenders</button>
+                </div>
+            </div>
+            <div class="ad-list" id="adLeaderboardList"></div>
+            <div class="ad-card__footer">
+                <span class="ad-card__sub">@Model.ApprovedItems.ToString("N0") approved of @Model.TotalListedItems.ToString("N0") total catalog listings</span>
+                <a class="ad-link-more" href="@Url.Action("Index", "AdminReportsAnalytics")">Full Analytics &rarr;</a>
+            </div>
+        </article>
+
+        <article class="ad-card">
+            <div class="ad-card__head">
+                <div>
+                    <h2 class="ad-card__title">Moderation &amp; Activity Feed</h2>
+                    <p class="ad-card__sub">Quick-review pending submissions or recent admin actions</p>
+                </div>
+                <div class="ad-segmented" role="group" aria-label="Feed switcher">
+                    <button type="button" class="ad-segmented__btn is-active" data-ad-feed-tab="moderation">Pending Queue</button>
+                    <button type="button" class="ad-segmented__btn" data-ad-feed-tab="audit">Audit Log</button>
+                </div>
+            </div>
+
+            <div class="ad-list" id="adModerationQueueList"></div>
+
+            <div class="ad-list" id="adAuditFeedList" hidden>
+                @if (Model.RecentActivity != null && Model.RecentActivity.Any())
+                {
+                    foreach (var log in Model.RecentActivity.Take(6))
+                    {
+                        <div class="ad-list-item">
+                            <div class="ad-list-item__left">
+                                <div class="ad-thumb">@((!string.IsNullOrWhiteSpace(log.ActorName) ? log.ActorName.Substring(0, 1).ToUpperInvariant() : "A"))</div>
+                                <div class="ad-list-item__meta">
+                                    <p class="ad-list-item__title">@log.Summary</p>
+                                    <p class="ad-list-item__sub">@log.ActorName &middot; @log.EntityType @(!string.IsNullOrEmpty(log.EntityId) ? "#" + log.EntityId : "")</p>
+                                </div>
+                            </div>
+                            <div class="ad-list-item__right">
+                                <span class="aa-status aa-status--active">@log.Action</span>
+                                <span class="ad-list-item__hint">@log.CreatedAt.ToString("MMM dd, HH:mm")</span>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="ad-chart-empty">
+                        <strong>No recent audit activity</strong>
+                        <span>Administrative actions and moderation approvals will appear here.</span>
+                    </div>
+                }
+            </div>
+
+            <div class="ad-card__footer">
+                <span class="ad-card__sub">@Model.ResolvedDisputes.ToString("N0") disputes resolved &middot; @Model.ReportedReviews.ToString("N0") flagged reviews</span>
+                <a class="ad-link-more" href="@Url.Action("Index", "AuditLogs")">View Audit Logs &rarr;</a>
+            </div>
+        </article>
     </section>
-</main>
+</section>
+
+@section scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script src="@assetVer("~/Scripts/admin-dashboard.js")"></script>
+}

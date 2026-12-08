@@ -1,6 +1,6 @@
 @model System.Collections.Generic.IList<UniShare.Models.AuditLogRowViewModel>
 @{ ViewBag.Title = "Audit Logs"; ViewBag.ShowAdminSidebar = true; }
-@section Styles { <link rel="stylesheet" href="@Url.Content("~/Content/admin-accountability.css")" /> }
+@section Styles { <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
 <main class="aa-page">
     <header class="aa-page-head"><div><h1>Audit logs</h1><p>Review important system events and administrator decisions recorded across the platform.</p></div></header>
     @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Audit records are unavailable. Check the database connection.</div> }

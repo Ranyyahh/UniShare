@@ -1,7 +1,7 @@
 @model UniShare.Models.AccountRestrictionPageViewModel
 @{ ViewBag.Title = "Restriction History"; ViewBag.ShowAdminSidebar = true; }
 @section Styles {
-    <link rel="stylesheet" href="@Url.Content("~/Content/admin-accountability.css")" /> }
+    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
 <main class="aa-page">
     <header class="aa-page-head"><div><h1>Restriction History</h1><p>Review warnings, suspensions, bans, and revoked account actions.</p></div></header>
     @if (TempData["Success"] != null)

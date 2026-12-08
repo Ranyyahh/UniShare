@@ -4,7 +4,9 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
 }
 
-<link rel="stylesheet" href="~/Content/MyRentals.css" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/MyRentals.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyRentals.css")).Ticks)" />
+}
 
 <div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
     @Html.AntiForgeryToken()
@@ -16,7 +18,7 @@
         </div>
         <div class="my-rentals-header__actions">
         <button type="button" id="btnRentalHistory" class="my-rentals-btn-history" aria-haspopup="dialog" aria-controls="myRentalsHistoryModal">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/><circle cx="18" cy="17" r="4" fill="white"/><path d="M18 15v2l1.5 1"/></svg>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M8 9h2"/><circle cx="18" cy="17" r="4" fill="#19243a"/><path d="M18 15v2l1.5 1"/></svg>
             <span>History</span>
         </button>
         <button type="button"

@@ -15,35 +15,68 @@
             extend: {
                 fontFamily: { sans: ['"Plus Jakarta Sans"', 'sans-serif'] },
                 colors: {
-                    brand: { 50: '#eef2ff', 100: '#e0e7ff', 600: '#2d3282', 700: '#24276b', DEFAULT: '#26297a' },
-                    surface: '#f6f7fb'
+                    brand: { 50: '#1e1b4b', 100: '#312e81', 300: '#93c5fd', 400: '#60a5fa', 500: '#3b82f6', 600: '#4f46e5', 700: '#4338ca', DEFAULT: '#4f46e5' },
+                    surface: '#0b1120'
                 }
             }
         }
     };
 </script>
+<style>
+    /* Dark-mode mappings for server-generated Tailwind semantic utility classes inside Dashboard */
+    .dashboard-page .bg-blue-50 { background-color: rgba(59, 130, 246, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.25); }
+    .dashboard-page .bg-sky-50 { background-color: rgba(14, 165, 233, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(14, 165, 233, 0.25); }
+    .dashboard-page .bg-indigo-50 { background-color: rgba(79, 70, 229, 0.16) !important; box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.28); }
+    .dashboard-page .bg-violet-50 { background-color: rgba(139, 92, 246, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.26); }
+    .dashboard-page .bg-purple-50 { background-color: rgba(168, 85, 247, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(168, 85, 247, 0.26); }
+    .dashboard-page .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25); }
+    .dashboard-page .bg-amber-50 { background-color: rgba(245, 158, 11, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.25); }
+    .dashboard-page .bg-orange-50 { background-color: rgba(249, 115, 22, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.25); }
+    .dashboard-page .bg-rose-50,
+    .dashboard-page .bg-red-50 { background-color: rgba(239, 68, 68, 0.14) !important; box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.25); }
+    .dashboard-page .bg-slate-100 { background-color: #1e293b !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+    .dashboard-page .text-blue-600,
+    .dashboard-page .text-blue-700 { color: #93c5fd !important; }
+    .dashboard-page .text-sky-600,
+    .dashboard-page .text-sky-700 { color: #7dd3fc !important; }
+    .dashboard-page .text-indigo-600,
+    .dashboard-page .text-indigo-700 { color: #a5b4fc !important; }
+    .dashboard-page .text-violet-600,
+    .dashboard-page .text-violet-700 { color: #c4b5fd !important; }
+    .dashboard-page .text-purple-600,
+    .dashboard-page .text-purple-700 { color: #d8b4fe !important; }
+    .dashboard-page .text-emerald-600,
+    .dashboard-page .text-emerald-700 { color: #6ee7b7 !important; }
+    .dashboard-page .text-amber-600,
+    .dashboard-page .text-amber-700 { color: #fcd34d !important; }
+    .dashboard-page .text-orange-600,
+    .dashboard-page .text-orange-700 { color: #fdba74 !important; }
+    .dashboard-page .text-rose-600,
+    .dashboard-page .text-red-600 { color: #fca5a5 !important; }
+    .dashboard-page .text-slate-700 { color: #cbd5e1 !important; }
+</style>
 
-<div class="dashboard-page marketplace-dashboard-canvas font-sans bg-[#f6f8fc] text-slate-800 antialiased min-h-screen p-4 sm:p-6 md:p-8 lg:p-10 selection:bg-indigo-100 selection:text-indigo-900">
+<div class="dashboard-page marketplace-dashboard-canvas font-sans bg-[#0b1120] text-slate-300 antialiased min-h-screen p-4 sm:p-6 md:p-8 lg:p-10 selection:bg-blue-500/30 selection:text-slate-50">
     <main class="max-w-[1760px] mx-auto space-y-8 text-base">
 
         @* ===== Top header row ===== *@
         <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
 
             @* Welcome hero *@
-            <div class="lg:col-span-12 bg-white rounded-2xl border border-slate-200/80 p-8 sm:p-10 flex flex-col justify-between shadow-[0_2px_8px_-2px_rgba(0,0,0,0.03)]">
-                <div class="max-w-2xl">
-                    <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">Welcome back, @Model.UserName!</h1>
-                    <p class="mt-4 text-slate-600 text-base sm:text-lg leading-relaxed">
+            <div class="lg:col-span-12 relative overflow-hidden bg-[#151e32] rounded-2xl border border-white/[0.07] p-8 sm:p-10 flex flex-col justify-between shadow-[0_8px_24px_-6px_rgba(2,6,23,0.45),inset_0_1px_0_rgba(255,255,255,0.04)]">
+                <div class="relative max-w-2xl">
+                    <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-50">Welcome back, @Model.UserName!</h1>
+                    <p class="mt-4 text-slate-400 text-base sm:text-lg leading-relaxed">
                         Browse student listings, compare rental details, and coordinate handovers using the location and schedule provided by each owner.
                     </p>
                 </div>
-                <div class="mt-8 flex flex-wrap items-center gap-3.5">
-                    <a href="@Url.Action("Index", "BrowseItems")" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-brand text-white font-semibold text-sm hover:bg-opacity-95 transition-all shadow-sm shadow-indigo-900/10 active:scale-[0.98]">
+                <div class="relative mt-8 flex flex-wrap items-center gap-3.5">
+                    <a href="@Url.Action("Index", "BrowseItems")" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#4f46e5] text-white font-semibold text-sm hover:bg-[#4338ca] transition-all duration-200 shadow-lg shadow-blue-950/40 ring-1 ring-inset ring-blue-400/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]">
                         <i data-lucide="search" class="w-4 h-4 stroke-[2.5]"></i>
                         <span>Browse Items</span>
                     </a>
-                    <a href="@Url.Action("Create", "MyListings")" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition-all active:scale-[0.98]">
-                        <i data-lucide="plus-square" class="w-4 h-4 stroke-[2.2] text-slate-600"></i>
+                    <a href="@Url.Action("Create", "MyListings")" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#1e293b] border border-slate-700/80 text-slate-200 font-semibold text-sm hover:bg-slate-700/80 hover:border-blue-500/40 hover:text-white transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-[0.98]">
+                        <i data-lucide="plus-square" class="w-4 h-4 stroke-[2.2] text-blue-400"></i>
                         <span>List an Item</span>
                     </a>
                 </div>
@@ -55,24 +88,24 @@
         <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             @foreach (var metric in Model.Metrics)
             {
-                <div class="dashboard-metric-card bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-col justify-between h-44 shadow-[0_2px_6px_-2px_rgba(0,0,0,0.02)]">
-                    <div>
+                <div class="dashboard-metric-card relative overflow-hidden bg-[#151e32] rounded-2xl border border-white/[0.07] p-5 flex flex-col justify-between h-44 shadow-[0_8px_24px_-6px_rgba(2,6,23,0.42),inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-500/40 hover:shadow-lg hover:shadow-blue-950/40">
+                    <div class="relative">
                         <div class="flex items-center justify-between">
-                            <span class="text-xs font-semibold text-slate-500 tracking-wide">@metric.Title</span>
-                            <div class="w-8 h-8 rounded-xl @metric.TintClasses flex items-center justify-center">
+                            <span class="text-xs font-semibold text-slate-400 tracking-wide">@metric.Title</span>
+                            <div class="w-9 h-9 rounded-xl @metric.TintClasses flex items-center justify-center">
                                 <i data-lucide="@metric.IconName" class="w-4 h-4 stroke-[2.2]"></i>
                             </div>
                         </div>
-                        <div class="text-3xl font-extrabold text-slate-900 mt-2">@metric.Value</div>
+                        <div class="text-3xl font-extrabold tabular-nums tracking-tight text-slate-50 mt-2">@metric.Value</div>
                     </div>
-                    <div>
+                    <div class="relative">
                         @if (!string.IsNullOrEmpty(metric.Footnote))
                         {
                             <span class="text-[11px] text-slate-400 font-medium">@metric.Footnote</span>
                         }
                         else if (!string.IsNullOrEmpty(metric.LinkText))
                         {
-                            <a href="@metric.LinkUrl" class="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1">@metric.LinkText</a>
+                            <a href="@metric.LinkUrl" class="text-xs font-semibold text-blue-400 hover:text-blue-300 transition inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">@metric.LinkText</a>
                         }
                     </div>
                 </div>
@@ -81,23 +114,23 @@
 
         @* ===== Browse by category ===== *@
         <section>
-            <h2 class="text-xl font-extrabold text-slate-900 mb-5">Browse by Category</h2>
+            <h2 class="text-xl font-extrabold tracking-tight text-slate-50 mb-5">Browse by Category</h2>
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-4">
                 @foreach (var category in Model.Categories)
                 {
-                    <a href="@(string.IsNullOrEmpty(category.Url) || category.Url == "#" ? Url.Action("Index", "BrowseItems", new { category = category.Name }) : category.Url)" class="dashboard-category-card bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-col justify-between h-48 hover:shadow-md hover:border-slate-300 transition">
+                    <a href="@(string.IsNullOrEmpty(category.Url) || category.Url == "#" ? Url.Action("Index", "BrowseItems", new { category = category.Name }) : category.Url)" class="dashboard-category-card group bg-[#151e32] rounded-2xl border border-white/[0.07] p-5 flex flex-col justify-between h-48 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-500/40 hover:shadow-lg hover:shadow-blue-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
                         <div>
-                            <div class="dashboard-category-visual @category.TintClasses">
+                            <div class="dashboard-category-visual ring-1 ring-inset ring-white/[0.08] transition-transform duration-200 group-hover:scale-105 @category.TintClasses">
                                 @if (!string.IsNullOrWhiteSpace(category.ImageUrl))
                                 { <img src="@Url.Content(category.ImageUrl)" alt="" loading="lazy" /> }
                                 else
                                 { <i data-lucide="@category.IconName" aria-hidden="true"></i> }
                             </div>
-                            <h3 class="font-bold text-slate-900 mt-4 text-base">@category.Name</h3>
-                            <p class="text-xs text-slate-500 mt-1 line-clamp-1">@category.Description</p>
+                            <h3 class="font-bold tracking-tight text-slate-50 mt-4 text-base group-hover:text-blue-300 transition-colors">@category.Name</h3>
+                            <p class="text-xs text-slate-400 mt-1 line-clamp-1">@category.Description</p>
                         </div>
                         <div>
-                            <span class="inline-block text-[11px] font-bold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-100">
+                            <span class="inline-block tabular-nums text-[11px] font-semibold text-blue-300 bg-blue-500/15 px-2.5 py-1 rounded-full ring-1 ring-inset ring-blue-500/30">
                                 @category.AvailableCount available
                             </span>
                         </div>
@@ -108,36 +141,36 @@
 
         @* ===== Featured items ===== *@
         <section>
-            <h2 class="text-xl font-extrabold text-slate-900 mb-5">Featured Items</h2>
+            <h2 class="text-xl font-extrabold tracking-tight text-slate-50 mb-5">Featured Items</h2>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                 @foreach (var item in Model.FeaturedItems)
                 {
-                    <article class="dashboard-featured-card bg-white rounded-2xl border border-slate-200/80 overflow-hidden flex flex-col justify-between shadow-[0_2px_6px_-2px_rgba(0,0,0,0.02)]">
+                    <article class="dashboard-featured-card group bg-[#151e32] rounded-2xl border border-white/[0.07] overflow-hidden flex flex-col justify-between shadow-[0_8px_24px_-6px_rgba(2,6,23,0.42),inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-500/40 hover:shadow-lg hover:shadow-blue-950/40">
                         <div>
-                            <div class="relative h-48 w-full bg-slate-100 overflow-hidden">
+                            <div class="relative aspect-[16/10] w-full bg-[#1e293b] overflow-hidden border-b border-white/[0.07]">
                                 @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
-                                {<img src="@Url.Content(item.ImageUrl)" alt="@item.Name" class="w-full h-full object-cover" /> }
+                                {<img src="@Url.Content(item.ImageUrl)" alt="@item.Name" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" /> }
                                 else
-                                { <div class="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-500"><i data-lucide="camera" class="w-6 h-6"></i><span class="text-xs">No photo uploaded</span></div>}
-                                <span class="absolute top-3 left-3 bg-white/95 backdrop-blur-sm text-[11px] font-bold text-slate-700 px-2.5 py-1 rounded-md shadow-sm">@item.Condition</span>
-                                <span class="absolute bottom-3 right-3 bg-brand text-white font-bold text-xs px-2.5 py-1 rounded-md shadow-md">
+                                { <div class="w-full h-full flex flex-col items-center justify-center bg-[#1e293b] text-slate-400 gap-1.5"><i data-lucide="camera" class="w-6 h-6"></i><span class="text-xs font-medium text-slate-400">No photo uploaded</span></div>}
+                                <span class="absolute top-3 left-3 bg-[#0b1120]/85 border border-white/10 backdrop-blur-md text-[11px] font-semibold text-slate-50 px-2.5 py-1 rounded-full shadow-sm">@item.Condition</span>
+                                <span class="absolute bottom-3 right-3 bg-[#4f46e5]/95 backdrop-blur-md border border-blue-400/30 text-white font-bold tabular-nums text-xs px-3 py-1 rounded-full shadow-md">
                                     ₱@item.PricePerHour.ToString("0.##") <span class="font-normal text-[10px] opacity-90">/ hr</span>
                                 </span>
                             </div>
                             <div class="p-5 pb-2">
-                                <h3 class="font-bold text-slate-900 text-base tracking-tight truncate" title="@item.Name">@item.Name</h3>
-                                <div class="mt-2 flex items-center gap-2 text-xs text-slate-600 font-medium">
-                                    <div class="w-4 h-4 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                                <h3 class="font-bold text-slate-50 text-base tracking-tight truncate" title="@item.Name">@item.Name</h3>
+                                <div class="mt-2.5 flex items-center gap-2 text-xs text-slate-400 font-medium">
+                                    <div class="w-5 h-5 rounded-full bg-blue-500/15 text-blue-300 ring-1 ring-inset ring-blue-500/30 flex items-center justify-center shrink-0">
                                         <i data-lucide="user" class="w-3 h-3"></i>
                                     </div>
-                                    <span>@item.OwnerName • @item.OwnerCourse</span>
+                                    <span class="truncate text-slate-300">@item.OwnerName • <span class="text-slate-400">@item.OwnerCourse</span></span>
                                 </div>
-                                <div class="mt-2 text-xs font-semibold text-slate-600"><i data-lucide="map-pin" class="inline w-3.5 h-3.5"></i> @item.Campus</div>
+                                <div class="mt-2 text-xs font-medium text-slate-400 flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i><span class="truncate">@item.Campus</span></div>
                             </div>
                         </div>
                         <div class="p-5 pt-3">
                             <a href="@Url.Action("ItemDetails", "BrowseItems", new { id = item.Id })"
-                               class="w-full py-2.5 px-4 rounded-xl bg-indigo-50/80 text-brand font-bold text-xs hover:bg-indigo-100 transition flex items-center justify-center gap-1">
+                               class="w-full py-2.5 px-4 rounded-xl bg-[#1e293b] border border-slate-700/80 text-slate-200 font-semibold text-xs hover:bg-[#4f46e5] hover:border-blue-500/50 hover:text-white transition-all duration-200 flex items-center justify-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
                                 <span>View Details</span>
                                 <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                             </a>
@@ -150,8 +183,8 @@
         @* ===== Recently listed items ===== *@
         <section>
             <div class="flex items-center justify-between mb-5">
-                <h2 class="text-xl font-extrabold text-slate-900">Recently Listed Items</h2>
-                <a href="@Url.Action("Index", "BrowseItems")" class="text-xs font-bold text-brand hover:underline inline-flex items-center gap-1">
+                <h2 class="text-xl font-extrabold tracking-tight text-slate-50">Recently Listed Items</h2>
+                <a href="@Url.Action("Index", "BrowseItems")" class="text-xs font-semibold text-blue-400 hover:text-blue-300 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded">
                     <span>View All Items</span>
                     <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
@@ -159,21 +192,21 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 @foreach (var item in Model.RecentItems)
                 {
-                    <div class="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col justify-between shadow-[0_2px_6px_-2px_rgba(0,0,0,0.02)]">
+                    <div class="group bg-[#151e32] rounded-2xl border border-white/[0.07] p-4 flex flex-col justify-between shadow-[0_8px_22px_-6px_rgba(2,6,23,0.42),inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-500/40 hover:shadow-lg hover:shadow-blue-950/40">
                         <div class="flex items-start gap-3.5">
                             @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
-                            {<img src="@Url.Content(item.ImageUrl)" alt="@item.Name" class="w-12 h-12 rounded-xl object-cover shrink-0 bg-slate-100" /> }
+                            {<img src="@Url.Content(item.ImageUrl)" alt="@item.Name" class="w-12 h-12 rounded-xl object-cover shrink-0 bg-[#1e293b] ring-1 ring-white/10" /> }
                             else
-                            { <div class="w-12 h-12 rounded-xl shrink-0 bg-slate-100 flex items-center justify-center text-slate-500"><i data-lucide="camera" class="w-4 h-4"></i></div>}
+                            { <div class="w-12 h-12 rounded-xl shrink-0 bg-[#1e293b] ring-1 ring-white/10 flex items-center justify-center text-slate-400"><i data-lucide="camera" class="w-4 h-4"></i></div>}
                             <div class="min-w-0">
-                                <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded @item.ConditionBadgeClasses">@item.Condition</span>
-                                <h3 class="text-base font-bold text-slate-900 truncate mt-1" title="@item.Name">@item.Name</h3>
-                                <p class="text-sm text-slate-500 truncate">@item.Subtitle</p>
+                                <span class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full @item.ConditionBadgeClasses">@item.Condition</span>
+                                <h3 class="text-base font-bold tracking-tight text-slate-50 truncate mt-1.5" title="@item.Name">@item.Name</h3>
+                                <p class="text-xs text-slate-400 truncate mt-0.5">@item.Subtitle</p>
                             </div>
                         </div>
-                        <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                            <span class="font-extrabold text-brand shrink-0">₱@item.PricePerHour.ToString("0.##") <span class="font-normal text-[10px] text-slate-500">/ hr</span></span>
-                            <a class="text-xs font-bold text-brand hover:underline" href="@Url.Action("ItemDetails", "BrowseItems", new { id = item.Id })">View Details</a>
+                        <div class="mt-4 pt-3 border-t border-slate-800/70 flex items-center justify-between text-xs">
+                            <span class="font-bold tabular-nums text-blue-300 shrink-0">₱@item.PricePerHour.ToString("0.##") <span class="font-normal text-[10px] text-slate-400">/ hr</span></span>
+                            <a class="text-xs font-semibold text-blue-400 hover:text-blue-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded" href="@Url.Action("ItemDetails", "BrowseItems", new { id = item.Id })">View Details</a>
                         </div>
                     </div>
                 }

@@ -8,7 +8,7 @@
     max-width: 1800px;
     margin: 0 auto;
     padding: 32px 40px 90px;
-    color: #172033;
+    color: #f1f5f9;
     box-sizing: border-box;
 }
 
@@ -27,14 +27,14 @@
     align-items: center;
     gap: 9px;
     margin-bottom: 20px;
-    color: #4f46e5;
+    color: #a5b4fc;
     font-size: 15px;
     font-weight: 650;
     text-decoration: none;
 }
 
     .op-back:hover {
-        color: #3730a3;
+        color: #c7d2fe;
         text-decoration: underline;
     }
 
@@ -51,10 +51,10 @@
     position: relative;
     overflow: hidden;
     padding: clamp(30px, 3vw, 48px);
-    border: 1px solid #e0e5f2;
+    border: 1px solid #243047;
     border-radius: 24px;
-    background: radial-gradient(ellipse at 90% 0%, rgba(199, 210, 254, .45), transparent 42%), linear-gradient(135deg, #fff 0%, #f8f9ff 100%);
-    box-shadow: 0 12px 34px rgba(15, 23, 42, .07);
+    background: radial-gradient(ellipse at 90% 0%, rgba(99, 102, 241, .22), transparent 45%), linear-gradient(135deg, #131c2e 0%, #0f172a 100%);
+    box-shadow: 0 12px 34px rgba(2, 6, 23, .45);
 }
 
 .op-identity {
@@ -68,17 +68,17 @@
     width: 125px;
     height: 125px;
     flex: 0 0 125px;
-    border: 4px solid #fff;
+    border: 4px solid #1e293b;
     border-radius: 50%;
     object-fit: cover;
-    box-shadow: 0 5px 18px rgba(15, 23, 42, .14);
+    box-shadow: 0 8px 22px rgba(2, 6, 23, .55);
 }
 
 .op-avatar--initials {
     display: grid;
     place-items: center;
-    color: #4338ca;
-    background: #e0e7ff;
+    color: #c7d2fe;
+    background: rgba(99, 102, 241, .22);
     font-size: 38px;
     font-weight: 750;
 }
@@ -96,7 +96,7 @@
 
     .op-name-line h1 {
         margin: 0;
-        color: #111827;
+        color: #f8fafc;
         font-size: clamp(32px, 2.7vw, 44px);
         line-height: 1.15;
         font-weight: 800;
@@ -109,10 +109,10 @@
     align-items: center;
     gap: 7px;
     padding: 9px 14px;
-    border: 1px solid #f2d38b;
+    border: 1px solid rgba(245, 158, 11, .34);
     border-radius: 999px;
-    color: #854d0e;
-    background: #fff8e7;
+    color: #fcd34d;
+    background: rgba(245, 158, 11, .14);
     font-size: 17px;
     line-height: 1;
     font-weight: 750;
@@ -120,12 +120,12 @@
 }
 
     .op-owner-rating > span {
-        color: #e99b12;
+        color: #fbbf24;
         font-size: 20px;
     }
 
     .op-owner-rating small {
-        color: #92400e;
+        color: #fde68a;
         font-size: 13px;
         font-weight: 600;
     }
@@ -135,10 +135,10 @@
     align-items: center;
     gap: 6px;
     padding: 8px 12px;
-    border: 1px solid #a7f3d0;
+    border: 1px solid rgba(16, 185, 129, .34);
     border-radius: 999px;
-    color: #047857;
-    background: #ecfdf5;
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, .14);
     font-size: 13px;
     font-weight: 700;
 }
@@ -149,7 +149,7 @@
     align-items: center;
     gap: 10px 22px;
     margin-top: 16px;
-    color: #526075;
+    color: #94a3b8;
     font-size: 15px;
 }
 
@@ -160,7 +160,7 @@
     }
 
     .op-meta i {
-        color: #6366f1;
+        color: #818cf8;
     }
 
 .op-stats {
@@ -172,15 +172,15 @@
 
     .op-stats span {
         padding: 10px 15px;
-        border: 1px solid #e4e8f1;
+        border: 1px solid #243047;
         border-radius: 10px;
-        color: #596579;
-        background: rgba(255, 255, 255, .85);
+        color: #94a3b8;
+        background: rgba(15, 23, 42, .75);
         font-size: 14px;
     }
 
     .op-stats strong {
-        color: #172033;
+        color: #f8fafc;
         font-size: 16px;
     }
 
@@ -188,8 +188,8 @@
     max-width: 1150px;
     margin: 28px 0 0;
     padding-top: 23px;
-    border-top: 1px solid #e3e8f2;
-    color: #435168;
+    border-top: 1px solid #243047;
+    color: #cbd5e1;
     font-size: 15px;
     line-height: 1.8;
     overflow-wrap: anywhere;
@@ -214,7 +214,7 @@
 .op-eyebrow {
     display: block;
     margin-bottom: 8px;
-    color: #6366f1;
+    color: #a5b4fc;
     font-size: 11px;
     line-height: 1.4;
     font-weight: 800;
@@ -224,7 +224,7 @@
 
 .op-section-heading h2 {
     margin: 0;
-    color: #172033;
+    color: #f8fafc;
     font-size: clamp(27px, 2vw, 34px);
     line-height: 1.2;
     font-weight: 750;
@@ -233,7 +233,7 @@
 
 .op-section-heading p {
     margin: 8px 0 0;
-    color: #64748b;
+    color: #94a3b8;
     font-size: 14px;
 }
 
@@ -249,10 +249,10 @@
     width: 100%;
     margin: 0 0 34px;
     padding: 22px;
-    border: 1px solid #e1e6f0;
+    border: 1px solid #243047;
     border-radius: 16px;
-    background: #fff;
-    box-shadow: 0 5px 20px rgba(15, 23, 42, .045);
+    background: #131c2e;
+    box-shadow: 0 6px 22px rgba(2, 6, 23, .36);
 }
 
     .owner-profile-tools > * {
@@ -273,7 +273,7 @@
         position: absolute;
         top: 50%;
         left: 17px;
-        color: #8390a3;
+        color: #94a3b8;
         font-size: 18px;
         transform: translateY(-50%);
         pointer-events: none;
@@ -287,10 +287,10 @@
         height: 54px;
         margin: 0;
         padding: 0 17px;
-        border: 1px solid #d6dce8;
+        border: 1px solid #334155;
         border-radius: 10px;
-        color: #172033;
-        background-color: #fff;
+        color: #f1f5f9;
+        background-color: #0f172a;
         font-family: inherit;
         font-size: 14px;
         line-height: normal;
@@ -309,12 +309,12 @@
     .op-search input:focus,
     .owner-profile-tools select:focus {
         border-color: #818cf8;
-        box-shadow: 0 0 0 4px rgba(99, 102, 241, .12);
+        box-shadow: 0 0 0 4px rgba(99, 102, 241, .2);
         outline: none;
     }
 
 .op-search input::placeholder {
-    color: #8a94a5;
+    color: #64748b;
 }
 
 .owner-profile-reset {
@@ -326,10 +326,10 @@
     height: 54px;
     margin: 0;
     padding: 0 20px;
-    border: 1px solid #cfd6e3;
+    border: 1px solid #334155;
     border-radius: 10px;
-    color: #4338ca;
-    background: #fff;
+    color: #c7d2fe;
+    background: #19243a;
     font-family: inherit;
     font-size: 14px;
     font-weight: 700;
@@ -340,8 +340,8 @@
 
     .owner-profile-reset:hover,
     .owner-profile-reset:focus-visible {
-        border-color: #a5b4fc;
-        background: #f5f5ff;
+        border-color: rgba(129, 140, 248, .55);
+        background: rgba(99, 102, 241, .18);
         outline: none;
     }
 
@@ -370,25 +370,25 @@
     height: 100%;
     min-height: 100%;
     overflow: hidden;
-    border: 1px solid #e0e5ee;
+    border: 1px solid #243047;
     border-radius: 18px;
-    color: #172033;
-    background: #fff;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, .05);
+    color: #f1f5f9;
+    background: #131c2e;
+    box-shadow: 0 6px 18px rgba(2, 6, 23, .34);
     text-decoration: none;
     transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 
     .owner-listing-card:hover {
-        border-color: #c7d2fe;
-        color: #172033;
-        box-shadow: 0 12px 30px rgba(15, 23, 42, .10);
+        border-color: rgba(129, 140, 248, .5);
+        color: #f8fafc;
+        box-shadow: 0 14px 32px rgba(2, 6, 23, .5);
         text-decoration: none;
         transform: translateY(-4px);
     }
 
     .owner-listing-card:focus-visible {
-        outline: 3px solid rgba(99, 102, 241, .35);
+        outline: 3px solid rgba(129, 140, 248, .5);
         outline-offset: 3px;
     }
 
@@ -404,8 +404,8 @@
 .owner-listing-placeholder {
     display: grid;
     place-items: center;
-    color: #64748b;
-    background: linear-gradient(135deg, #eef2ff, #f8fafc);
+    color: #94a3b8;
+    background: linear-gradient(135deg, #19243a, #0f172a);
     font-size: 15px;
 }
 
@@ -424,18 +424,18 @@
     flex-wrap: wrap;
     gap: 10px;
     width: 100%;
-    color: #667085;
+    color: #94a3b8;
     font-size: 13px;
     font-weight: 650;
 }
 
     .op-listing-meta span:first-child {
-        color: #5145cd;
+        color: #a5b4fc;
     }
 
 .op-listing-copy h3 {
     margin: 16px 0 24px;
-    color: #172033;
+    color: #f8fafc;
     font-size: 21px;
     line-height: 1.4;
     font-weight: 750;
@@ -444,13 +444,13 @@
 
 .op-listing-price {
     margin-top: auto;
-    color: #4338ca;
+    color: #c7d2fe;
     font-size: 21px;
     font-weight: 800;
 }
 
     .op-listing-price small {
-        color: #738096;
+        color: #94a3b8;
         font-size: 14px;
         font-weight: 600;
     }
@@ -462,10 +462,10 @@
 .op-empty {
     width: 100%;
     padding: 34px 24px;
-    border: 1px dashed #cbd5e1;
+    border: 1px dashed #334155;
     border-radius: 15px;
-    color: #64748b;
-    background: #f8fafc;
+    color: #94a3b8;
+    background: #0f172a;
     font-size: 15px;
     line-height: 1.6;
     text-align: center;
@@ -488,20 +488,20 @@
     }
 
     .op-reviews-section .op-eyebrow {
-        color: #4f46e5;
+        color: #a5b4fc;
         font-size: 11px;
         letter-spacing: 1px;
     }
 
     .op-reviews-section .op-section-heading h2 {
-        color: #0b1c30;
+        color: #f8fafc;
         font-family: "Plus Jakarta Sans", Inter, sans-serif;
         font-size: 26px;
         font-weight: 750;
     }
 
     .op-reviews-section .op-section-heading p {
-        color: #64748b;
+        color: #94a3b8;
         font-size: 13px;
     }
 
@@ -521,16 +521,16 @@
     width: 100%;
     max-width: 1000px;
     padding: 24px;
-    border: 1px solid #dce2ee;
+    border: 1px solid #243047;
     border-radius: 15px;
-    background: #fff;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
+    background: #131c2e;
+    box-shadow: 0 4px 14px rgba(2, 6, 23, .32);
     transition: border-color .2s ease, box-shadow .2s ease;
 }
 
     .op-review-card:hover {
-        border-color: #b9b5e8;
-        box-shadow: 0 6px 18px rgba(53, 37, 205, .06);
+        border-color: rgba(129, 140, 248, .45);
+        box-shadow: 0 8px 22px rgba(2, 6, 23, .45);
     }
 
 /* Reviewer name and date */
@@ -552,13 +552,13 @@
 }
 
     .op-review-author strong {
-        color: #0b1c30;
+        color: #f8fafc;
         font-size: 15px;
         font-weight: 700;
     }
 
     .op-review-author time {
-        color: #777587;
+        color: #94a3b8;
         font-size: 12px;
     }
 
@@ -578,17 +578,17 @@
         align-items: center;
         gap: 6px;
         padding: 7px 11px;
-        border: 1px solid #f3dfb0;
+        border: 1px solid rgba(245, 158, 11, .34);
         border-radius: 999px;
-        color: #854d0e;
-        background: #fff8e7;
+        color: #fcd34d;
+        background: rgba(245, 158, 11, .14);
         font-size: 12px;
         font-weight: 700;
         white-space: nowrap;
     }
 
         .op-review-ratings > span small {
-            color: #7c6a4b;
+            color: #fde68a;
             font-size: 10px;
             font-weight: 650;
             text-transform: uppercase;
@@ -599,7 +599,7 @@
 
 .op-review-text {
     margin: 17px 0 0;
-    color: #465568;
+    color: #cbd5e1;
     font-size: 14px;
     line-height: 1.8;
     white-space: pre-wrap;
@@ -616,7 +616,7 @@
     width: 100%;
     margin-top: 20px !important;
     padding-top: 17px;
-    border-top: 1px solid #e5e7eb;
+    border-top: 1px solid #243047;
 }
 
     .op-review-card form input[name="reason"] {
@@ -627,17 +627,17 @@
         min-height: 42px;
         margin: 0;
         padding: 9px 13px;
-        border: 1px solid #c7c4d8;
+        border: 1px solid #334155;
         border-radius: 8px;
-        color: #0b1c30;
-        background: #fff;
+        color: #f1f5f9;
+        background: #0f172a;
         font-size: 12px;
         box-shadow: none;
     }
 
         .op-review-card form input[name="reason"]:focus {
-            border-color: #4f46e5;
-            box-shadow: 0 0 0 3px rgba(79, 70, 229, .10);
+            border-color: #818cf8;
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, .2);
             outline: none;
         }
 
@@ -648,10 +648,10 @@
         min-height: 42px;
         margin: 0;
         padding: 9px 15px;
-        border: 1px solid #c7c4d8;
+        border: 1px solid #334155;
         border-radius: 8px;
-        color: #465568;
-        background: #eff4ff;
+        color: #cbd5e1;
+        background: #19243a;
         font-size: 12px;
         font-weight: 650;
         white-space: nowrap;
@@ -659,9 +659,9 @@
     }
 
         .op-review-card form button:hover {
-            border-color: #a5a2ba;
-            color: #3525cd;
-            background: #dce9ff;
+            border-color: rgba(129, 140, 248, .55);
+            color: #c7d2fe;
+            background: rgba(99, 102, 241, .18);
         }
 
 /* Empty reviews */
@@ -669,10 +669,10 @@
 .op-reviews-section .op-empty {
     max-width: 1000px;
     padding: 34px 22px;
-    border: 1px dashed #c7c4d8;
+    border: 1px dashed #334155;
     border-radius: 12px;
-    color: #64748b;
-    background: #f8f9ff;
+    color: #94a3b8;
+    background: #0f172a;
     font-size: 14px;
     text-align: center;
 }

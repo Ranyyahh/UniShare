@@ -4,7 +4,9 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
 }
 
-<link rel="stylesheet" href="@Url.Content("~/Content/chatroom.css")" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/chatroom.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/chatroom.css")).Ticks)" />
+}
 
 <main class="cr-page"
       data-conversations-url="@Url.Action("Conversations", "Messages")"

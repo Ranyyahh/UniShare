@@ -1,7 +1,7 @@
 @model UniShare.Models.UserManagementViewModel
 @{ ViewBag.Title = "User Management"; ViewBag.ShowAdminSidebar = true; }
 @section Styles {
-    <link rel="stylesheet" href="@Url.Content("~/Content/admin-accountability.css")" /> }
+    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
 <main class="aa-page">
     <header class="aa-page-head"><div><h1>User Management</h1><p>Review member status and open account actions for a student.</p></div><a class="aa-button" href="@Url.Action("Index", "AccountRestriction")">Restriction history</a></header>
     @if (TempData["Success"] != null)

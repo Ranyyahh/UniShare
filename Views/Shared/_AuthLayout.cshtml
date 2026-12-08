@@ -1,15 +1,36 @@
+@{
+    var title = ViewBag.Title as string;
+    var isRegisterPage = string.Equals(title, "Register", System.StringComparison.OrdinalIgnoreCase);
+    var isLoginPage = string.Equals(title, "Login", System.StringComparison.OrdinalIgnoreCase);
+    var showAnimatedAuthVisual = isRegisterPage || isLoginPage;
+}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f0f3ff" />
+    <meta name="theme-color" content="#0b1120" />
     <title>@ViewBag.Title &middot; UniShare</title>
-    <link rel="stylesheet" href="@Url.Content("~/Content/auth.css")" />
-    <link rel="stylesheet" href="@Url.Content("~/Content/ui-system.css")" />
+    @if (showAnimatedAuthVisual)
+    {
+        <link rel="stylesheet" href="@Url.Content("~/Content/css/hero-visual.css")" />
+    }
+    <link rel="stylesheet" href="@(Url.Content("~/Content/auth.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/auth.css")).Ticks)" />
+    <link rel="stylesheet" href="@(Url.Content("~/Content/ui-system.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/ui-system.css")).Ticks)" />
 </head>
-<body class="auth-page @(ViewBag.Title == "Register" ? "register-page" : "login-page")">
-    <div class="auth-shell">
+<body class="auth-page stitch-auth @(showAnimatedAuthVisual ? "auth-entry-page" : "") @(isRegisterPage ? "register-page" : "login-page")">
+    @if (showAnimatedAuthVisual)
+    {
+        <div class="glow glow-top-left" aria-hidden="true"></div>
+        <div class="glow glow-right" aria-hidden="true"></div>
+    }
+    <div class="auth-shell @(showAnimatedAuthVisual ? "auth-shell--split" : "") @(isRegisterPage ? "auth-shell--register" : "auth-shell--login")">
+        @if (showAnimatedAuthVisual)
+        {
+            <aside class="auth-visual" aria-hidden="true">
+                @Html.Partial("_HeroVisual")
+            </aside>
+        }
         @RenderBody()
     </div>
     @RenderSection("pageScripts", required: false)

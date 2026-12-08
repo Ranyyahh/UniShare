@@ -3,7 +3,9 @@
 @{
     ViewBag.Title = "My Listings";
 }
-<link rel="stylesheet" href="@Url.Content("~/Content/MyListings.css")" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/MyListings.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyListings.css")).Ticks)" />
+}
 
 <main class="my-listings-page">
     <header class="my-listings-header">

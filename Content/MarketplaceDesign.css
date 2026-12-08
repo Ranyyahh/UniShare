@@ -1,13 +1,13 @@
 /* Shared visual system for borrower and owner marketplace pages. */
 :root {
-    --marketplace-ink: #172033;
-    --marketplace-muted: #64748b;
-    --marketplace-border: #e2e8f0;
-    --marketplace-surface: #fff;
-    --marketplace-canvas: #f8fafc;
+    --marketplace-ink: #f8fafc;
+    --marketplace-muted: #94a3b8;
+    --marketplace-border: rgba(255, 255, 255, 0.07);
+    --marketplace-surface: #151e32;
+    --marketplace-canvas: #0b1120;
     --marketplace-accent: #4f46e5;
-    --marketplace-radius: 14px;
-    --marketplace-shadow: 0 4px 16px rgba(15, 23, 42, .055);
+    --marketplace-radius: 16px;
+    --marketplace-shadow: 0 8px 24px rgba(2, 6, 23, .38), inset 0 1px 0 rgba(255, 255, 255, .04);
     --marketplace-page-width: 1680px;
 }
 
@@ -51,7 +51,7 @@ body .site-main .rental-records__inner { width: 100%; max-width: var(--marketpla
     background-color: var(--marketplace-surface);
     box-shadow: var(--marketplace-shadow);
 }
-.my-rentals-card { border-top-color: var(--card-accent, #cbd5e1); }
+.my-rentals-card { border-top-color: var(--card-accent, #334155); }
 .marketplace-card { overflow: hidden; border-color: var(--marketplace-border); border-radius: var(--marketplace-radius); background-color: var(--marketplace-surface); box-shadow: var(--marketplace-shadow); }
 .marketplace-dashboard-canvas { background: var(--marketplace-canvas) !important; }
 .dashboard-page { width: 100%; max-width: var(--marketplace-page-width); color: var(--marketplace-ink); font-family: var(--font-body) !important; }

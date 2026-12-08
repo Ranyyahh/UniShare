@@ -2,7 +2,7 @@
     ViewBag.Title = "Reports & Analytics";
     ViewBag.ShowAdminSidebar = true;
 }
-@section Styles { <link rel="stylesheet" href="@Url.Content("~/Content/admin-reports-analytics.css")" /> }
+@section Styles { <link rel="stylesheet" href="@(Url.Content("~/Content/admin-reports-analytics.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-reports-analytics.css")).Ticks)" /> }
 @{ var reportFrom = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd"); var reportTo = DateTime.Today.ToString("yyyy-MM-dd"); }
 <main class="admin-reports" id="adminReports" data-url="@Url.Action("Data", "AdminReportsAnalytics")" data-default-from="@reportFrom" data-default-to="@reportTo">
     <header class="admin-reports__header">
@@ -50,4 +50,10 @@
         <article class="admin-report-table" data-report-section="disputes"><h3>Disputes</h3><p>Source: disputes; disputed bookings without a dispute document appear as legacy cases.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Date</th><th>Request</th><th>Item</th><th>Status</th><th>Category</th><th>Details</th></tr></thead><tbody id="disputesRows"></tbody></table></div></article>
     </section>
 </main>
-@section scripts { <script src="@Url.Content("~/Scripts/admin-reports-analytics.js")"></script> }
+@section scripts {
+    @{
+        var raScriptPath = Server.MapPath("~/Scripts/admin-reports-analytics.js");
+        var raVer = System.IO.File.Exists(raScriptPath) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(raScriptPath).Ticks : "";
+    }
+    <script src="@(Url.Content("~/Scripts/admin-reports-analytics.js") + raVer)"></script>
+}

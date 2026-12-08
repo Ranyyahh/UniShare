@@ -4,7 +4,9 @@
     ViewBag.ShowAdminSidebar = true;
 }
 
-<link rel="stylesheet" href="@Url.Content("~/Content/admin-item-booking.css")" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-item-booking.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-item-booking.css")).Ticks)" />
+}
 
 <!-- ADDED data-endpoint for the JS -->
 <div class="aib-page" data-endpoint="@Url.Action("GetListings", "AdminItemBooking")"
@@ -248,5 +250,9 @@
 </div>
 
 @section scripts {
-    <script src="@Url.Content("~/Scripts/admin-item-booking.js")"></script>
+    @{
+        var aibScriptPath = Server.MapPath("~/Scripts/admin-item-booking.js");
+        var aibVer = System.IO.File.Exists(aibScriptPath) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(aibScriptPath).Ticks : "";
+    }
+    <script src="@(Url.Content("~/Scripts/admin-item-booking.js") + aibVer)"></script>
 }

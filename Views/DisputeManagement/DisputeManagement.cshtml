@@ -5,7 +5,7 @@
 }
 
 @section Styles {
-    <link rel="stylesheet" href="@Url.Content("~/Content/DisputeManagement.css")" />
+    <link rel="stylesheet" href="@(Url.Content("~/Content/DisputeManagement.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/DisputeManagement.css")).Ticks)" />
 }
 
 <div class="dispute-page-wrapper">

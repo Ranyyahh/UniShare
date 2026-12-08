@@ -3,8 +3,10 @@
     ViewBag.Title = "Transaction and Payment Records";
     ViewBag.ShowAdminSidebar = true;
 }
-<link rel="stylesheet" href="~/Content/DisputeManagement.css" />
-<link rel="stylesheet" href="~/Content/TransactionPaymentRecords.css" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/DisputeManagement.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/DisputeManagement.css")).Ticks)" />
+    <link rel="stylesheet" href="@(Url.Content("~/Content/TransactionPaymentRecords.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/TransactionPaymentRecords.css")).Ticks)" />
+}
 
 <div class="dispute-page-wrapper">
     <!-- Header Block -->
@@ -128,5 +130,9 @@
 </div>
 
 @section Scripts {
-    <script src="@Url.Content("~/Scripts/transaction-records.js")"></script>
+    @{
+        var txnScriptPath = Server.MapPath("~/Scripts/transaction-records.js");
+        var txnVer = System.IO.File.Exists(txnScriptPath) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(txnScriptPath).Ticks : "";
+    }
+    <script src="@(Url.Content("~/Scripts/transaction-records.js") + txnVer)"></script>
 }

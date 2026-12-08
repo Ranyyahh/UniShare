@@ -4,38 +4,85 @@
     ViewBag.Title = "Listing Details";
     var approval = (Model.ApprovalStatus ?? "PENDING").ToUpperInvariant();
     var statusLabel = approval == "APPROVED" ? "Approved" : approval == "REJECTED" ? "Rejected" : "Pending review";
+    var isAvailable = Model.Status == UniShare.Models.ListingStatus.Available;
 }
-<link rel="stylesheet" href="@Url.Content("~/Content/MyListings.css?v=delete-dialog-v2")" />
+@section Styles {
+    <link rel="stylesheet" href="@(Url.Content("~/Content/MyListings.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyListings.css")).Ticks)" />
+}
+
 <main class="listing-details-page">
-    <p><a href="@Url.Action("ItemListings", "MyListings")">← Back to My Listings</a></p>
-    <article class="listing-details-card">
-        @if (!string.IsNullOrWhiteSpace(Model.ImageUrl))
-        {
-            <img class="listing-details-photo" src="@Url.Content(Model.ImageUrl)" alt="@Model.Title" />
-        }
-        <div class="listing-details-body">
-            <span class="my-listings-status is-@approval.ToLowerInvariant()">@statusLabel</span>
-            <h1>@Model.Title</h1>
-            <p>@Model.Description</p>
-            @if (approval == "REJECTED" && !string.IsNullOrWhiteSpace(Model.RejectionReason))
-            {
-                <div class="listing-details-reason"><strong>Admin feedback:</strong> @Model.RejectionReason</div>
-            }
-            <dl class="listing-details-grid">
-                <div><dt>Category</dt><dd>@Model.CategoryLabel</dd></div>
-                <div><dt>Price</dt><dd>&#8369;@Model.Price.ToString("N2") / @Model.PerHours hr@(Model.PerHours == 1 ? "" : "s")</dd></div>
-                <div><dt>Date submitted</dt><dd>@(Model.CreatedAt == default(DateTime) ? "-" : Model.CreatedAt.ToLocalTime().ToString("MMM d, yyyy"))</dd></div>
-                <div><dt>Availability</dt><dd>@Model.Status</dd></div>
-                <div><dt>Handover location</dt><dd>@Model.Location</dd></div>
-                <div><dt>Available days</dt><dd>@(Model.AvailableDays == null || !Model.AvailableDays.Any() ? "Not specified" : string.Join(", ", Model.AvailableDays))</dd></div>
-            </dl>
-            <div class="listing-details-actions">
-                <button class="delete-listing-button" type="button" id="open-delete-listing">Delete Listing</button>
-                <a class="secondary" href="@Url.Action("ItemListings", "MyListings")">Back to listings</a>
+    <div class="listing-details-topbar">
+        <a class="listing-details-back" href="@Url.Action("ItemListings", "MyListings")">
+            <span aria-hidden="true">&larr;</span>
+            <span>Back to My Listings</span>
+        </a>
+    </div>
+
+    <div class="listing-details-layout">
+        <section class="listing-details-media" aria-label="Listing photo">
+            <div class="listing-details-photo-frame">
+                @if (!string.IsNullOrWhiteSpace(Model.ImageUrl))
+                {
+                    <img class="listing-details-photo" src="@Url.Content(Model.ImageUrl)" alt="@Model.Title" />
+                }
+                else
+                {
+                    <div class="listing-details-photo-empty" role="img" aria-label="No photo uploaded">
+                        <span>No photo uploaded</span>
+                    </div>
+                }
             </div>
-        </div>
-    </article>
+        </section>
+
+        <article class="listing-details-card">
+            <div class="listing-details-body">
+                <div class="listing-details-badges">
+                    <span class="my-listings-status is-@approval.ToLowerInvariant()">@statusLabel</span>
+                    <span class="listing-details-category">@Model.CategoryLabel</span>
+                    <span class="listing-details-availability @(isAvailable ? "is-available" : "is-unavailable")">@Model.Status</span>
+                </div>
+
+                <h1>@Model.Title</h1>
+                @if (!string.IsNullOrWhiteSpace(Model.Description))
+                {
+                    <p class="listing-details-desc">@Model.Description</p>
+                }
+
+                @if (approval == "REJECTED" && !string.IsNullOrWhiteSpace(Model.RejectionReason))
+                {
+                    <div class="listing-details-reason"><strong>Admin feedback:</strong> @Model.RejectionReason</div>
+                }
+
+                <div class="listing-details-rate">
+                    <div>
+                        <span class="listing-details-rate-label">Rental Rate</span>
+                        <div class="listing-details-rate-value">
+                            <strong>&#8369;@Model.Price.ToString("N2")</strong>
+                            <span>/ @Model.PerHours hr@(Model.PerHours == 1 ? "" : "s")</span>
+                        </div>
+                    </div>
+                    <span class="listing-details-submitted">Submitted @(Model.CreatedAt == default(DateTime) ? "-" : Model.CreatedAt.ToLocalTime().ToString("MMM d, yyyy"))</span>
+                </div>
+
+                <dl class="listing-details-grid">
+                    <div><dt>Category</dt><dd>@Model.CategoryLabel</dd></div>
+                    <div><dt>Availability</dt><dd>@Model.Status</dd></div>
+                    <div><dt>Handover Location</dt><dd>@(string.IsNullOrWhiteSpace(Model.Location) ? "Not specified" : Model.Location)</dd></div>
+                    <div><dt>Available Days</dt><dd>@(Model.AvailableDays == null || !Model.AvailableDays.Any() ? "Not specified" : string.Join(", ", Model.AvailableDays))</dd></div>
+                </dl>
+
+                <div class="listing-details-actions">
+                    <div class="listing-details-actions-left">
+                        <a class="listing-details-btn is-primary" href="@Url.Action("Edit", "MyListings", new { id = Model.Id })">Edit Listing</a>
+                        <a class="listing-details-btn is-secondary" href="@Url.Action("ItemListings", "MyListings")">Back to listings</a>
+                    </div>
+                    <button class="listing-details-btn is-danger delete-listing-button" type="button" id="open-delete-listing">Delete Listing</button>
+                </div>
+            </div>
+        </article>
+    </div>
 </main>
+
 <dialog class="listing-delete-dialog" id="delete-listing-dialog" aria-labelledby="delete-listing-title">
     <div class="listing-delete-dialog__content">
         <h2 id="delete-listing-title">Delete this listing?</h2>
@@ -54,6 +101,7 @@
         </form>
     </div>
 </dialog>
+
 <script>
     (function () {
         var dialog = document.getElementById('delete-listing-dialog');

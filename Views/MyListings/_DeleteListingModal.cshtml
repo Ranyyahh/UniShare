@@ -3,53 +3,53 @@
    Render this partial OUTSIDE of any <form>. *@
 
 <div id="delete-modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
-    <div data-dm-close class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"></div>
+    <div data-dm-close class="absolute inset-0 bg-slate-950/75 backdrop-blur-sm"></div>
 
-    <div class="relative w-full max-w-lg rounded-2xl bg-white shadow-2xl p-6">
-        <button type="button" data-dm-close aria-label="Close" class="absolute top-4 right-4 text-slate-500 hover:text-slate-800 transition">
+    <div class="relative w-full max-w-lg rounded-2xl bg-[#131c2e] border border-[#243047] shadow-2xl p-6 text-slate-100">
+        <button type="button" data-dm-close aria-label="Close" class="absolute top-4 right-4 text-slate-400 hover:text-slate-100 transition">
             <i data-lucide="x" class="w-5 h-5"></i>
         </button>
 
         <div class="flex items-start gap-4 pr-6">
-            <span class="w-12 h-12 shrink-0 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
+            <span class="w-12 h-12 shrink-0 rounded-xl bg-red-500/15 border border-red-400/30 text-red-300 flex items-center justify-center">
                 <i data-lucide="trash-2" class="w-5 h-5"></i>
             </span>
             <div>
-                <h2 id="delete-modal-title" class="text-xl font-semibold text-slate-900">Delete this listing?</h2>
-                <p class="mt-1 text-sm text-slate-600 leading-relaxed">
+                <h2 id="delete-modal-title" class="text-xl font-semibold text-slate-50">Delete this listing?</h2>
+                <p class="mt-1 text-sm text-slate-400 leading-relaxed">
                     This listing will be permanently removed from your active campus catalog. Classmates won't be able to discover or request this item for peer rental.
                 </p>
             </div>
         </div>
 
         @* Item summary *@
-        <div class="mt-5 flex items-center gap-3 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3">
-            <img id="dm-image" src="" alt="" class="w-14 h-14 rounded-lg object-cover bg-slate-100 shrink-0" />
+        <div class="mt-5 flex items-center gap-3 rounded-xl border border-[#243047] bg-[#0f172a] p-3">
+            <img id="dm-image" src="" alt="" class="w-14 h-14 rounded-lg object-cover bg-[#19243a] shrink-0" />
             <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                    <span id="dm-category" class="bg-indigo-100 text-brand text-[11px] font-semibold px-2 py-0.5 rounded truncate"></span>
+                    <span id="dm-category" class="bg-indigo-500/20 text-indigo-300 text-[11px] font-semibold px-2 py-0.5 rounded truncate"></span>
                     <span id="dm-status" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded border"></span>
                 </div>
-                <p id="dm-title" class="mt-1 text-sm font-semibold text-slate-900 truncate"></p>
-                <p id="dm-price" class="text-xs text-slate-600"></p>
+                <p id="dm-title" class="mt-1 text-sm font-semibold text-slate-100 truncate"></p>
+                <p id="dm-price" class="text-xs text-slate-400"></p>
             </div>
         </div>
 
         @* Safe / blocked notice *@
-        <div id="dm-safe" class="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-700">
-            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+        <div id="dm-safe" class="mt-4 flex items-center gap-2 rounded-lg border border-[#243047] bg-[#0f172a] px-3 py-2.5 text-xs text-slate-300">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0"></i>
             No active rental requests or ongoing loans are attached to this item.
         </div>
-        <div id="dm-blocked" class="hidden mt-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+        <div id="dm-blocked" class="hidden mt-4 flex items-center gap-2 rounded-lg border border-amber-400/30 bg-amber-500/15 px-3 py-2.5 text-xs text-amber-300">
             <i data-lucide="triangle-alert" class="w-4 h-4 shrink-0"></i>
             This item is currently rented out. You can delete it once it has been returned.
         </div>
 
-        <form id="delete-form" method="post" action="@Url.Action("Delete", "MyListings")" class="mt-5 pt-5 border-t border-slate-200 flex justify-end gap-3">
+        <form id="delete-form" method="post" action="@Url.Action("Delete", "MyListings")" class="mt-5 pt-5 border-t border-[#243047] flex justify-end gap-3">
             @Html.AntiForgeryToken()
             <input type="hidden" name="id" id="dm-id" value="" />
-            <button type="button" data-dm-close class="px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">Cancel</button>
-            <button type="submit" id="dm-confirm" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-red-600 text-white text-sm font-semibold shadow-md shadow-red-900/20 hover:bg-red-700 transition disabled:opacity-50 disabled:cursor-not-allowed">
+            <button type="button" data-dm-close class="px-5 py-2.5 rounded-lg border border-[#334155] bg-[#19243a] text-sm font-semibold text-slate-200 hover:bg-[#1e293b] transition">Cancel</button>
+            <button type="submit" id="dm-confirm" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-red-600 text-white text-sm font-semibold shadow-md shadow-red-950/40 hover:bg-red-700 transition disabled:opacity-50 disabled:cursor-not-allowed">
                 <i data-lucide="trash-2" class="w-4 h-4"></i>Delete Listing
             </button>
         </form>
@@ -75,8 +75,8 @@
         var available = d.status === 'Available';
         var badge = $('dm-status');
         badge.className = 'inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded border ' +
-            (available ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200');
-        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full ' + (available ? 'bg-emerald-500' : 'bg-amber-500') + '"></span>' +
+            (available ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' : 'bg-amber-500/15 text-amber-300 border-amber-400/30');
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full ' + (available ? 'bg-emerald-400' : 'bg-amber-400') + '"></span>' +
             (available ? 'Available' : 'Unavailable (' + (d.status || 'Paused') + ')');
 
         var blocked = d.activeRental === 'true';

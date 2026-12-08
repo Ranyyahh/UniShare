@@ -6,7 +6,7 @@
 }
 
 @section Styles {
-    <link rel="stylesheet" href="@Url.Content("~/Content/ReportsAnalytics.css")" />
+    <link rel="stylesheet" href="@(Url.Content("~/Content/ReportsAnalytics.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/ReportsAnalytics.css")).Ticks)" />
 }
 
 <div class="reports-page"

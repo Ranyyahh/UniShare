@@ -6,8 +6,8 @@
 }
 
 @section Styles {
-    <link href="@Url.Content("~/Content/items.css")" rel="stylesheet" />
-    <link href="@Url.Content("~/Content/OwnerProfile.css")" rel="stylesheet" />
+    <link href="@(Url.Content("~/Content/items.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/items.css")).Ticks)" rel="stylesheet" />
+    <link href="@(Url.Content("~/Content/OwnerProfile.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/OwnerProfile.css")).Ticks)" rel="stylesheet" />
 }
 
 <main class="owner-profile-page">

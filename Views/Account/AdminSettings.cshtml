@@ -5,14 +5,14 @@
     Layout = "~/Views/Shared/_Layout.cshtml";
 }
 @section Styles {
-    <link rel="stylesheet" href="@Url.Content("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" />
 }
 
 <main class="aa-page">
     <header class="aa-page-head" style="margin-bottom: 2rem;">
         <div>
             <h1 style="font-size: 2.25rem; font-weight: 800; margin-bottom: 0.5rem; line-height: 1.2;">Account Settings</h1>
-            <p style="font-size: 1.15rem; color: var(--aa-text-muted, #4b5563); line-height: 1.5; margin-top: 0.25rem;">Manage your administrator account information and password.</p>
+            <p style="font-size: 1.15rem; color: var(--aa-text-muted, #94a3b8); line-height: 1.5; margin-top: 0.25rem;">Manage your administrator account information and password.</p>
         </div>
     </header>
 
@@ -79,7 +79,7 @@
             display: block;
             font-size: .925rem;
             font-weight: 700;
-            color: var(--aa-text-muted,#4b5563);
+            color: var(--aa-text-muted, #94a3b8);
             text-transform: uppercase;
             letter-spacing: .05em;
             margin-bottom: .5rem;
@@ -88,28 +88,28 @@
         .aa-input {
             width: 100%;
             padding: .75rem 1rem;
-            border: 1.5px solid var(--aa-border,#cbd5e1);
-            border-radius: 10px;
+            border: 1px solid rgba(51, 65, 85, 0.85);
+            border-radius: 12px;
             font-size: 1.05rem;
-            background: #fff;
-            color: inherit;
+            background: var(--aa-surface-alt, #1E293B);
+            color: #f8fafc;
             transition: border-color .15s, box-shadow .15s;
             box-sizing: border-box;
         }
 
             .aa-input:focus {
                 outline: none;
-                border-color: var(--aa-accent,#6366f1);
-                box-shadow: 0 0 0 3px rgba(99,102,241,.15);
+                border-color: var(--aa-accent, #3B82F6);
+                box-shadow: 0 0 0 3px rgba(59,130,246,.22);
             }
 
         .aa-readonly {
             padding: .75rem 1rem;
-            background: var(--aa-surface-alt,#f8fafc);
-            border: 1.5px solid var(--aa-border,#cbd5e1);
-            border-radius: 10px;
+            background: var(--aa-surface-alt, #1E293B);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 12px;
             font-size: 1.05rem;
-            color: #334155;
+            color: #cbd5e1;
             font-weight: 500;
         }
 
@@ -117,12 +117,12 @@
             font-size: 1.25rem;
             font-weight: 700;
             margin: 0 0 .4rem;
-            color: #1e293b;
+            color: #f1f5f9;
         }
 
         .aa-card__desc {
             font-size: 1rem;
-            color: var(--aa-text-muted,#64748b);
+            color: var(--aa-text-muted, #94a3b8);
             margin: 0;
             line-height: 1.5;
         }
@@ -130,7 +130,7 @@
         .aa-field-error {
             display: block;
             font-size: .9rem;
-            color: #ef4444;
+            color: #fca5a5;
             margin-top: .4rem;
             font-weight: 500;
         }

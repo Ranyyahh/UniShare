@@ -32,21 +32,30 @@
         })
     };
     var popupJson = System.Web.Helpers.Json.Encode(popupPayload).Replace("<", "\\u003c");
+    Func<string, string> cssVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
 }
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewBag.Title - UniShare</title>
-    @Styles.Render("~/Content/css")
+    <link rel="stylesheet" href="@cssVer("~/Content/bootstrap.css")" />
+    <link rel="stylesheet" href="@cssVer("~/Content/Site.css")" />
+    <link rel="stylesheet" href="@cssVer("~/Content/unishare-popups.css")" />
+    <link rel="stylesheet" href="@cssVer("~/Content/admin-sidebar.css")" />
     @Scripts.Render("~/bundles/modernizr")
     @RenderSection("Styles", required: false)
-    <link rel="stylesheet" href="@Url.Content("~/Content/ResponsiveScale.css")" />
-    <link rel="stylesheet" href="@Url.Content("~/Content/ui-system.css")" />
+    <link rel="stylesheet" href="@cssVer("~/Content/ResponsiveScale.css")" />
+    <link rel="stylesheet" href="@cssVer("~/Content/ui-system.css")" />
     @if (showAdminSidebar)
     {
-        <link rel="stylesheet" href="@Url.Content("~/Content/admin-consistency.css")" />
+        <link rel="stylesheet" href="@cssVer("~/Content/admin-consistency.css")" />
     }
+    <link rel="stylesheet" href="@cssVer("~/Content/MarketplaceDesign.css")" />
 </head>
 <body class="@(showAdminSidebar ? "admin-layout" : "")" data-user-status="@Session["UserStatus"]" data-verification-status="@Session["VerificationStatus"]">
     @if (!showAdminSidebar)
@@ -124,7 +133,15 @@
     else
     {
         <div class="admin-topbar" role="banner">
+            <div class="admin-topbar__context">
+                <span class="admin-topbar__badge">Admin Console</span>
+                <p class="admin-topbar__title">@(ViewBag.Title ?? "Operations")</p>
+            </div>
             <div class="admin-topbar__actions">
+                <a class="admin-topbar__link" href="@Url.Action("Index", "Dashboard")">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+                    <span>Student View</span>
+                </a>
                 <button class="admin-topbar__button notification-button" type="button" aria-label="Notifications" aria-haspopup="dialog" aria-controls="pm-notes">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg><span class="notification-dot"></span>
                 </button>
@@ -280,7 +297,6 @@
         @UniShare.Services.ReactAssetHelper.Render(Html)
     }
     @RenderSection("scripts", required: false)
-    <link rel="stylesheet" href="@Url.Content("~/Content/MarketplaceDesign.css")" />
 
     <style>
         #pendingModal.modal-overlay {
@@ -289,18 +305,26 @@
             left: 0;
             width: 100vw;
             height: 100vh;
-            background: rgba(15, 23, 42, 0.6);
-            backdrop-filter: blur(4px);
+            background: rgba(2, 6, 23, 0.72);
+            backdrop-filter: blur(6px);
             justify-content: center;
             align-items: center;
         }
         #pendingModal .modal-content-container {
-            background: #fff;
+            background: #131c2e;
+            color: #f1f5f9;
             border-radius: 12px;
             max-width: 92vw;
             width: 480px;
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
-            border: 1px solid #e2e8f0;
+            box-shadow: 0 20px 45px rgba(2, 6, 23, 0.65);
+            border: 1px solid #243047;
+        }
+        #pendingModal .modal-content-container h3 {
+            color: #f8fafc;
+            margin-top: 0;
+        }
+        #pendingModal .modal-content-container p {
+            color: #94a3b8;
         }
     </style>
     <div id="pendingModal" class="modal-overlay" style="display:none; z-index: 9999;">

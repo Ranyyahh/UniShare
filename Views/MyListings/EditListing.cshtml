@@ -4,8 +4,8 @@
 @{
     ViewBag.Title = "Edit Listing";
 
-    var inputCls = "w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:ring-brand transition";
-    var errCls = "mt-1 block text-xs text-red-600 font-medium";
+    var inputCls = "w-full rounded-lg border border-[#334155] bg-[#0f172a] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand focus:ring-brand transition";
+    var errCls = "mt-1 block text-xs text-red-400 font-medium";
     var days = new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
     var units = new[] { 1, 2, 3, 4, 6, 8, 12, 24 }.Select(h => new { V = h, T = h + (h == 1 ? " hour" : " hours") }).ToArray();
     var conditions = new[]
@@ -27,7 +27,7 @@
         theme: {
             extend: {
                 fontFamily: { sans: ['Inter', 'sans-serif'] },
-                colors: { brand: { 50: '#eef2ff', 100: '#e0e7ff', DEFAULT: '#3525cd', 700: '#2a1da6' } }
+                colors: { brand: { 50: '#1e1b4b', 100: '#312e81', 300: '#a5b4fc', DEFAULT: '#4f46e5', 700: '#4338ca' } }
             }
         }
     };
@@ -37,20 +37,20 @@
     /* Red broken line border around empty/invalid boxes */
     .broken-red-border,
     .input-validation-error {
-        border: 2px dashed #dc2626 !important;
-        border-color: #dc2626 !important;
+        border: 2px dashed #f87171 !important;
+        border-color: #f87171 !important;
         outline: none !important;
-        background-color: #fff8f8 !important;
-        box-shadow: 0 0 0 1px rgba(220, 38, 38, 0.15) !important;
+        background-color: rgba(239, 68, 68, 0.12) !important;
+        box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.2) !important;
     }
 </style>
 
-<div class="font-sans bg-[#f8f9fc] text-slate-800 antialiased min-h-screen px-4 sm:px-6 lg:px-8 py-8">
+<div class="font-sans bg-[#0b1120] text-slate-100 antialiased min-h-screen px-4 sm:px-6 lg:px-8 py-8">
 <main class="max-w-[1360px] mx-auto">
 
     <header>
-        <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900">Edit Listing</h1>
-        <p class="mt-2 text-slate-600">Update your item's details, photos, rental rate, and campus availability.</p>
+        <h1 class="text-3xl sm:text-4xl font-bold tracking-tight text-slate-50">Edit Listing</h1>
+        <p class="mt-2 text-slate-400">Update your item's details, photos, rental rate, and campus availability.</p>
     </header>
 
     @using (Html.BeginForm("Edit", "MyListings", new { id = Model.Id }, FormMethod.Post, new { id = "listing-form", enctype = "multipart/form-data", novalidate = "novalidate", @class = "mt-8 space-y-6", data_fresh = (ViewData.ModelState.Count == 0 ? "true" : "false") }))
@@ -64,37 +64,37 @@
         @Html.AntiForgeryToken()
 
         @* =====================  SECTION 1: ITEM INFORMATION  ===================== *@
-        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
-            <div class="flex items-start justify-between gap-4 pb-5 border-b border-slate-200">
+        <section class="bg-[#131c2e] rounded-2xl border border-[#243047] shadow-lg p-6 sm:p-8">
+            <div class="flex items-start justify-between gap-4 pb-5 border-b border-[#243047]">
                 <div class="flex items-start gap-3">
-                    <span class="w-8 h-8 rounded-md bg-indigo-50 text-brand font-semibold flex items-center justify-center">1</span>
+                    <span class="w-8 h-8 rounded-md bg-indigo-500/20 text-brand-300 font-semibold flex items-center justify-center">1</span>
                     <div>
-                        <h2 class="text-lg font-semibold text-slate-900">Item Information</h2>
-                        <p class="text-sm text-slate-600">Update the details and photos students use to identify your item.</p>
+                        <h2 class="text-lg font-semibold text-slate-50">Item Information</h2>
+                        <p class="text-sm text-slate-400">Update the details and photos students use to identify your item.</p>
                     </div>
                 </div>
-                <span class="shrink-0 bg-indigo-50 text-brand text-[11px] font-semibold px-2.5 py-1 rounded">Required Section</span>
+                <span class="shrink-0 bg-indigo-500/20 text-brand-300 text-[11px] font-semibold px-2.5 py-1 rounded">Required Section</span>
             </div>
 
             @* Name + category *@
             <div class="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div class="lg:col-span-2">
                     <div class="flex items-center justify-between">
-                        <label for="ItemName" class="block text-sm font-semibold text-slate-900">Item Name <span class="text-red-500">*</span></label>
-                        <span id="title-valid" class="hidden items-center gap-1.5 text-xs font-medium text-emerald-700"><i data-lucide="circle-check" class="w-3.5 h-3.5"></i>Valid item title</span>
+                        <label for="ItemName" class="block text-sm font-semibold text-slate-100">Item Name <span class="text-red-400">*</span></label>
+                        <span id="title-valid" class="hidden items-center gap-1.5 text-xs font-medium text-emerald-300"><i data-lucide="circle-check" class="w-3.5 h-3.5"></i>Valid item title</span>
                     </div>
                     <div class="relative mt-2">
                         <input type="text" id="ItemName" name="ItemName" value="@Model.ItemName" maxlength="120" required class="@inputCls pr-11" />
-                        <i id="title-ok" data-lucide="badge-check" class="hidden w-5 h-5 text-emerald-600 absolute right-3.5 top-1/2 -translate-y-1/2"></i>
+                        <i id="title-ok" data-lucide="badge-check" class="hidden w-5 h-5 text-emerald-400 absolute right-3.5 top-1/2 -translate-y-1/2"></i>
                     </div>
-                    <p class="mt-1.5 text-xs text-slate-600">Include brand, precise model code, and main academic purpose.</p>
-                    <p id="name-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                    <p class="mt-1.5 text-xs text-slate-400">Include brand, precise model code, and main academic purpose.</p>
+                    <p id="name-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                         <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please enter the item name.</span>
                     </p>
                     @Html.ValidationMessage("ItemName", new { @class = errCls })
                 </div>
                 <div>
-                    <label for="CategoryId" class="block text-sm font-semibold text-slate-900">Equipment Category <span class="text-red-500">*</span></label>
+                    <label for="CategoryId" class="block text-sm font-semibold text-slate-100">Equipment Category <span class="text-red-400">*</span></label>
                     <select id="CategoryId" name="CategoryId" required class="@inputCls mt-2">
                         <option value="">Select a category</option>
                         @foreach (var c in Model.Categories)
@@ -102,40 +102,40 @@
                             <option value="@c.Id" data-group="@c.Group" selected="@(Model.CategoryId == c.Id)">@c.Name</option>
                         }
                     </select>
-                    <p id="category-hint" class="mt-1.5 text-xs text-slate-600">&nbsp;</p>
-                    <p id="cat-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                    <p id="category-hint" class="mt-1.5 text-xs text-slate-400">&nbsp;</p>
+                    <p id="cat-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                         <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please select an equipment category.</span>
                     </p>
                     @Html.ValidationMessage("CategoryId", new { @class = errCls })
                 </div>
             </div>
 
-            <div class="mt-5 max-w-xl"><label for="Campus" class="block text-sm font-medium text-slate-700">Campus <span class="text-red-500">*</span></label><select id="Campus" name="Campus" required class="@inputCls mt-1.5"><option value="">Select a campus</option>@foreach (var campus in new[] { "San Bartolome", "San Francisco", "Batasan" }) { <option value="@campus" selected="@(Model.Campus == campus)">@campus</option> }</select>@Html.ValidationMessage("Campus", new { @class = errCls })</div>
+            <div class="mt-5 max-w-xl"><label for="Campus" class="block text-sm font-medium text-slate-200">Campus <span class="text-red-400">*</span></label><select id="Campus" name="Campus" required class="@inputCls mt-1.5"><option value="">Select a campus</option>@foreach (var campus in new[] { "San Bartolome", "San Francisco", "Batasan" }) { <option value="@campus" selected="@(Model.Campus == campus)">@campus</option> }</select>@Html.ValidationMessage("Campus", new { @class = errCls })</div>
 
             @* Condition *@
             <div class="mt-6">
-                <p class="text-sm font-semibold text-slate-900">Condition Assessment <span class="text-red-500">*</span></p>
+                <p class="text-sm font-semibold text-slate-100">Condition Assessment <span class="text-red-400">*</span></p>
                 <div id="condition-group" class="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 rounded-xl p-1 transition">
                     @foreach (var c in conditions)
                     {
                         <label class="cursor-pointer block">
                             <input type="radio" name="Condition" value="@c.V" class="peer sr-only" checked="@(Model.Condition == c.V)" required />
-                            <div class="cond-card h-full rounded-xl border border-slate-300 bg-white p-4 transition hover:border-slate-400
-                                        peer-checked:border-brand peer-checked:ring-1 peer-checked:ring-brand peer-checked:bg-indigo-50/40
-                                        peer-checked:[&_.dot]:border-brand peer-checked:[&_.dot]:bg-brand peer-checked:[&_.dot]:shadow-[inset_0_0_0_3px_white]
+                            <div class="cond-card h-full rounded-xl border border-[#334155] bg-[#0f172a] p-4 transition hover:border-slate-500
+                                        peer-checked:border-brand peer-checked:ring-1 peer-checked:ring-brand peer-checked:bg-indigo-500/15
+                                        peer-checked:[&_.dot]:border-brand peer-checked:[&_.dot]:bg-brand peer-checked:[&_.dot]:shadow-[inset_0_0_0_3px_#0f172a]
                                         peer-checked:[&_.sel]:inline-block">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="flex items-center gap-2.5 font-medium text-slate-900 text-sm">
-                                        <span class="dot w-4 h-4 shrink-0 rounded-full border-2 border-slate-400"></span>@c.Title
+                                    <span class="flex items-center gap-2.5 font-medium text-slate-100 text-sm">
+                                        <span class="dot w-4 h-4 shrink-0 rounded-full border-2 border-slate-500"></span>@c.Title
                                     </span>
                                     <span class="sel hidden bg-brand text-white text-[10px] font-bold px-2 py-0.5 rounded">Selected</span>
                                 </div>
-                                <p class="mt-2 text-xs text-slate-600 leading-relaxed">@c.Desc</p>
+                                <p class="mt-2 text-xs text-slate-400 leading-relaxed">@c.Desc</p>
                             </div>
                         </label>
                     }
                 </div>
-                <p id="cond-error" class="hidden mt-1.5 text-xs text-red-600 font-medium flex items-center gap-1">
+                <p id="cond-error" class="hidden mt-1.5 text-xs text-red-400 font-medium flex items-center gap-1">
                     <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please select the item's condition assessment.</span>
                 </p>
                 @Html.ValidationMessage("Condition", new { @class = errCls })
@@ -144,12 +144,12 @@
             @* Description *@
             <div class="mt-6">
                 <div class="flex items-center justify-between">
-                    <label for="Description" class="block text-sm font-semibold text-slate-900">Description <span class="text-red-500">*</span></label>
-                    <span id="desc-count" class="text-[11px] text-slate-500 font-mono">0 / 500 characters</span>
+                    <label for="Description" class="block text-sm font-semibold text-slate-100">Description <span class="text-red-400">*</span></label>
+                    <span id="desc-count" class="text-[11px] text-slate-400 font-mono">0 / 500 characters</span>
                 </div>
                 <textarea id="Description" name="Description" rows="4" maxlength="500" required class="@inputCls mt-2">@Model.Description</textarea>
-                <p class="mt-1.5 text-xs text-slate-600">Mention what accessories are included and any specific subjects this item has aided you with.</p>
-                <p id="desc-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                <p class="mt-1.5 text-xs text-slate-400">Mention what accessories are included and any specific subjects this item has aided you with.</p>
+                <p id="desc-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                     <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please provide a description of the item.</span>
                 </p>
                 @Html.ValidationMessage("Description", new { @class = errCls })
@@ -157,7 +157,7 @@
 
             <div class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label for="Accessories" class="block text-sm font-semibold text-slate-900">Included Accessories</label>
+                    <label for="Accessories" class="block text-sm font-semibold text-slate-100">Included Accessories</label>
                     <input type="text" id="Accessories" name="Accessories" maxlength="500" value="@Model.Accessories" class="@inputCls mt-2" placeholder="e.g. case, charger, cables" />
                     @Html.ValidationMessage("Accessories", new { @class = errCls })
                 </div>
@@ -167,13 +167,13 @@
             <div class="mt-6">
                 <div class="flex items-start justify-between gap-4">
                     <div>
-                        <p class="text-sm font-semibold text-slate-900">Item Photographs (<span id="photo-count">0</span> / 4 maximum)</p>
-                        <p class="text-xs text-slate-600 mt-0.5">Keep existing photos, remove them, or add clear photos to improve the listing.</p>
+                        <p class="text-sm font-semibold text-slate-100">Item Photographs (<span id="photo-count">0</span> / 4 maximum)</p>
+                        <p class="text-xs text-slate-400 mt-0.5">Keep existing photos, remove them, or add clear photos to improve the listing.</p>
                     </div>
-                    <span class="hidden sm:inline-block shrink-0 bg-indigo-50 text-brand text-[11px] font-semibold px-2.5 py-1 rounded">High resolution photos build peer trust</span>
+                    <span class="hidden sm:inline-block shrink-0 bg-indigo-500/20 text-brand-300 text-[11px] font-semibold px-2.5 py-1 rounded">High resolution photos build peer trust</span>
                 </div>
                 <div id="photo-grid" data-photos="@photosJson" class="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
-                <p id="photo-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                <p id="photo-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                     <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Keep or upload at least one photo.</span>
                 </p>
                 @Html.ValidationMessage("Photos", new { @class = errCls })
@@ -185,33 +185,33 @@
         </section>
 
         @* =====================  SECTION 2: RENTAL DETAILS & SCHEDULE  ===================== *@
-        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
-            <div class="flex items-center justify-between gap-4 pb-5 border-b border-slate-200">
+        <section class="bg-[#131c2e] rounded-2xl border border-[#243047] shadow-lg p-6 sm:p-8">
+            <div class="flex items-center justify-between gap-4 pb-5 border-b border-[#243047]">
                 <div class="flex items-center gap-3">
-                    <span class="w-8 h-8 rounded-md bg-indigo-50 text-brand font-semibold flex items-center justify-center">2</span>
-                    <h2 class="text-lg font-semibold text-slate-900">Rental Details &amp; Schedule</h2>
+                    <span class="w-8 h-8 rounded-md bg-indigo-500/20 text-brand-300 font-semibold flex items-center justify-center">2</span>
+                    <h2 class="text-lg font-semibold text-slate-50">Rental Details &amp; Schedule</h2>
                 </div>
-                <span class="bg-indigo-50 text-brand text-[11px] font-semibold uppercase tracking-wide px-2.5 py-1 rounded">Required Section</span>
+                <span class="bg-indigo-500/20 text-brand-300 text-[11px] font-semibold uppercase tracking-wide px-2.5 py-1 rounded">Required Section</span>
             </div>
 
             <div class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                 @* Pricing *@
                 <div>
-                    <p class="text-sm font-semibold text-slate-900">Rental Rate &amp; Pricing Unit <span class="text-red-500">*</span></p>
+                    <p class="text-sm font-semibold text-slate-100">Rental Rate &amp; Pricing Unit <span class="text-red-400">*</span></p>
                     <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label for="Price" class="block text-xs font-medium text-slate-700">Rate Amount</label>
+                            <label for="Price" class="block text-xs font-medium text-slate-300">Rate Amount</label>
                             <div class="relative mt-1.5">
-                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 font-medium">&#8369;</span>
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">&#8369;</span>
                                 <input type="number" id="Price" name="Price" min="1" max="10000" step="1" required value="@(Model.Price.HasValue ? Model.Price.Value.ToString("0.##") : "")" class="@inputCls pl-9 py-3 text-base font-medium" />
                             </div>
-                            <p id="price-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                            <p id="price-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                                 <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please enter a rental rate between &#8369;1 and &#8369;10,000.</span>
                             </p>
                             @Html.ValidationMessage("Price", new { @class = errCls })
                         </div>
                         <div>
-                            <label for="PricingUnitHours" class="block text-xs font-medium text-slate-700">Duration Unit</label>
+                            <label for="PricingUnitHours" class="block text-xs font-medium text-slate-300">Duration Unit</label>
                             <select id="PricingUnitHours" name="PricingUnitHours" class="@inputCls mt-1.5 py-3">
                                 @foreach (var u in units)
                                 {
@@ -225,39 +225,39 @@
             </div>
 
             @* Weekly availability *@
-            <div class="mt-8 pt-6 border-t border-slate-200">
-                <p class="text-sm font-semibold text-slate-900">Weekly Handover Availability <span class="text-red-500">*</span></p>
-                <p class="text-xs text-slate-600 mt-0.5">Select days you are physically on campus for exchange.</p>
+            <div class="mt-8 pt-6 border-t border-[#243047]">
+                <p class="text-sm font-semibold text-slate-100">Weekly Handover Availability <span class="text-red-400">*</span></p>
+                <p class="text-xs text-slate-400 mt-0.5">Select days you are physically on campus for exchange.</p>
                 <div id="days-group" class="mt-3 flex flex-wrap items-center gap-2.5 rounded-xl p-1 transition">
                     @foreach (var d in days)
                     {
                         <label class="cursor-pointer">
                             <input type="checkbox" name="AvailableDays" value="@d" class="peer sr-only" checked="@(Model.AvailableDays != null && Model.AvailableDays.Contains(d))" />
-                            <span class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-slate-300 bg-white text-sm font-medium text-slate-700 transition
+                            <span class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-[#334155] bg-[#0f172a] text-sm font-medium text-slate-200 transition
                                          peer-checked:bg-brand peer-checked:border-brand peer-checked:text-white peer-checked:[&_.chk]:inline-block">
                                 <i data-lucide="check" class="chk hidden w-3.5 h-3.5"></i>@d
                             </span>
                         </label>
                     }
                 </div>
-                <p id="days-error" class="hidden mt-1.5 text-xs text-red-600 font-medium flex items-center gap-1">
+                <p id="days-error" class="hidden mt-1.5 text-xs text-red-400 font-medium flex items-center gap-1">
                     <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please select at least one day for weekly availability.</span>
                 </p>
                 @Html.ValidationMessage("AvailableDays", new { @class = errCls })
 
                 <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label for="EarliestHandoverTime" class="block text-xs font-medium text-slate-700">Earliest Handover Time <span class="text-red-500">*</span></label>
+                        <label for="EarliestHandoverTime" class="block text-xs font-medium text-slate-300">Earliest Handover Time <span class="text-red-400">*</span></label>
                         <input type="time" id="EarliestHandoverTime" name="EarliestHandoverTime" value="@Model.EarliestHandoverTime" required class="@inputCls mt-1.5" />
-                        <p id="earliest-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                        <p id="earliest-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                             <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Please set an earliest handover time.</span>
                         </p>
                         @Html.ValidationMessage("EarliestHandoverTime", new { @class = errCls })
                     </div>
                     <div>
-                        <label for="LatestReturnTime" class="block text-xs font-medium text-slate-700">Latest Return Time <span class="text-red-500">*</span></label>
+                        <label for="LatestReturnTime" class="block text-xs font-medium text-slate-300">Latest Return Time <span class="text-red-400">*</span></label>
                         <input type="time" id="LatestReturnTime" name="LatestReturnTime" value="@Model.LatestReturnTime" required class="@inputCls mt-1.5" />
-                        <p id="latest-error" class="hidden mt-1 text-xs text-red-600 font-medium flex items-center gap-1">
+                        <p id="latest-error" class="hidden mt-1 text-xs text-red-400 font-medium flex items-center gap-1">
                             <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i><span>Latest return must be set and after earliest handover.</span>
                         </p>
                         @Html.ValidationMessage("LatestReturnTime", new { @class = errCls })
@@ -267,7 +267,7 @@
         </section>
 
         @* =====================  STICKY ACTION BAR  ===================== *@
-        <div class="bg-white rounded-xl border border-slate-200 shadow-sm px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="bg-[#131c2e] rounded-xl border border-[#243047] shadow-lg px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div class="flex items-center gap-4">
                 <button type="button" data-delete
                         data-id="@Model.Id"
@@ -277,14 +277,14 @@
                         data-price="@Model.PriceSummary"
                         data-image="@(string.IsNullOrWhiteSpace(Model.CoverImageUrl) ? "" : Url.Content(Model.CoverImageUrl))"
                         data-active-rental="@(Model.HasActiveRental ? "true" : "false")"
-                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red-300 bg-white text-sm font-semibold text-red-600 hover:bg-red-50 transition">
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-red-400/35 bg-red-500/10 text-sm font-semibold text-red-300 hover:bg-red-500/20 transition">
                     <i data-lucide="trash-2" class="w-4 h-4"></i>Delete Listing
                 </button>
-                <span class="hidden md:inline-flex items-center gap-1.5 text-xs text-slate-600"><i data-lucide="image" class="w-4 h-4 text-sky-700"></i>Existing photos stay unless you remove them.</span>
+                <span class="hidden md:inline-flex items-center gap-1.5 text-xs text-slate-400"><i data-lucide="image" class="w-4 h-4 text-sky-400"></i>Existing photos stay unless you remove them.</span>
             </div>
             <div class="flex items-center gap-3">
-                <a id="cancel-link" href="@Url.Action("ItemListings", "MyListings")" class="px-6 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50 transition">Cancel</a>
-                <button type="submit" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold shadow-md shadow-indigo-900/20 hover:bg-brand-700 transition active:scale-[0.98]">
+                <a id="cancel-link" href="@Url.Action("ItemListings", "MyListings")" class="px-6 py-2.5 rounded-lg border border-[#334155] bg-[#19243a] text-sm font-semibold text-slate-200 hover:bg-[#1e293b] transition">Cancel</a>
+                <button type="submit" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-brand text-white text-sm font-semibold shadow-md shadow-indigo-950/40 hover:bg-brand-700 transition active:scale-[0.98]">
                     <i data-lucide="save" class="w-4 h-4"></i>Save Changes
                 </button>
             </div>
@@ -430,16 +430,16 @@
         grid.innerHTML = '';
         items.forEach(function (it, i) {
             var tile = document.createElement('div');
-            tile.className = 'relative h-44 rounded-xl overflow-hidden bg-slate-100 ' + (i === 0 ? 'border-2 border-brand' : 'border border-slate-200');
+            tile.className = 'relative h-44 rounded-xl overflow-hidden bg-[#0f172a] ' + (i === 0 ? 'border-2 border-brand' : 'border border-[#243047]');
 
             var label = i === 0 ? 'Cover Photo' : (it.existing ? it.label : 'New photo');
             var caption = it.existing ? it.caption : it.file.name;
 
             tile.innerHTML =
                 '<img class="w-full h-full object-cover" alt="">' +
-                '<span class="absolute top-2 left-2 text-[11px] font-semibold px-2 py-1 rounded ' + (i === 0 ? 'bg-brand text-white' : 'bg-slate-900/80 text-white') + '"></span>' +
-                '<button type="button" title="Remove photo" class="absolute top-2 right-2 w-7 h-7 rounded-md bg-white text-red-600 flex items-center justify-center shadow-sm hover:bg-red-600 hover:text-white transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
-                '<span class="absolute bottom-0 inset-x-0 px-2.5 py-2 text-[11px] text-white bg-gradient-to-t from-slate-900/80 to-transparent truncate"></span>';
+                '<span class="absolute top-2 left-2 text-[11px] font-semibold px-2 py-1 rounded ' + (i === 0 ? 'bg-brand text-white' : 'bg-slate-900/85 text-slate-100') + '"></span>' +
+                '<button type="button" title="Remove photo" class="absolute top-2 right-2 w-7 h-7 rounded-md bg-slate-900/90 text-red-300 border border-slate-700 flex items-center justify-center shadow-sm hover:bg-red-600 hover:text-white transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>' +
+                '<span class="absolute bottom-0 inset-x-0 px-2.5 py-2 text-[11px] text-white bg-gradient-to-t from-slate-950/85 to-transparent truncate"></span>';
 
             tile.querySelector('img').src = it.existing ? it.url : URL.createObjectURL(it.file);
             tile.children[1].textContent = label || '';
@@ -453,10 +453,10 @@
             var add = document.createElement('button');
             add.type = 'button';
             add.id = 'photo-add-btn';
-            add.className = 'h-44 rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/40 hover:bg-indigo-50 transition flex flex-col items-center justify-center text-center';
-            add.innerHTML = '<span class="w-10 h-10 rounded-lg bg-indigo-100 text-brand flex items-center justify-center"><i data-lucide="image-plus" class="w-5 h-5"></i></span>' +
-                '<span class="mt-3 text-sm font-semibold text-brand">+ Add photo</span>' +
-                '<span class="text-xs text-slate-600">' + left + ' slot' + (left === 1 ? '' : 's') + ' left (Max 10MB)</span>';
+            add.className = 'h-44 rounded-xl border-2 border-dashed border-[#334155] bg-[#0f172a] hover:bg-[#19243a] hover:border-indigo-400 transition flex flex-col items-center justify-center text-center';
+            add.innerHTML = '<span class="w-10 h-10 rounded-lg bg-indigo-500/20 text-brand-300 flex items-center justify-center"><i data-lucide="image-plus" class="w-5 h-5"></i></span>' +
+                '<span class="mt-3 text-sm font-semibold text-brand-300">+ Add photo</span>' +
+                '<span class="text-xs text-slate-400">' + left + ' slot' + (left === 1 ? '' : 's') + ' left (Max 10MB)</span>';
             add.addEventListener('click', function () { pick.click(); });
             grid.appendChild(add);
         }
