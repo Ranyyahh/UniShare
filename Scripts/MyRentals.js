@@ -133,7 +133,15 @@
         acceptedModal: document.getElementById('modalAccepted'),
         btnCloseAcceptedModal: document.getElementById('btnCloseAcceptedModal'),
         btnAcceptedCancelRental: document.getElementById('btnAcceptedCancelRental'),
+        btnAcceptedReportNoShow: document.getElementById('btnAcceptedReportNoShow'),
+        acceptedNoShowNotice: document.getElementById('acceptedNoShowNotice'),
         btnAcceptedConfirmHandover: document.getElementById('btnAcceptedConfirmHandover'),
+        noShowModal: document.getElementById('modalNoShow'),
+        btnCloseNoShowModal: document.getElementById('btnCloseNoShowModal'),
+        btnNoShowCancel: document.getElementById('btnNoShowCancel'),
+        btnNoShowSubmit: document.getElementById('btnNoShowSubmit'),
+        noShowReasonText: document.getElementById('noShowReasonText'),
+        noShowReasonError: document.getElementById('noShowReasonError'),
         declinedModal: document.getElementById('modalDeclined'),
         btnCloseDeclinedModal: document.getElementById('btnCloseDeclinedModal'),
         btnDeclinedClose: document.getElementById('btnDeclinedClose'),
@@ -1221,6 +1229,82 @@
         cancelButton.disabled = !rental.CanManageRequest || ownerDone || borrowerDone;
         cancelButton.title = cancelButton.disabled && rental.CanManageRequest
             ? 'Cancellation is available before either party confirms the handover.' : '';
+
+        if (elements.btnAcceptedReportNoShow) {
+            elements.btnAcceptedReportNoShow.hidden = !rental.CanReportNoShow || !!rental.NoShowReported;
+            elements.btnAcceptedReportNoShow.disabled = !rental.CanReportNoShow || !!rental.NoShowReported;
+        }
+        if (elements.acceptedNoShowNotice) {
+            elements.acceptedNoShowNotice.hidden = !rental.NoShowReported;
+        }
+    }
+
+    function openNoShowModal() {
+        var rental = flow.rental;
+        if (!rental || !rental.CanReportNoShow || rental.NoShowReported || !elements.noShowModal) return;
+        setText('noShowRequestId', rental.RequestId);
+        setText('noShowItemCategory', rental.Category);
+        setText('noShowItemName', rental.ItemName);
+        setText('noShowParticipants', ownerLine(rental) + '  |  Borrower: ' + rental.BorrowerName);
+        setText('noShowSchedule', 'Scheduled: ' + rental.HandoverScheduleFormatted);
+        setThumb('noShowItemThumb', rental.ItemImageUrl, rental.ItemName);
+        if (elements.noShowReasonText) {
+            elements.noShowReasonText.value = '';
+            elements.noShowReasonText.classList.remove('is-invalid');
+        }
+        if (elements.noShowReasonError) elements.noShowReasonError.style.display = 'none';
+
+        flow.returnTo = elements.acceptedModal;
+        flow.returnFocus = elements.btnAcceptedReportNoShow;
+        showFlowModal(elements.noShowModal, elements.noShowReasonText);
+    }
+
+    function submitNoShowReport() {
+        var rental = flow.rental;
+        if (!rental || !rental.CanReportNoShow || !elements.noShowReasonText) return;
+        var reason = (elements.noShowReasonText.value || '').trim();
+        if (!reason) {
+            if (elements.noShowReasonError) elements.noShowReasonError.style.display = 'block';
+            elements.noShowReasonText.classList.add('is-invalid');
+            elements.noShowReasonText.focus();
+            return;
+        }
+        if (elements.noShowReasonError) elements.noShowReasonError.style.display = 'none';
+        elements.noShowReasonText.classList.remove('is-invalid');
+
+        var root = document.querySelector('.my-rentals-page');
+        var token = document.querySelector('input[name="__RequestVerificationToken"]');
+        var body = new URLSearchParams();
+        body.append('bookingId', rental.BookingObjectId || '');
+        body.append('reason', reason);
+        if (token) body.append('__RequestVerificationToken', token.value);
+
+        elements.btnNoShowSubmit.disabled = true;
+        fetch(root.getAttribute('data-noshow-url'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            body: body.toString()
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (result) {
+                elements.btnNoShowSubmit.disabled = false;
+                if (!result || !result.ok) {
+                    window.alert(result && result.message ? result.message : 'The no-show report could not be submitted.');
+                    return;
+                }
+                rental.CanReportNoShow = false;
+                rental.NoShowReported = true;
+                window.location.reload();
+            })
+            .catch(function () {
+                elements.btnNoShowSubmit.disabled = false;
+                window.alert('The no-show report could not be saved. Refresh and try again.');
+            });
     }
 
     function cancelAcceptedRental() {
@@ -2138,6 +2222,30 @@
             e.preventDefault();
             confirmHandover();
         });
+        if (elements.btnAcceptedReportNoShow) {
+            elements.btnAcceptedReportNoShow.addEventListener('click', function (e) {
+                e.preventDefault();
+                openNoShowModal();
+            });
+        }
+        if (elements.btnCloseNoShowModal) {
+            elements.btnCloseNoShowModal.addEventListener('click', function (e) {
+                e.preventDefault();
+                cancelConfirmation();
+            });
+        }
+        if (elements.btnNoShowCancel) {
+            elements.btnNoShowCancel.addEventListener('click', function (e) {
+                e.preventDefault();
+                cancelConfirmation();
+            });
+        }
+        if (elements.btnNoShowSubmit) {
+            elements.btnNoShowSubmit.addEventListener('click', function (e) {
+                e.preventDefault();
+                submitNoShowReport();
+            });
+        }
 
         // Declined (view only)
         elements.btnCloseDeclinedModal.addEventListener('click', function (e) {

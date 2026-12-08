@@ -74,7 +74,22 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.Eq("payerId", payment.GetValue("payerId", BsonNull.Value)) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
                 Builders<BsonDocument>.Update.Set("status", "PAID").Set("paidAt", now).Set("confirmedBy", ownerId).Set("confirmedAt", now).Set("updatedAt", now)).ModifiedCount == 1;
-            if (changed) AdminAccountabilityService.LogActivity(ownerId, "PAYMENT_RECEIPT_CONFIRMED", "PAYMENT", id, new BsonDocument());
+            if (changed)
+            {
+                AdminAccountabilityService.LogActivity(ownerId, "PAYMENT_RECEIPT_CONFIRMED", "PAYMENT", id, new BsonDocument());
+                var payerId = ReadObjectId(payment.GetValue("payerId", borrowerId));
+                if (payerId.HasValue)
+                {
+                    var itemName = ResolveBookingItemName(booking);
+                    var amount = Number(payment, "amount", Number(booking, "estimatedFee", 0d));
+                    NotificationService.Create(
+                        payerId.Value,
+                        "PAYMENT_CONFIRMED",
+                        "Payment Confirmed",
+                        "The owner confirmed receipt of your \u20B1" + amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " cash payment for \"" + itemName + "\".",
+                        "/BorrowedItems/Index");
+                }
+            }
             return changed;
         }
 
@@ -116,7 +131,33 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.In("status", new[] { "PAID", "DISPUTED" }),
                 Builders<BsonDocument>.Update.Set("status", "REFUNDED").Set("refundReason", reason.Trim())
                     .Set("refundedAt", now).Set("refundedBy", adminId).Set("updatedAt", now)).ModifiedCount == 1;
-            if (changed) AdminAccountabilityService.LogActivity(adminId, "PAYMENT_REFUNDED", "PAYMENT", id, new BsonDocument { { "reason", reason.Trim() } });
+            if (changed)
+            {
+                AdminAccountabilityService.LogActivity(adminId, "PAYMENT_REFUNDED", "PAYMENT", id, new BsonDocument { { "reason", reason.Trim() } });
+                var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
+                var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id)).FirstOrDefault();
+                var itemName = ResolveBookingItemName(booking);
+                var payerId = payment == null ? null : ReadObjectId(payment.GetValue("payerId", BsonNull.Value));
+                var ownerId = payment == null ? null : ReadObjectId(payment.GetValue("ownerId", BsonNull.Value));
+                if (payerId.HasValue)
+                {
+                    NotificationService.Create(
+                        payerId.Value,
+                        "PAYMENT_REFUNDED",
+                        "Payment Refunded",
+                        "An administrator recorded a payment refund for \"" + itemName + "\". Reason: " + reason.Trim(),
+                        "/BorrowedItems/Index");
+                }
+                if (ownerId.HasValue)
+                {
+                    NotificationService.Create(
+                        ownerId.Value,
+                        "PAYMENT_REFUNDED",
+                        "Rental Payment Refunded",
+                        "An administrator recorded a payment refund on the booking for \"" + itemName + "\". Reason: " + reason.Trim(),
+                        "/MyRentals/Index");
+                }
+            }
             return changed;
         }
 
@@ -167,6 +208,18 @@ namespace UniShare.Services
         {
             return MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) &
                 (Builders<BsonDocument>.Filter.Eq("ownerId", participantId) | Builders<BsonDocument>.Filter.Eq("borrowerId", participantId))).FirstOrDefault();
+        }
+        private static string ResolveBookingItemName(BsonDocument booking)
+        {
+            if (booking == null) return "your rental";
+            var itemValue = booking.GetValue("itemId", BsonNull.Value);
+            if (itemValue.IsObjectId)
+            {
+                var item = MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault();
+                if (item != null && !String.IsNullOrWhiteSpace(item.Name)) return item.Name;
+            }
+            var fallback = booking.GetValue("itemName", "your rental").ToString();
+            return String.IsNullOrWhiteSpace(fallback) ? "your rental" : fallback;
         }
         private static string Status(BsonDocument doc) { return doc.GetValue("status", "").ToString().Trim().ToUpperInvariant(); }
         private static double Number(BsonDocument doc, string field, double fallback) { var value = doc.GetValue(field, BsonNull.Value); return value.IsNumeric ? value.ToDouble() : fallback; }

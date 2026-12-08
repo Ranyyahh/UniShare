@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyRentals.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyRentals.css")).Ticks)" />
 }
 
-<div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
+<div class="my-rentals-page" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
     @Html.AntiForgeryToken()
     <!-- A. Page Header -->
     <header class="my-rentals-header">
@@ -1300,10 +1300,63 @@
                         </label>
                     </div>
                 </section>
+                <div class="rm-warning-notice rm-warning-notice--danger" id="acceptedNoShowNotice" role="status" hidden>
+                    <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17h17L10 2zm0 5.5v4m0 2.5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                    <span>A <strong>No-Show Report</strong> has been filed for this handover and is pending administrator review.</span>
+                </div>
+            </div>
+            <footer class="my-rentals-modal__footer rm-footer-split">
+                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnAcceptedCancelRental">Cancel Rental</button>
+                <span class="rm-footer-group">
+                    <button type="button" class="my-rentals-btn rm-btn-report-dispute" id="btnAcceptedReportNoShow" hidden>
+                        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 1.5 13.5h13L8 2zm0 4.5v3m0 2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                        Report No-Show
+                    </button>
+                    <button type="button" class="my-rentals-btn rm-btn-accept" id="btnAcceptedConfirmHandover">&#10003; Confirm Handover</button>
+                </span>
+            </footer>
+        </div>
+    </div>
+
+    <!-- MODAL H2: Report No-Show -->
+    <div id="modalNoShow"
+         class="my-rentals-modal-overlay"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="noShowModalTitle">
+        <div class="my-rentals-modal my-rentals-modal--lg">
+            <header class="my-rentals-modal__header">
+                <div class="my-rentals-modal__header-copy">
+                    <h2 class="my-rentals-modal__title" id="noShowModalTitle">Report Handover No-Show <span class="rm-request-id" id="noShowRequestId"></span></h2>
+                    <p class="my-rentals-modal__description">Report an absent counterparty after the scheduled pickup window and grace period have passed.</p>
+                </div>
+                <button type="button" class="my-rentals-modal__close-btn" id="btnCloseNoShowModal" aria-label="Close">&times;</button>
+            </header>
+            <div class="my-rentals-modal__body">
+                <div class="rm-item-card rm-item-card--compact">
+                    <div class="rm-item-thumb" id="noShowItemThumb" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.5" fill="none" /><path d="M3 9h18M9 21V9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+                    </div>
+                    <div class="rm-item-info">
+                        <span class="rm-item-category" id="noShowItemCategory"></span>
+                        <span class="rm-item-name" id="noShowItemName"></span>
+                        <span class="rm-item-location" id="noShowParticipants"></span>
+                        <span class="rm-item-location" id="noShowSchedule"></span>
+                    </div>
+                </div>
+
+                <div class="rm-section-label rm-section-label--spaced"><label for="noShowReasonText">NO-SHOW DETAILS *</label></div>
+                <textarea id="noShowReasonText" class="rm-textarea" rows="4" maxlength="500" placeholder="Describe when you arrived at the agreed campus handover point and any messages sent to the other party..." aria-describedby="noShowReasonError"></textarea>
+                <span id="noShowReasonError" class="rm-field-error" role="alert" style="display:none;">Please enter the no-show details before submitting.</span>
+
+                <div class="rm-warning-notice rm-warning-notice--danger" role="note" style="margin-top:14px;">
+                    <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17h17L10 2zm0 5.5v4m0 2.5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
+                    <span><strong>Admin Verification &amp; Strike Policy:</strong> Confirming a no-show cancels this booking, releases the schedule, and records an official strike against the absent student (1st = Warning, 2nd = 7-Day Suspension, 3rd = Permanent Ban).</span>
+                </div>
             </div>
             <footer class="my-rentals-modal__footer">
-                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnAcceptedCancelRental">Cancel Rental</button>
-                <button type="button" class="my-rentals-btn rm-btn-accept" id="btnAcceptedConfirmHandover">&#10003; Confirm Handover</button>
+                <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnNoShowCancel">Back</button>
+                <button type="button" class="my-rentals-btn rm-btn-decline-confirm" id="btnNoShowSubmit">Submit No-Show Report</button>
             </footer>
         </div>
     </div>

@@ -244,9 +244,12 @@ namespace UniShare.Controllers
                 if (result.ModifiedCount != 1)
                     return new HttpStatusCodeResult(409, "This application is no longer pending review.");
 
+                var currentAccountStatus = (student.Status ?? "").Trim().ToUpperInvariant();
+                var preserveRestriction = currentAccountStatus == "SUSPENDED" || currentAccountStatus == "BANNED";
+                var nextAccountStatus = preserveRestriction ? currentAccountStatus : "ACTIVE";
                 var userResult = MongoDatabase.Users.UpdateOne(x => x.Id == application.UserId && x.Role == "STUDENT",
                     Builders<UserDocument>.Update.Set(x => x.VerificationStatus, decision)
-                        .Set(x => x.Status, decision == "APPROVED" ? "ACTIVE" : "REJECTED")
+                        .Set(x => x.Status, nextAccountStatus)
                         .Set(x => x.UpdatedAt, now));
                 if (userResult.MatchedCount != 1)
                 {
@@ -269,6 +272,28 @@ namespace UniShare.Controllers
                     });
                 }
                 catch { }
+
+                if (decision == "APPROVED")
+                {
+                    NotificationService.Create(
+                        application.UserId,
+                        "VERIFICATION_APPROVED",
+                        "Student Verification Approved",
+                        "Your QCU student verification has been approved. You now have full access to list and borrow items on UniShare.",
+                        "/Dashboard/Index");
+                }
+                else
+                {
+                    var rejectMsg = "Your student verification application was not approved." +
+                        (string.IsNullOrWhiteSpace(notes) ? "" : " Reason: " + notes.Trim());
+                    NotificationService.Create(
+                        application.UserId,
+                        "VERIFICATION_REJECTED",
+                        "Student Verification Rejected",
+                        rejectMsg,
+                        "/Verification/Status");
+                }
+
                 return Json(new { success = true, id = application.Id.ToString(), status = decision, message = decision == "APPROVED" ? "Student account approved." : "Application rejected." });
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is FormatException)

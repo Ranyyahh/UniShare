@@ -52,9 +52,11 @@ namespace UniShare.Controllers
             var pendingRequests = myRentals.Count(x => new[] { "PENDING", "REQUESTED" }.Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
             var completedRentals = myRentals.Count(x => new[] { "COMPLETED", "COMPLETE" }.Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
 
+            var standing = AdminAccountabilityService.GetStudentStanding(userId);
             var vm = new DashboardViewModel
             {
                 UserName = user == null || string.IsNullOrWhiteSpace(user.FirstName) ? "Student" : user.FirstName,
+                AccountStanding = standing,
                 Metrics =
                 {
                     new MetricViewModel { Title = "My Listings", Value = (int)myListingCount, IconName = "store", TintClasses = "bg-blue-50 text-blue-600", LinkText = "View Listings", LinkUrl = Url.Action("ItemListings", "MyListings") },

@@ -28,9 +28,20 @@ namespace UniShare.Services
             var start = DateTime.SpecifyKind(handoverDate.Date.Add(time.TimeOfDay), DateTimeKind.Local);
             if (start <= DateTime.Now) throw new BookingException("The handover schedule must be in the future.");
 
+            if (AdminAccountabilityService.IsUserRestricted(renterId))
+                throw new BookingException("Your account currently has an active restriction and cannot submit rental requests.");
+            var renter = MongoDatabase.Users.Find(x => x.Id == renterId).FirstOrDefault();
+            if (renter == null || !string.Equals((renter.Status ?? "").Trim(), "ACTIVE", StringComparison.OrdinalIgnoreCase))
+                throw new BookingException("Your account is not active and cannot submit rental requests.");
+
+            var rawItem = MongoDatabase.Items.Find(x => x.Id == parsedItemId).FirstOrDefault();
+            if (rawItem != null && !MarketplaceService.IsOwnerActive(rawItem.OwnerId))
+                throw new BookingException("This item is not available for rental because the owner's account is not active.");
+
             var item = MarketplaceService.GetItem(itemId);
             if (item == null || item.OwnerId == renterId || !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ||
+                !MarketplaceService.IsOwnerActive(item.OwnerId))
                 throw new BookingException("This item is not available for rental.");
             if (!GetHandoverSlots(item).Any(x => string.Equals(x, handoverTime.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new BookingException("Choose one of the handover times in the owner's schedule.");
@@ -84,6 +95,20 @@ namespace UniShare.Services
                 }
                 throw;
             }
+            AdminAccountabilityService.LogActivity(
+                renterId,
+                "BOOKING_SUBMITTED",
+                "BOOKING",
+                doc["_id"].AsObjectId,
+                new BsonDocument
+                {
+                    { "requestId", doc["requestId"] },
+                    { "itemId", item.Id },
+                    { "itemName", item.Name ?? "" },
+                    { "ownerId", item.OwnerId },
+                    { "durationHours", durationHours },
+                    { "estimatedFee", doc["estimatedFee"] }
+                });
             return doc;
             }
             finally
@@ -112,6 +137,7 @@ namespace UniShare.Services
             ExpirePending();
             var bookings = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("itemId", itemId)).ToList();
             var item = MongoDatabase.Items.Find(x => x.Id == itemId).FirstOrDefault();
+            var ownerActive = item != null && MarketplaceService.IsOwnerActive(item.OwnerId);
             var unavailable = new List<string>();
             foreach (var slot in GetHandoverSlots(item))
             {
@@ -119,7 +145,7 @@ namespace UniShare.Services
                     System.Globalization.DateTimeStyles.None, out var time)) continue;
                 var start = DateTime.SpecifyKind(date.Date.Add(time.TimeOfDay), DateTimeKind.Local);
                 var end = start.AddHours(durationHours);
-                if (start <= DateTime.Now || item == null ||
+                if (start <= DateTime.Now || item == null || !ownerActive ||
                     !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
                     !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ||
                     !IsWithinListingSchedule(item, start, end) ||

@@ -82,18 +82,38 @@ $(document).ready(function () {
         }, 1300);
     });
 
-    // 3. Drawer Outcome Quick Chips & Restriction Toggle
+    // 3. Drawer Outcome Quick Chips, Adjudication Binding & Restriction Toggle
     $(document).on("click", ".dm-outcome-chip", function () {
         var $chip = $(this);
         var outcomeText = $chip.attr("data-dm-outcome") || "";
+        var adjudication = $chip.attr("data-dm-adjudication") || "";
         $(".dm-outcome-chip").removeClass("is-selected");
         $chip.addClass("is-selected");
+        $("#dmAdjudicationInput").val(adjudication);
 
         var $notes = $("#adminDisputeNotes");
         if ($notes.length && outcomeText) {
             var current = ($notes.val() || "").replace(/^\[Adjudication:[^\]]*\]\s*/i, "");
             $notes.val("[Adjudication: " + outcomeText + "]" + (current ? "\n" + current : ""));
             $notes.focus();
+        }
+    });
+
+    $(document).on("click", "#dmResolutionForm button[type='submit'][data-dm-decision]", function (e) {
+        var decision = $(this).attr("data-dm-decision") || "";
+        if (decision === "RESOLVED") {
+            var ruling = ($("#dmAdjudicationInput").val() || "").trim();
+            if (!ruling) {
+                alert("Please select an Adjudication Ruling (Favor Lender, Favor Borrower / Refund, or Split / Mutual Accord) before resolving the dispute.");
+                e.preventDefault();
+                return false;
+            }
+            var label = ruling === "FAVOR_BORROWER" ? "Favor Borrower (Refund / Void Payment)"
+                : (ruling === "FAVOR_LENDER" ? "Favor Lender (Confirm Settlement)" : "Split / Mutual Accord");
+            if (!confirm("Finalize resolution with ruling: " + label + "?")) {
+                e.preventDefault();
+                return false;
+            }
         }
     });
 

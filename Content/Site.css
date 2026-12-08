@@ -153,6 +153,21 @@ body {
 .account-pill--amber { background: rgba(245, 158, 11, 0.12); color: #fbbf24; box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28); }
 .account-pill--rose { background: rgba(244, 63, 94, 0.12); color: #fb7185; box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.28); }
 .account-pill--blue { background: rgba(59, 130, 246, 0.14); color: #93c5fd; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.28); }
+.account-warning-banner { margin: 0 0 18px; padding: 15px 16px; border: 1px solid rgba(245, 158, 11, 0.36); border-radius: 14px; background: #151E32; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+.account-warning-banner--critical { border-color: rgba(244, 63, 94, 0.42); }
+.account-warning-banner__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.account-warning-banner__title { display: inline-flex; align-items: center; gap: 8px; color: #fcd34d; font-size: 12.5px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
+.account-warning-banner--critical .account-warning-banner__title { color: #fda4af; }
+.account-warning-banner__title svg { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.account-warning-banner__badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.account-warning-banner__desc { margin: 0 0 10px; color: #cbd5e1; font-size: 12.5px; line-height: 1.55; }
+.account-warning-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.account-warning-item { padding: 9px 12px; border: 1px solid rgba(148, 163, 184, 0.16); border-radius: 10px; background: #1E293B; display: flex; flex-direction: column; gap: 4px; }
+.account-warning-item__meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 700; color: #fbbf24; }
+.account-warning-item__time { color: #94a3b8; font-weight: 600; }
+.account-warning-item__reason { margin: 0; color: #f1f5f9; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.account-warning-banner__policy { margin: 10px 0 0; color: #94a3b8; font-size: 11.5px; line-height: 1.45; }
+.account-status-row--four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .account-feedback { margin: 14px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 500; }
 .account-feedback--success { border: 1px solid rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); color: #6ee7b7; }
 .account-feedback--error { border: 1px solid rgba(244, 63, 94, 0.38); background: rgba(244, 63, 94, 0.12); color: #fda4af; }

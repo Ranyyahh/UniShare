@@ -13,17 +13,40 @@ namespace UniShare.Controllers
     [Authorize]
     public class VerificationController : Controller
     {
+        private static bool CanResubmitStatus(string status)
+        {
+            if (string.IsNullOrWhiteSpace(status)) return true;
+            var normalized = status.Trim().ToUpperInvariant();
+            return normalized == "REJECTED" || normalized == "RETURNED_FOR_CORRECTION" || normalized == "NOT_SUBMITTED";
+        }
+
         [HttpGet]
         public ActionResult Apply()
         {
             try
             {
                 var userId = ObjectId.Parse(User.Identity.Name);
+                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
                 var application = MongoDatabase.Verifications.Find(x => x.UserId == userId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
-                if (application != null && application.Status != "RETURNED_FOR_CORRECTION") return RedirectToAction("Status");
-                ViewBag.ReviewNotes = application == null ? null : application.ReviewNotes;
-                return View(application == null ? new VerificationApplicationViewModel() : new VerificationApplicationViewModel
-                { StudentIdNumber = application.StudentIdNumber, Program = application.Program, YearLevel = application.YearLevel });
+                var effectiveStatus = application != null && !string.IsNullOrWhiteSpace(application.Status)
+                    ? application.Status
+                    : (user != null ? user.VerificationStatus : null);
+                if (application != null && !CanResubmitStatus(effectiveStatus)) return RedirectToAction("Status");
+                ViewBag.ReviewNotes = application == null ? null : (application.ReviewNotes ?? application.Remarks);
+                ViewBag.ApplicationStatus = (effectiveStatus ?? "").Trim().ToUpperInvariant();
+                return View(application == null
+                    ? new VerificationApplicationViewModel
+                    {
+                        StudentIdNumber = user != null ? user.StudentIdNumber : null,
+                        Program = user != null ? user.Program : null,
+                        YearLevel = user != null ? user.YearLevel : null
+                    }
+                    : new VerificationApplicationViewModel
+                    {
+                        StudentIdNumber = !string.IsNullOrWhiteSpace(application.StudentIdNumber) ? application.StudentIdNumber : (user != null ? user.StudentIdNumber : null),
+                        Program = !string.IsNullOrWhiteSpace(application.Program) ? application.Program : (user != null ? user.Program : null),
+                        YearLevel = !string.IsNullOrWhiteSpace(application.YearLevel) ? application.YearLevel : (user != null ? user.YearLevel : null)
+                    });
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException)
             { return new HttpStatusCodeResult(503, "Verification is temporarily unavailable."); }
@@ -35,7 +58,18 @@ namespace UniShare.Controllers
             ValidateDocument(model.SchoolIdFile, "School ID");
             ValidateDocument(model.RegistrationFormFile, "Registration form");
             ValidateDocument(model.OneByOnePhotoFile, "1×1 photo", false);
-            if (!ModelState.IsValid) return View(model);
+            if (!ModelState.IsValid)
+            {
+                try
+                {
+                    var currentUserId = ObjectId.Parse(User.Identity.Name);
+                    var existingApp = MongoDatabase.Verifications.Find(x => x.UserId == currentUserId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
+                    ViewBag.ReviewNotes = existingApp == null ? null : (existingApp.ReviewNotes ?? existingApp.Remarks);
+                    ViewBag.ApplicationStatus = existingApp == null ? "" : (existingApp.Status ?? "").Trim().ToUpperInvariant();
+                }
+                catch { }
+                return View(model);
+            }
             string schoolIdPath = null, formPath = null;
             string oneByOnePath = null;
             var applicationSaved = false;
@@ -46,7 +80,10 @@ namespace UniShare.Controllers
                 var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
                 if (user == null) return new HttpUnauthorizedResult();
                 var application = MongoDatabase.Verifications.Find(x => x.UserId == userId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
-                if (application != null && application.Status != "RETURNED_FOR_CORRECTION") return RedirectToAction("Status");
+                var effectiveStatus = application != null && !string.IsNullOrWhiteSpace(application.Status)
+                    ? application.Status
+                    : user.VerificationStatus;
+                if (application != null && !CanResubmitStatus(effectiveStatus)) return RedirectToAction("Status");
                 if (application != null) { oldSchoolIdPath = application.SchoolIdPath; oldOneByOnePath = application.OneByOnePhotoPath; oldFormPath = application.RegistrationFormPath; }
                 schoolIdPath = SaveFile(model.SchoolIdFile, userId, "school-id");
                 oneByOnePath = SaveFile(model.OneByOnePhotoFile, userId, "one-by-one");
@@ -58,7 +95,8 @@ namespace UniShare.Controllers
                     application.StudentIdNumber = model.StudentIdNumber.Trim();
                     application.Program = model.Program.Trim(); application.YearLevel = model.YearLevel;
                     application.SchoolIdPath = schoolIdPath; application.OneByOnePhotoPath = oneByOnePath; application.RegistrationFormPath = formPath;
-                    application.Status = "PENDING"; application.SubmittedAt = now;
+                    application.SubmittedDocument = schoolIdPath;
+                    application.Status = "PENDING"; application.SubmittedAt = now; application.CreatedAt = now;
                     MongoDatabase.Verifications.InsertOne(application);
                     applicationSaved = true;
                 }
@@ -68,15 +106,28 @@ namespace UniShare.Controllers
                         Builders<VerificationApplicationDocument>.Update.Set(x => x.StudentIdNumber, model.StudentIdNumber.Trim())
                             .Set(x => x.Program, model.Program.Trim()).Set(x => x.YearLevel, model.YearLevel)
                             .Set(x => x.SchoolIdPath, schoolIdPath).Set(x => x.OneByOnePhotoPath, oneByOnePath).Set(x => x.RegistrationFormPath, formPath)
-                            .Set(x => x.Status, "PENDING").Set(x => x.ReviewNotes, null).Set(x => x.SubmittedAt, now)
+                            .Set(x => x.SubmittedDocument, schoolIdPath)
+                            .Set(x => x.Status, "PENDING").Set(x => x.ReviewNotes, null).Set(x => x.Remarks, null).Set(x => x.SubmittedAt, now)
                             .Set(x => x.ReviewedAt, null).Set(x => x.ReviewedBy, null));
                     applicationSaved = true;
                 }
-                MongoDatabase.Users.UpdateOne(x => x.Id == userId,
-                    Builders<UserDocument>.Update.Set(x => x.StudentIdNumber, model.StudentIdNumber.Trim())
-                        .Set(x => x.SchoolIdPhoto, schoolIdPath).Set(x => x.OneByOnePhoto, oneByOnePath).Set(x => x.RegistrationForm, formPath)
-                        .Set(x => x.VerificationStatus, "PENDING").Set(x => x.UpdatedAt, now));
-                DeleteFile(oldSchoolIdPath); DeleteFile(oldOneByOnePath); DeleteFile(oldFormPath);
+                var userUpdate = Builders<UserDocument>.Update
+                    .Set(x => x.StudentIdNumber, model.StudentIdNumber.Trim())
+                    .Set(x => x.Program, model.Program.Trim())
+                    .Set(x => x.YearLevel, model.YearLevel)
+                    .Set(x => x.SchoolIdPhoto, schoolIdPath)
+                    .Set(x => x.OneByOnePhoto, oneByOnePath)
+                    .Set(x => x.RegistrationForm, formPath)
+                    .Set(x => x.SubmittedDocument, schoolIdPath)
+                    .Set(x => x.VerificationStatus, "PENDING")
+                    .Set(x => x.UpdatedAt, now);
+                MongoDatabase.Users.UpdateOne(x => x.Id == userId, userUpdate);
+                if (Session != null) Session["VerificationStatus"] = "PENDING";
+                AdminAccountabilityService.LogActivity(userId, "VERIFICATION_RESUBMITTED", "USER", userId,
+                    new BsonDocument { { "verificationId", application.Id }, { "studentIdNumber", model.StudentIdNumber.Trim() } });
+                if (oldSchoolIdPath != oldFormPath) DeleteFile(oldSchoolIdPath);
+                DeleteFile(oldOneByOnePath);
+                DeleteFile(oldFormPath);
                 return RedirectToAction("Status");
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is IOException)

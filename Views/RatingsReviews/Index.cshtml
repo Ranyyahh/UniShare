@@ -26,6 +26,7 @@
     var ratedScores = new List<double>();
     foreach (var r in reviews)
     {
+        if (String.Equals(r.Status, "HIDDEN", StringComparison.OrdinalIgnoreCase)) { continue; }
         if (r.OwnerRating.HasValue && r.OwnerRating.Value > 0) { ratedScores.Add(r.OwnerRating.Value); }
         else if (r.ItemRating.HasValue && r.ItemRating.Value > 0) { ratedScores.Add(r.ItemRating.Value); }
     }

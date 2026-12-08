@@ -92,11 +92,8 @@ namespace UniShare.Controllers
             try
             {
                 evidence = SaveEvidencePhotos(evidenceFiles);
-                var saved = BorrowedItemsService.SubmitDispute(participantId, id, reason, details);
-                ObjectId bookingId;
-                if (saved && evidence.Count > 0 && ObjectId.TryParse(id, out bookingId))
-                    MongoDatabase.Disputes.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
-                        Builders<BsonDocument>.Update.PushEach("evidenceUrls", evidence.Select(x => "~/Uploads/" + x)));
+                var evidenceUrls = evidence.Select(x => "~/Uploads/" + x).ToList();
+                var saved = BorrowedItemsService.SubmitDispute(participantId, id, reason, details, evidenceUrls);
                 if (!saved) DeleteConditionPhotos(evidence);
                 return Json(new { ok = saved, message = saved ? "Dispute sent for review." : "A dispute cannot be submitted for this rental." });
             }

@@ -312,7 +312,7 @@
             @if (!hasConfirmedPayment && details.Status != "Resolved")
             {
                 <div class="dm-payment-warn">
-                    Payment receipt on the underlying booking is not confirmed yet. You can mark the case <strong>Under Review</strong> or <strong>Request Info</strong>, while final settlement (<strong>Resolved</strong>) requires confirmed payment receipt.
+                    Payment receipt on the underlying booking is currently unconfirmed. Resolving with <strong>Favor Borrower / Refund</strong> automatically voids the unpaid entry, while <strong>Favor Lender</strong> records settlement in favor of the lender.
                 </div>
             }
 
@@ -320,15 +320,16 @@
             {
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="id" value="@details.Id" />
+                <input type="hidden" name="adjudication" id="dmAdjudicationInput" value="" />
 
                 if (details.Status != "Resolved")
                 {
                     <div style="margin-bottom:12px;">
-                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Quick Resolution Ruling (applies tag to adjudication notes)</span>
+                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Adjudication Ruling (triggers automatic payment settlement / refund on Resolve)</span>
                         <div class="dm-outcome-chips">
-                            <button type="button" class="dm-outcome-chip" data-dm-outcome="Favor Lender — Release payout / uphold damage claim">Favor Lender</button>
-                            <button type="button" class="dm-outcome-chip" data-dm-outcome="Favor Borrower / Refund — Waive penalty & issue refund">Favor Borrower / Refund</button>
-                            <button type="button" class="dm-outcome-chip" data-dm-outcome="Split / Mutual Accord — Partial settlement agreed by both parties">Split / Mutual Accord</button>
+                            <button type="button" class="dm-outcome-chip" data-dm-adjudication="FAVOR_LENDER" data-dm-outcome="Favor Lender — Release payout / uphold damage claim">Favor Lender</button>
+                            <button type="button" class="dm-outcome-chip" data-dm-adjudication="FAVOR_BORROWER" data-dm-outcome="Favor Borrower / Refund — Waive penalty & issue refund">Favor Borrower / Refund</button>
+                            <button type="button" class="dm-outcome-chip" data-dm-adjudication="MUTUAL_ACCORD" data-dm-outcome="Split / Mutual Accord — Partial settlement agreed by both parties">Split / Mutual Accord</button>
                         </div>
                     </div>
                 }
@@ -341,9 +342,9 @@
                 <div class="dm-actions-grid">
                     @if (details.Status != "Resolved")
                     {
-                        <button type="submit" name="decision" value="UNDER_REVIEW" class="dm-btn dm-btn--secondary">Mark Under Review</button>
-                        <button type="submit" name="decision" value="INFO_REQUESTED" class="dm-btn dm-btn--primary">Request Info</button>
-                        <button type="submit" name="decision" value="RESOLVED" class="dm-btn dm-btn--emerald" onclick="return confirm('Finalize this resolution and close the dispute?');">Resolve Case</button>
+                        <button type="submit" name="decision" value="UNDER_REVIEW" class="dm-btn dm-btn--secondary" data-dm-decision="UNDER_REVIEW">Mark Under Review</button>
+                        <button type="submit" name="decision" value="INFO_REQUESTED" class="dm-btn dm-btn--primary" data-dm-decision="INFO_REQUESTED">Request Info</button>
+                        <button type="submit" name="decision" value="RESOLVED" class="dm-btn dm-btn--emerald" data-dm-decision="RESOLVED">Resolve Case</button>
                         <button type="button" class="dm-btn dm-btn--rose" id="btnToggleRestrictBox">Issue Warning / Restriction</button>
                     }
                     else

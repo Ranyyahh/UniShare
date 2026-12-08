@@ -62,6 +62,7 @@ namespace UniShare.Models
         public bool OwnerHandoverConfirmed { get; set; }
         public bool CanConfirmHandover { get; set; }
         public bool CanReportNoShow { get; set; }
+        public bool NoShowReported { get; set; }
         public int? Rating { get; set; }
         public string Review { get; set; }
         public string DisputeReason { get; set; }
@@ -117,6 +118,7 @@ namespace UniShare.Models
     public class NotificationItem
     {
         public int Id { get; set; }
+        public string Type { get; set; }
         public string Title { get; set; }
         public string Body { get; set; }
         public string Time { get; set; }

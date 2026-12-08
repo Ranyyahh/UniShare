@@ -172,8 +172,10 @@ namespace UniShare.Controllers
                 : null;
             if (booking == null || !new[] { "RETURN_REQUESTED", "RETURN PENDING" }.Contains(booking.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
                 return Json(new { ok = false, message = "This return is no longer awaiting owner confirmation." });
+            if (!PaymentFeeService.HasConfirmedPayment(booking))
+                return Json(new { ok = false, message = "Cannot complete return while rental payment is still unpaid. Confirm payment receipt first." });
             var saved = BorrowedItemsService.ConfirmReturnByOwner(ownerId, id);
-            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This return is no longer awaiting owner confirmation." });
+            return Json(new { ok = saved, message = saved ? "The return confirmation has been saved." : "This return is no longer awaiting owner confirmation, or the rental payment is still unpaid." });
         }
 
         internal static RentalRecordDto MapBooking(BsonDocument booking)
@@ -250,6 +252,8 @@ namespace UniShare.Controllers
                     new[] { "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED", "COMPLETE", "RETURNED", "DISPUTED" }.Contains(status.Trim().ToUpperInvariant()),
                 BorrowerHandoverConfirmedAt = FormatDate(booking, "borrowerHandoverConfirmedAt"),
                 OwnerHandoverConfirmedAt = FormatDate(booking, "ownerHandoverConfirmedAt"),
+                CanReportNoShow = AdminAccountabilityService.CanReportNoShow(booking),
+                NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(booking),
                 DeclineReason = booking.GetValue("declineReason", "").ToString(), DeclineNote = booking.GetValue("declineNotes", "").ToString(),
                 DeclinedAtFormatted = FormatDate(booking, "declinedAt"), AcceptedAtFormatted = FormatDate(booking, "acceptedAt")
             };

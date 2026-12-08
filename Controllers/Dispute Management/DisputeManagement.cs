@@ -45,13 +45,13 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult UpdateDispute(string id, string decision, string notes)
+        public ActionResult UpdateDispute(string id, string decision, string notes, string adjudication = null)
         {
             ObjectId adminId;
             if (!ObjectId.TryParse(User.Identity.Name, out adminId)) return new HttpStatusCodeResult(401);
             try
             {
-                var saved = AdminAccountabilityService.UpdateDispute(id, adminId, decision, notes);
+                var saved = AdminAccountabilityService.UpdateDispute(id, adminId, decision, notes, adjudication);
                 TempData[saved ? "Success" : "Error"] = saved ? "Dispute decision saved." : "This dispute is no longer open or could not be updated.";
             }
             catch (MongoException) { TempData["Error"] = "The dispute could not be saved because the database is unavailable."; }

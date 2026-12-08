@@ -182,6 +182,7 @@ namespace UniShare.Services
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             if (doc == null) return false;
+            if (!PaymentFeeService.HasConfirmedPayment(doc)) return false;
             var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("status", "COMPLETED").Set("returnedAt", now).Set("completedAt", now).Set("updatedAt", now);
             var filter = Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.Eq("status", doc["status"]);
@@ -308,7 +309,7 @@ namespace UniShare.Services
             return context != null && File.Exists(context.Server.MapPath("~/Uploads/" + photo));
         }
 
-        public static bool SubmitDispute(ObjectId participantId, string recordId, string reason, string details)
+        public static bool SubmitDispute(ObjectId participantId, string recordId, string reason, string details, IEnumerable<string> evidenceUrls = null)
         {
             ObjectId id;
             if (!ObjectId.TryParse(recordId, out id)) return false;
@@ -333,7 +334,7 @@ namespace UniShare.Services
             if (collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", id) & participantFilter &
                 Builders<BsonDocument>.Filter.In("status", new[] { "ONGOING", "OVERDUE", "ACCEPTED", "APPROVED", "RETURN_REQUESTED", "RETURN PENDING" }), update).ModifiedCount != 1) return false;
             UpdateLinkedRental(doc, participantId, update);
-            AdminAccountabilityService.RecordDispute(doc, participantId, reason.Trim(), (details ?? "").Trim());
+            AdminAccountabilityService.RecordDispute(doc, participantId, reason.Trim(), (details ?? "").Trim(), evidenceUrls);
             return true;
         }
 
@@ -360,6 +361,29 @@ namespace UniShare.Services
                 { "ownerRating", ownerRating }, { "rating", ownerRating }, { "review", (review ?? "").Trim() }, { "createdAt", now } };
             MongoDatabase.Ratings.InsertOne(rating);
             UpdateLinkedRental(doc, borrowerId, update);
+            AdminAccountabilityService.LogActivity(
+                borrowerId,
+                "REVIEW_SUBMITTED",
+                "RATING",
+                rating["_id"].AsObjectId,
+                new BsonDocument
+                {
+                    { "bookingId", bookingId },
+                    { "itemId", itemId },
+                    { "reviewedUserId", ownerId },
+                    { "itemRating", itemRating },
+                    { "ownerRating", ownerRating }
+                });
+            var reviewedItem = MongoDatabase.Items.Find(x => x.Id == itemId.AsObjectId).FirstOrDefault();
+            var reviewedItemName = reviewedItem != null && !string.IsNullOrWhiteSpace(reviewedItem.Name)
+                ? reviewedItem.Name
+                : doc.GetValue("itemName", "your item").ToString();
+            NotificationService.Create(
+                ownerId.AsObjectId,
+                "REVIEW_RECEIVED",
+                "New Rental Review Received",
+                "A borrower rated \"" + reviewedItemName + "\" (" + itemRating + "/5 item, " + ownerRating + "/5 communication).",
+                "/BrowseItems/OwnerProfile/" + ownerId.AsObjectId);
             return true;
         }
 
@@ -383,8 +407,50 @@ namespace UniShare.Services
                     var graceMinutesValue = doc.GetValue("lateGraceMinutes", 30);
                     var graceMinutes = graceMinutesValue.IsNumeric ? Math.Max(0, Math.Min(60, graceMinutesValue.ToInt32())) : 30;
                     if (!start.HasValue || start.Value.AddHours(ReadHours(doc)).AddMinutes(graceMinutes) > now) continue;
-                    collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")),
-                        Builders<BsonDocument>.Update.Set("status", "OVERDUE").Set("overdueAt", now).Set("updatedAt", now));
+                    var modified = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")),
+                        Builders<BsonDocument>.Update.Set("status", "OVERDUE").Set("overdueAt", now).Set("updatedAt", now)).ModifiedCount == 1;
+                    if (modified)
+                    {
+                        var bookingKey = doc.GetValue("bookingId", doc.GetValue("_id", BsonNull.Value)).ToString();
+                        var itemName = doc.GetValue("itemName", "your rental item").ToString();
+                        var itemValue = doc.GetValue("itemId", BsonNull.Value);
+                        if (itemValue.IsObjectId)
+                        {
+                            var itemDoc = MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault();
+                            if (itemDoc != null && !string.IsNullOrWhiteSpace(itemDoc.Name)) itemName = itemDoc.Name;
+                        }
+
+                        ObjectId borrowerId;
+                        var bVal = doc.GetValue("borrowerId", doc.GetValue("renterId", BsonNull.Value));
+                        if (bVal.IsObjectId) borrowerId = bVal.AsObjectId;
+                        else ObjectId.TryParse(bVal.ToString(), out borrowerId);
+
+                        ObjectId ownerId;
+                        var oVal = doc.GetValue("ownerId", BsonNull.Value);
+                        if (oVal.IsObjectId) ownerId = oVal.AsObjectId;
+                        else ObjectId.TryParse(oVal.ToString(), out ownerId);
+
+                        if (borrowerId != ObjectId.Empty)
+                        {
+                            NotificationService.Create(
+                                borrowerId,
+                                "RENTAL_OVERDUE",
+                                "Rental Overdue",
+                                "Your rental for \"" + itemName + "\" is now overdue. Please request and complete the return immediately to avoid additional late fees.",
+                                "/BorrowedItems/Index",
+                                "overdue:borrower:" + bookingKey);
+                        }
+                        if (ownerId != ObjectId.Empty)
+                        {
+                            NotificationService.Create(
+                                ownerId,
+                                "RENTAL_OVERDUE",
+                                "Lending Item Overdue",
+                                "The rental for \"" + itemName + "\" has passed its scheduled return time and grace period.",
+                                "/MyRentals/Index",
+                                "overdue:owner:" + bookingKey);
+                        }
+                    }
                 }
             }
         }
@@ -504,6 +570,8 @@ namespace UniShare.Services
                 Status = displayStatus, HandoverConfirmed = handoverConfirmed,
                 BorrowerHandoverConfirmed = borrowerHandoverConfirmed, OwnerHandoverConfirmed = ownerHandoverConfirmed,
                 CanConfirmHandover = (AwaitingHandover.Contains(status) || legacyAcceptedPending) && !borrowerHandoverConfirmed && !handoverConfirmed,
+                CanReportNoShow = AdminAccountabilityService.CanReportNoShow(doc),
+                NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(doc),
                 Rating = ReadNullableInt(doc, "itemRating"), ItemRating = ReadNullableDouble(doc, "itemRating"), OwnerRating = ownerRating,
                 Review = doc.GetValue("review", "").ToString(), DisputeReason = doc.GetValue("disputeReason", "").ToString(), Theme = theme,
                 RequestedOn = ReadDate(doc, "createdAt") ?? ReadDate(doc, "requestedAt"), ApprovedOn = ReadDate(doc, "acceptedAt") ?? ReadDate(doc, "approvedAt"),

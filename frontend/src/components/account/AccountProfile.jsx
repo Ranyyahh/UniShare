@@ -81,6 +81,84 @@ function VerificationPill({ status }) {
   );
 }
 
+function StandingBanner({ profile }) {
+  const warningCount = Number(profile?.activeWarningsCount || 0);
+  const noShowCount = Number(profile?.confirmedNoShowsCount || 0);
+  const warnings = Array.isArray(profile?.warnings) ? profile.warnings : [];
+  const restriction = profile?.activeRestriction || null;
+
+  if (warningCount <= 0 && !restriction) return null;
+
+  const isCritical = Boolean(restriction);
+  return (
+    <section
+      className={`account-warning-banner ${isCritical ? 'account-warning-banner--critical' : ''}`}
+      role="alert"
+      aria-live="polite"
+    >
+      <div className="account-warning-banner__head">
+        <span className="account-warning-banner__title">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          {restriction ? restriction.typeLabel : 'Account Warning Notice'}
+        </span>
+        <div className="account-warning-banner__badges">
+          {warningCount > 0 && (
+            <span className="account-pill account-pill--amber">
+              {warningCount} {warningCount === 1 ? 'WARNING' : 'WARNINGS'}
+            </span>
+          )}
+          {noShowCount > 0 && (
+            <span className="account-pill account-pill--blue">
+              STRIKE {noShowCount}/3
+            </span>
+          )}
+          {restriction && (
+            <span className="account-pill account-pill--rose">
+              {restriction.isPermanentBan ? 'PERMANENT' : 'SUSPENDED'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {restriction ? (
+        <div className="account-warning-item">
+          <div className="account-warning-item__meta">
+            <span>{restriction.typeLabel}</span>
+            {restriction.expiresAt && <span className="account-warning-item__time">Ends: {restriction.expiresAt}</span>}
+          </div>
+          <p className="account-warning-item__reason">{restriction.reason}</p>
+        </div>
+      ) : (
+        <>
+          <p className="account-warning-banner__desc">
+            Your account has {warningCount === 1 ? 'an active administrator warning' : `${warningCount} active administrator warnings`}. Please follow campus rental and handover rules to avoid account suspension.
+          </p>
+          {warnings.length > 0 && (
+            <ul className="account-warning-list">
+              {warnings.slice(0, 3).map((item, idx) => (
+                <li key={item.id || idx} className="account-warning-item">
+                  <div className="account-warning-item__meta">
+                    <span>{item.sourceLabel || 'Official Warning'}</span>
+                    {item.createdAt && <span className="account-warning-item__time">{item.createdAt}</span>}
+                  </div>
+                  <p className="account-warning-item__reason">{item.reason}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="account-warning-banner__policy">
+            Policy: 1st No-Show = Warning · 2nd No-Show = 7-Day Suspension · 3rd No-Show = Permanent Ban.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function AccountProfile({ root }) {
   const { profile, setProfile, loading, error, refresh } = useAccountProfile(root.dataset.profileUrl);
 
@@ -360,6 +438,7 @@ export default function AccountProfile({ root }) {
       <div className="account-modal-scroll">
         {activeTab === 'profile' ? (
           <div role="tabpanel" className="account-tab-panel">
+            {!isAdmin && <StandingBanner profile={profile} />}
             <div className="account-profile-summary">
               <div className="account-avatar-wrap">
                 <div className="account-avatar account-avatar--large">
@@ -517,10 +596,22 @@ export default function AccountProfile({ root }) {
                   </label>
                 </div>
 
-                <dl className="account-status-row">
+                <dl className="account-status-row account-status-row--four">
                   <div className="account-profile-field">
                     <dt>Verification status</dt>
                     <dd><VerificationPill status={profile.verificationStatus} /></dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Account standing</dt>
+                    <dd>
+                      {Number(profile.activeWarningsCount || 0) > 0 ? (
+                        <span className="account-pill account-pill--amber">
+                          {profile.activeWarningsCount} {Number(profile.activeWarningsCount) === 1 ? 'WARNING' : 'WARNINGS'}
+                        </span>
+                      ) : (
+                        <span className="account-pill account-pill--emerald">GOOD STANDING</span>
+                      )}
+                    </dd>
                   </div>
                   <div className="account-profile-field">
                     <dt>Role</dt>

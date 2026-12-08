@@ -193,12 +193,16 @@
         var tag = '<span class="bi-duration">' + SVG_CLOCK + it.hours + ' hrs</span>';
         var foot = '';
 
-        if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
-            foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to confirm handover</div>';
+        if (it.status === 'Pending' && it.noShowReported) {
+            foot = '<div class="bi-notice bi-notice--danger">' + SVG_ALERT + ' No-show report pending admin review</div>';
+        } else if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
+            foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to confirm handover</div>' +
+                (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger us-btn--block" style="margin-top:8px;" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
             foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to approve this request</div>';
         } else if (isAwaiting(it)) {
-            foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button>';
+            foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button>' +
+                (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger us-btn--block" style="margin-top:8px;" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '');
         } else if (it.returnRequested) {
             foot = '<div class="bi-notice">' + SVG_RETURN + ' Return request sent to the lender</div>';
         } else if (isInUse(it)) {
@@ -273,12 +277,17 @@
 
     function detailHTML(it) {
         var actions = '';
-        if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
-            actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your handover confirmation is saved. The rental starts after the lender confirms.</div>';
+        if (it.status === 'Pending' && it.noShowReported) {
+            actions = '<div class="bi-notice bi-notice--danger bi-notice--block">' + SVG_ALERT + ' A no-show report has been submitted and is awaiting administrator review.</div>';
+        } else if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
+            actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your handover confirmation is saved. The rental starts after the lender confirms.</div>' +
+                (it.canReportNoShow ? '<div class="bi-modal-actions" style="margin-top:10px;"><button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button></div>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your request is waiting for the lender to approve it.</div>';
         } else if (isAwaiting(it)) {
-            actions = '<div class="bi-modal-actions"><button type="button" class="us-btn us-btn--danger" data-act="report" data-id="' + it.id + '">Report a problem</button>' +
+            actions = '<div class="bi-modal-actions">' +
+                (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '') +
+                '<button type="button" class="us-btn us-btn--ghost" data-act="report" data-id="' + it.id + '">Report a problem</button>' +
                 '<button type="button" class="us-btn us-btn--primary" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button></div>';
         } else if (it.returnRequested) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_RETURN + ' Return request sent to the lender' + (it.returnRequestedOn ? ' on ' + esc(it.returnRequestedOn) : '') + '. Completion is recorded after lender confirmation.</div>';
@@ -450,7 +459,7 @@
         var body = new URLSearchParams();
         body.append('__RequestVerificationToken', token ? token.value : '');
         Object.keys(values).forEach(function (key) { body.append(key, values[key] === null || values[key] === undefined ? '' : values[key]); });
-        fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: body.toString() })
+        fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }, body: body.toString() })
             .then(function (response) { return response.json().then(function (result) { if (!response.ok) { throw new Error(result.message || 'The request could not be completed.'); } return result; }); })
             .then(function (result) { if (!result.ok) { throw new Error(result.message || 'The request could not be completed.'); } callback(result); })
             .catch(function (error) { toast(error.message || 'The request could not be completed. Refresh and try again.'); });
@@ -514,12 +523,45 @@
         });
     }
 
-    function doDispute(id, reason, details) {
+    function doDispute(id, reason, details, evidenceInput) {
         var it = byId(id);
         if (!it || it.status === 'Disputed' || it.status === 'Completed' || it.returnRequested) { return; }
-        postAction(root.getAttribute('data-dispute-url'), { id: id, reason: reason, details: details }, function (result) {
-            if (it.endsAt !== null) { var left = it.endsAt - Date.now(); it.pausedMs = left >= 0 ? left : 0; if (left < 0) it.lateMs = -left; it.endsAt = null; }
-            it.status = 'Disputed'; it.dispute = details ? reason + ': ' + details : reason; render(); toast(result.message);
+        var files = evidenceInput && evidenceInput.files ? evidenceInput.files : [];
+        if (files.length > 5) { toast('Upload no more than five evidence photos.'); return; }
+        var body = new FormData();
+        var token = root.querySelector('input[name="__RequestVerificationToken"]');
+        if (token) body.append('__RequestVerificationToken', token.value);
+        body.append('id', id);
+        body.append('reason', reason);
+        body.append('details', details || '');
+        Array.prototype.forEach.call(files, function (file) { body.append('evidenceFiles', file, file.name); });
+
+        fetch(root.getAttribute('data-dispute-url'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            body: body
+        })
+            .then(function (response) { return response.json().then(function (result) { if (!response.ok || !result.ok) throw new Error(result.message || 'The dispute could not be submitted.'); return result; }); })
+            .then(function (result) {
+                if (it.endsAt !== null) { var left = it.endsAt - Date.now(); it.pausedMs = left >= 0 ? left : 0; if (left < 0) it.lateMs = -left; it.endsAt = null; }
+                it.status = 'Disputed'; it.dispute = details ? reason + ': ' + details : reason;
+                closeDialog($('bi-report'));
+                render(); toast(result.message);
+            })
+            .catch(function (error) { toast(error.message || 'The dispute could not be submitted.'); });
+    }
+
+    function doNoShow(id, reason) {
+        var it = byId(id);
+        if (!it || !it.canReportNoShow) { return; }
+        var targetBookingId = it.bookingId || it.id;
+        postAction(root.getAttribute('data-noshow-url'), { bookingId: targetBookingId, reason: reason }, function (result) {
+            it.canReportNoShow = false;
+            it.noShowReported = true;
+            closeDialog($('bi-noshow'));
+            render();
+            toast(result.message || 'No-show report submitted.');
         });
     }
 
@@ -535,6 +577,7 @@
         if (name === 'handover') { openAsk('bi-confirm', 'bi-confirm-form', id, [['bi-confirm-item', function (i) { return i.name; }], ['bi-confirm-lender', function (i) { return i.lender; }]]); }
         else if (name === 'return') { openAsk('bi-return', 'bi-return-form', id, [['bi-return-item', function (i) { return i.name; }], ['bi-return-lender', function (i) { return i.lender; }]]); }
         else if (name === 'report') { openAsk('bi-report', 'bi-report-form', id, [['bi-report-item', function (i) { return i.name; }]]); }
+        else if (name === 'noshow') { openAsk('bi-noshow', 'bi-noshow-form', id, [['bi-noshow-item', function (i) { return i.name; }], ['bi-noshow-lender', function (i) { return i.lender; }]]); }
         else if (name === 'rate') {
             var it = byId(id);
             if (!it) return;
@@ -587,9 +630,17 @@
     $('bi-report-form').addEventListener('submit', function (e) {
         e.preventDefault();
         var f = e.target;
-        closeDialog($('bi-report'));
-        doDispute(state.pendingId, f.elements.reason.value, f.elements.details.value.trim());
+        doDispute(state.pendingId, f.elements.reason.value, f.elements.details.value.trim(), f.elements.evidenceFiles);
     });
+    if ($('bi-noshow-form')) {
+        $('bi-noshow-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            var f = e.target;
+            var reason = (f.elements.reason.value || '').trim();
+            if (!reason) { toast('Enter the no-show details before submitting.'); return; }
+            doNoShow(state.pendingId, reason);
+        });
+    }
 
     $('bi-rate-form').addEventListener('submit', function (e) {
         e.preventDefault();

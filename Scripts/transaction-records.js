@@ -188,45 +188,4 @@ $(document).ready(function () {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     });
-
-
-    // 5. Modal Action Button Interactions
-    $(document).on("click", "#btnMarkAudited", function (e) {
-        e.preventDefault();
-        var $badge = $("#modalStatusBadge");
-        $badge.removeClass("badge-pending").addClass("badge-confirmed").text("Confirmed");
-
-        var $activeRow = $(".clickable-row.selected");
-        if ($activeRow.length > 0) {
-            $activeRow.data("status", "Confirmed");
-        }
-
-        $("#modalAlertBox")
-            .removeClass("modal-alert-info modal-alert-danger")
-            .addClass("modal-alert-box modal-alert-success")
-            .html('<strong>Audited &amp; Verified:</strong> Settlement confirmed on university ledger.')
-            .slideDown(150);
-
-        $(this).prop("disabled", true).css("opacity", "0.7");
-    });
-
-    $(document).on("click", "#btnSendReminder", function (e) {
-        e.preventDefault();
-        $("#modalAlertBox")
-            .removeClass("modal-alert-success modal-alert-danger")
-            .addClass("modal-alert-box modal-alert-info")
-            .html('<strong>Reminder Dispatched:</strong> Automated notification sent to equipment lender.')
-            .slideDown(150);
-
-        $(this).prop("disabled", true).css("opacity", "0.7");
-    });
-
-    $(document).on("click", "#btnFlagDispute", function (e) {
-        e.preventDefault();
-        $("#modalAlertBox")
-            .removeClass("modal-alert-success modal-alert-info")
-            .addClass("modal-alert-box modal-alert-danger")
-            .html('<strong>Flagged for Review:</strong> Transaction referred to Student Dispute Tribunal.')
-            .slideDown(150);
-    });
 });

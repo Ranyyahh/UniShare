@@ -36,7 +36,7 @@ namespace UniShare.Controllers
                     {
                         id = item.Id.ToString(),
                         name = item.Name ?? "Untitled item",
-                        category = item.Category ?? "Other Items",
+                        category = ItemCategoryCatalog.Normalize(item.Category),
                         owner = owner == null ? "Student" : (owner.FirstName + " " + owner.LastName).Trim(),
                         status = (item.ApprovalStatus ?? "PENDING").ToLowerInvariant(),
                         active = string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
@@ -72,14 +72,26 @@ namespace UniShare.Controllers
             if (current == null) return Json(new { success = false, message = "Listing not found." });
             if (current.OwnerId == adminId) return new HttpStatusCodeResult(403, "Administrators cannot approve their own listings.");
 
+            var now = DateTime.UtcNow;
             var update = Builders<ItemDocument>.Update.Set(x => x.ApprovalStatus, "APPROVED")
-                .Set(x => x.ApprovalReviewedAt, DateTime.UtcNow)
+                .Set(x => x.ApprovalReviewedAt, now)
                 .Set(x => x.ApprovalReviewedBy, adminId)
+                .Set(x => x.UpdatedAt, now)
                 .Unset(x => x.ApprovalRejectionReason);
             var result = MongoDatabase.Items.UpdateOne(PendingFilter(itemId), update);
-            return result.ModifiedCount == 1
-                ? (ActionResult)Json(new { success = true, message = "Listing approved." })
-                : Json(new { success = false, message = "This listing is no longer pending review." });
+            if (result.ModifiedCount != 1)
+                return Json(new { success = false, message = "This listing is no longer pending review." });
+
+            AdminAccountabilityService.LogActivity(adminId, "LISTING_APPROVED", "ITEM", itemId,
+                new BsonDocument { { "itemName", current.Name ?? "Untitled item" }, { "ownerId", current.OwnerId } });
+            NotificationService.Create(
+                current.OwnerId,
+                "LISTING_APPROVED",
+                "Listing Approved",
+                "Your listing \"" + (current.Name ?? "Untitled item") + "\" has been approved and is now visible in Browse Items.",
+                "/MyListings/Details/" + itemId);
+
+            return Json(new { success = true, message = "Listing approved." });
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -103,9 +115,61 @@ namespace UniShare.Controllers
                 .Set(x => x.ApprovalReviewedBy, adminId)
                 .Set(x => x.UpdatedAt, now);
             var result = MongoDatabase.Items.UpdateOne(PendingFilter(itemId), update);
-            return result.ModifiedCount == 1
-                ? (ActionResult)Json(new { success = true, message = "Listing rejected." })
-                : Json(new { success = false, message = "This listing is no longer pending review." });
+            if (result.ModifiedCount != 1)
+                return Json(new { success = false, message = "This listing is no longer pending review." });
+
+            AdminAccountabilityService.LogActivity(adminId, "LISTING_REJECTED", "ITEM", itemId,
+                new BsonDocument { { "itemName", current.Name ?? "Untitled item" }, { "ownerId", current.OwnerId }, { "reason", reason } });
+            NotificationService.Create(
+                current.OwnerId,
+                "LISTING_REJECTED",
+                "Listing Rejected",
+                "Your listing \"" + (current.Name ?? "Untitled item") + "\" was not approved. Reason: " + reason,
+                "/MyListings/Details/" + itemId);
+
+            return Json(new { success = true, message = "Listing rejected." });
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult Deactivate(string id, string reason)
+        {
+            ObjectId itemId, adminId;
+            if (!ObjectId.TryParse(id, out itemId) || !ObjectId.TryParse(User.Identity.Name, out adminId))
+                return Json(new { success = false, message = "The listing or admin account is invalid." });
+            reason = (reason ?? "").Trim();
+            if (reason.Length == 0 || reason.Length > 500)
+                return Json(new { success = false, message = "Enter a deactivation reason (up to 500 characters)." });
+
+            var current = MongoDatabase.Items.Find(x => x.Id == itemId).FirstOrDefault();
+            if (current == null) return Json(new { success = false, message = "Listing not found." });
+            if (current.OwnerId == adminId) return new HttpStatusCodeResult(403, "Administrators cannot deactivate their own listings.");
+            if (string.Equals(current.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase))
+                return Json(new { success = false, message = "Cannot unpublish a listing while an active rental is in progress." });
+
+            var approvedFilter = Builders<ItemDocument>.Filter.Eq(x => x.Id, itemId) &
+                                 Builders<ItemDocument>.Filter.In(x => x.ApprovalStatus, new[] { "APPROVED", "Approved", "approved" });
+            var now = DateTime.UtcNow;
+            var update = Builders<ItemDocument>.Update
+                .Set(x => x.ApprovalStatus, "REJECTED")
+                .Set(x => x.AvailabilityStatus, "PAUSED")
+                .Set(x => x.ApprovalRejectionReason, reason)
+                .Set(x => x.ApprovalReviewedAt, now)
+                .Set(x => x.ApprovalReviewedBy, adminId)
+                .Set(x => x.UpdatedAt, now);
+            var result = MongoDatabase.Items.UpdateOne(approvedFilter, update);
+            if (result.ModifiedCount != 1)
+                return Json(new { success = false, message = "This listing is no longer published or has already changed status." });
+
+            AdminAccountabilityService.LogActivity(adminId, "LISTING_DEACTIVATED", "ITEM", itemId,
+                new BsonDocument { { "itemName", current.Name ?? "Untitled item" }, { "ownerId", current.OwnerId }, { "reason", reason } });
+            NotificationService.Create(
+                current.OwnerId,
+                "LISTING_DEACTIVATED",
+                "Listing Unpublished by Administrator",
+                "Your listing \"" + (current.Name ?? "Untitled item") + "\" was deactivated and unpublished. Reason: " + reason,
+                "/MyListings/Details/" + itemId);
+
+            return Json(new { success = true, message = "Listing deactivated and unpublished." });
         }
 
         private static FilterDefinition<ItemDocument> PendingFilter(ObjectId itemId)

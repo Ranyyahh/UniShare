@@ -77,6 +77,8 @@ namespace UniShare.Models
         public bool CanChoosePayment { get; set; }
         public bool CanConfirmPayment { get; set; }
         public bool CanFinalizeLateFee { get; set; }
+        public bool CanReportNoShow { get; set; }
+        public bool NoShowReported { get; set; }
     }
 
     /// <summary>Strongly typed page model for Views/MyRentals/Index.cshtml.</summary>

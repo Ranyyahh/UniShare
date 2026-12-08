@@ -18,6 +18,14 @@
         </a>
     </div>
 
+    @if (TempData["Message"] != null || TempData["Error"] != null)
+    {
+        var hasDetailError = TempData["Error"] != null;
+        <div class="my-listings-alert @(hasDetailError ? "is-error" : "is-success")" role="status" style="margin-bottom:16px;">
+            @(hasDetailError ? TempData["Error"] : TempData["Message"])
+        </div>
+    }
+
     <div class="listing-details-layout">
         <section class="listing-details-media" aria-label="Listing photo">
             <div class="listing-details-photo-frame">
@@ -74,6 +82,18 @@
                 <div class="listing-details-actions">
                     <div class="listing-details-actions-left">
                         <a class="listing-details-btn is-primary" href="@Url.Action("Edit", "MyListings", new { id = Model.Id })">Edit Listing</a>
+                        @if (approval != "REJECTED" && Model.Status != UniShare.Models.ListingStatus.Rented)
+                        {
+                            using (Html.BeginForm("ToggleAvailability", "MyListings", FormMethod.Post, new { @class = "my-listings-inline-form" }))
+                            {
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@Model.Id" />
+                                <input type="hidden" name="returnUrl" value="@Url.Action("Details", "MyListings", new { id = Model.Id })" />
+                                <button type="submit" class="listing-details-btn @(isAvailable ? "is-pause" : "is-resume")">
+                                    @(isAvailable ? "Pause Listing" : "Resume Listing")
+                                </button>
+                            }
+                        }
                         <a class="listing-details-btn is-secondary" href="@Url.Action("ItemListings", "MyListings")">Back to listings</a>
                     </div>
                     <button class="listing-details-btn is-danger delete-listing-button" type="button" id="open-delete-listing">Delete Listing</button>

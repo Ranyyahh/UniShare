@@ -8,6 +8,7 @@
         var endpoint = page.dataset.endpoint;
         var approveUrl = page.dataset.approveUrl;
         var rejectUrl = page.dataset.rejectUrl;
+        var deactivateUrl = page.dataset.deactivateUrl;
         if (!endpoint) {
             console.error("Missing data-endpoint on .aib-page");
             return;
@@ -63,6 +64,8 @@
 
         var btnApprove = page.querySelector('[data-aib-action="approve"]');
         var btnReject = page.querySelector('[data-aib-action="reject"]');
+        var btnDeactivate = page.querySelector('[data-aib-action="deactivate"]');
+        var rejectionBoxLabel = rejectionBox ? rejectionBox.querySelector('label[for="aibRejectionReason"]') : null;
 
         var statusConfig = {
             pending: { label: "Pending", className: "aib-pill aib-pill--pending" },
@@ -111,9 +114,9 @@
             var shortRef = shortItemRef(item.id);
             var cleanPrice = formatPriceGrammar(item.price);
 
-            var thumbClass = item.category === "Electronics" ? "aib-item-thumb--indigo"
+            var thumbClass = item.category === "Electronics & Gadgets" ? "aib-item-thumb--indigo"
                 : item.category === "School Supplies" ? "aib-item-thumb--purple"
-                    : item.category === "Other Items" ? "aib-item-thumb--amber"
+                    : item.category === "Others" ? "aib-item-thumb--amber"
                         : "aib-item-thumb--blue";
 
             var verifiedBadge = '<span class="aib-verified-icon" title="Verified QCU Student"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.9-4.9 1.4 1.4Z"/></svg></span>';
@@ -294,13 +297,29 @@
             });
         }
 
+        function refreshKpisFromDom() {
+            var rows = Array.prototype.slice.call(page.querySelectorAll("[data-aib-row]"));
+            var pending = 0, active = 0, inactive = 0;
+            rows.forEach(function (r) {
+                if ((r.dataset.status || "").toLowerCase() === "pending") pending++;
+                if ((r.dataset.active || "").toLowerCase() === "active") active++;
+                else inactive++;
+            });
+            if (kpiPending) kpiPending.textContent = pending;
+            if (kpiActive) kpiActive.textContent = active;
+            if (kpiInactive) kpiInactive.textContent = inactive;
+            if (kpiTotal) kpiTotal.textContent = rows.length;
+        }
+
         function updateActionButtons(status, ownerName) {
             var isPending = status === "pending";
+            var isApproved = status === "approved";
             if (btnApprove) btnApprove.style.display = isPending ? "" : "none";
             if (btnReject) btnReject.style.display = isPending ? "" : "none";
+            if (btnDeactivate) btnDeactivate.style.display = isApproved ? "" : "none";
             var flagLink = page.querySelector("[data-aib-flag-link]");
             if (flagLink) {
-                flagLink.style.display = status === "approved" ? "" : "none";
+                flagLink.style.display = isApproved ? "" : "none";
                 var baseUsersUrl = page.dataset.usersUrl || "/UserManagement";
                 flagLink.href = baseUsersUrl + (ownerName ? "?search=" + encodeURIComponent(ownerName) : "");
             }
@@ -358,9 +377,11 @@
 
             updateActionButtons(currentStatus, ds.owner || "");
             if (rejectionBox) rejectionBox.style.display = "none";
+            if (rejectionBoxLabel) rejectionBoxLabel.textContent = currentStatus === "approved" ? "DEACTIVATION / UNPUBLISH REASON (REQUIRED)" : "REJECTION REASON (REQUIRED)";
             if (rejectionReason) rejectionReason.value = "";
             page.querySelectorAll(".aib-reason-chip").forEach(function (c) { c.classList.remove("is-selected"); });
             if (btnReject) btnReject.querySelector("span:last-child").textContent = "Reject Listing";
+            if (btnDeactivate) btnDeactivate.querySelector("span:last-child").textContent = "Deactivate / Unpublish";
         }
 
         function openModal(row) {
@@ -520,11 +541,50 @@
                         updateRowActivePill(row, "inactive");
                         populateDossier(row);
                         syncStatusTabs();
+                        refreshKpisFromDom();
                         applyFilters();
                         showNotice(data.message, false);
                     })
                     .catch(function (error) { showNotice(error.message, true); })
                     .then(function () { btnReject.disabled = false; });
+            });
+        }
+
+        if (btnDeactivate && deactivateUrl) {
+            btnDeactivate.addEventListener("click", function () {
+                var row = page.querySelector("[data-aib-row].is-selected");
+                if (!row) return;
+                if ((row.dataset.status || "").toLowerCase() !== "approved") return;
+                if (rejectionBox && rejectionBox.style.display === "none") {
+                    if (rejectionBoxLabel) rejectionBoxLabel.textContent = "DEACTIVATION / UNPUBLISH REASON (REQUIRED)";
+                    rejectionBox.style.display = "";
+                    btnDeactivate.querySelector("span:last-child").textContent = "Confirm Deactivation";
+                    if (rejectionReason) rejectionReason.focus();
+                    return;
+                }
+                var reason = rejectionReason ? rejectionReason.value.trim() : "";
+                if (!reason) {
+                    showNotice("Enter a deactivation reason before unpublishing.", true);
+                    if (rejectionReason) rejectionReason.focus();
+                    return;
+                }
+                if (!confirm("Deactivate and unpublish this listing from Browse Items and notify the owner?")) return;
+                btnDeactivate.disabled = true;
+                postDecision(deactivateUrl, { id: row.dataset.id, reason: reason })
+                    .then(function (data) {
+                        row.dataset.status = "rejected";
+                        row.dataset.active = "inactive";
+                        row.dataset.reason = reason;
+                        updateRowStatusPill(row, "rejected");
+                        updateRowActivePill(row, "inactive");
+                        populateDossier(row);
+                        syncStatusTabs();
+                        refreshKpisFromDom();
+                        applyFilters();
+                        showNotice(data.message, false);
+                    })
+                    .catch(function (error) { showNotice(error.message, true); })
+                    .then(function () { btnDeactivate.disabled = false; });
             });
         }
 

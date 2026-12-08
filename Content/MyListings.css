@@ -200,6 +200,20 @@
 .listing-details-btn.is-primary:hover { background: #4338ca; border-color: #4338ca; }
 .listing-details-btn.is-secondary { background: #19243a; border-color: #334155; color: #e2e8f0 !important; }
 .listing-details-btn.is-secondary:hover { background: #1e293b; border-color: #475569; }
+.listing-details-btn.is-pause { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.38); color: #fcd34d !important; }
+.listing-details-btn.is-pause:hover { background: rgba(245, 158, 11, 0.24); border-color: rgba(245, 158, 11, 0.55); }
+.listing-details-btn.is-resume { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7 !important; }
+.listing-details-btn.is-resume:hover { background: rgba(16, 185, 129, 0.26); border-color: rgba(16, 185, 129, 0.58); }
+.my-listings-inline-form { display: inline-flex; margin: 0; }
+.my-listings-status-stack { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.my-listings-avail-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.my-listings-avail-pill.is-paused { background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.32); }
+.my-listings-avail-pill.is-rented { background: rgba(59, 130, 246, 0.15); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.32); }
+.my-listings-toggle-btn { height: 32px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.my-listings-toggle-btn.is-pause { background: #1e293b; border: 1px solid rgba(245, 158, 11, 0.36); color: #fcd34d; }
+.my-listings-toggle-btn.is-pause:hover { background: rgba(245, 158, 11, 0.16); }
+.my-listings-toggle-btn.is-resume { background: #1e293b; border: 1px solid rgba(16, 185, 129, 0.4); color: #6ee7b7; }
+.my-listings-toggle-btn.is-resume:hover { background: rgba(16, 185, 129, 0.16); }
 .listing-details-btn.is-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
 .listing-details-btn.is-danger:hover { background: #b91c1c; border-color: #b91c1c; }
 .listing-delete-dialog { width: min(460px,calc(100vw - 28px)); max-width: none; padding: 0; border: 1px solid #243047; border-radius: 14px; color: #f1f5f9; background: #131c2e; box-shadow: 0 24px 70px rgba(2,6,23,.68); }

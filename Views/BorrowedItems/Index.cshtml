@@ -38,6 +38,8 @@
             borrowerHandoverConfirmed = b.BorrowerHandoverConfirmed,
             ownerHandoverConfirmed = b.OwnerHandoverConfirmed,
             canConfirmHandover = b.CanConfirmHandover,
+            canReportNoShow = b.CanReportNoShow,
+            noShowReported = b.NoShowReported,
             rating = b.Rating,
             review = b.Review,
             dispute = b.DisputeReason,
@@ -68,6 +70,7 @@
      data-return-url="@Url.Action("ReturnItem", "BorrowedItems")"
      data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")"
      data-dispute-url="@Url.Action("Dispute", "BorrowedItems")"
+     data-noshow-url="@Url.Action("Report", "NoShowReports")"
      data-rate-url="@Url.Action("Rate", "BorrowedItems")">
     @Html.AntiForgeryToken()
 
@@ -237,9 +240,38 @@
                     Details
                     <textarea name="details" rows="3" maxlength="400" placeholder="Describe the problem (optional)"></textarea>
                 </label>
+                <label class="bi-field">
+                    Evidence photos (optional)
+                    <input type="file" name="evidenceFiles" accept="image/jpeg,image/png" multiple />
+                    <small style="color:#94a3b8; font-size:11.5px;">Upload up to 5 JPG or PNG photos (max 5 MB each).</small>
+                </label>
                 <div class="bi-modal-actions">
                     <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
                     <button type="submit" class="us-btn us-btn--danger">Submit Dispute</button>
+                </div>
+            </div>
+        </form>
+    </dialog>
+
+    @* ===== Report No-Show modal ===== *@
+    <dialog class="bi-dialog bi-dialog--sm" id="bi-noshow" aria-labelledby="bi-noshow-title">
+        <form id="bi-noshow-form">
+            <header class="bi-dialog__head">
+                <h2 id="bi-noshow-title">Report Lender No-Show</h2>
+                <button type="button" class="bi-x" data-close aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>
+            </header>
+            <div class="bi-dialog__pad">
+                <p>Report that <strong id="bi-noshow-lender"></strong> did not arrive for the scheduled handover of <strong id="bi-noshow-item"></strong> after the pickup window and grace period passed.</p>
+                <label class="bi-field">
+                    No-Show Details
+                    <textarea name="reason" rows="3" maxlength="500" required placeholder="Describe when you arrived at the handover location and any attempts to message the lender..."></textarea>
+                </label>
+                <div class="bi-notice" style="margin-top:8px;">
+                    An administrator will review this report. Confirmed no-shows cancel the booking and issue a no-show strike to the absent party.
+                </div>
+                <div class="bi-modal-actions">
+                    <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
+                    <button type="submit" class="us-btn us-btn--danger">Submit No-Show Report</button>
                 </div>
             </div>
         </form>

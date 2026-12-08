@@ -1,8 +1,113 @@
-@{ ViewBag.Title = "Account restricted"; }
-<main class="container py-5" style="max-width:720px">
-    <div class="alert alert-warning" role="alert">
-        <h1 class="h3">Account access is restricted</h1>
-        <p class="mb-0">Your account currently has an active restriction. Contact the UniShare administrators if you believe this is a mistake.</p>
+@model UniShare.Models.ActiveRestrictionInfoViewModel
+@{
+    var isBan = Model != null && Model.IsPermanentBan;
+    var typeLabel = Model != null && !string.IsNullOrWhiteSpace(Model.TypeLabel)
+        ? Model.TypeLabel
+        : "Account Restriction";
+    var reason = Model != null && !string.IsNullOrWhiteSpace(Model.Reason)
+        ? Model.Reason
+        : "Your account currently has an active restriction issued by UniShare administration.";
+    var expiresText = Model != null && !string.IsNullOrWhiteSpace(Model.ExpiresAtFormatted)
+        ? Model.ExpiresAtFormatted
+        : (isBan ? "Permanent (Does not expire)" : "Contact UniShare administration for status details");
+    var issuedText = Model != null && !string.IsNullOrWhiteSpace(Model.CreatedAtFormatted)
+        ? Model.CreatedAtFormatted
+        : null;
+    var remainingText = Model != null ? Model.RemainingSummary : null;
+    var studentEmail = ViewBag.RestrictedStudentEmail as string;
+
+    ViewBag.Title = typeLabel;
+    Layout = "~/Views/Shared/_AuthLayout.cshtml";
+}
+
+<main class="auth-card restricted-account-card @(isBan ? "is-permanent-ban" : "is-temp-suspension")" aria-labelledby="restricted-title">
+    <div class="restricted-account-icon @(isBan ? "is-ban" : "is-suspension")" aria-hidden="true">
+        @if (isBan)
+        {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+            </svg>
+        }
+        else
+        {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+        }
     </div>
-    <a class="btn btn-primary" href="@Url.Action("Login", "Account")">Return to sign in</a>
+
+    <span class="restricted-badge @(isBan ? "restricted-badge--ban" : "restricted-badge--suspension")">
+        <span class="restricted-badge__dot"></span>
+        @(isBan ? "PERMANENT BAN" : (Model != null ? "TEMPORARY SUSPENSION" : "ACCOUNT RESTRICTED"))
+    </span>
+
+    <h1 id="restricted-title">
+        @(isBan ? "Your Account Has Been Permanently Banned" : (Model != null ? "Your Account Is Temporarily Suspended" : "Account Access Is Restricted"))
+    </h1>
+
+    <p class="restricted-account-lead">
+        @if (isBan)
+        {
+            @:Marketplace sign-in, item listings, and rental privileges for this UniShare account have been permanently revoked.
+        }
+        else if (Model != null)
+        {
+            @:Your UniShare marketplace access is paused while this temporary suspension is active. Your active listings are hidden until the suspension ends.
+        }
+        else
+        {
+            @:Your account currently has an active restriction and cannot access the marketplace at this time.
+        }
+    </p>
+
+    <section class="restricted-details-box" aria-label="Restriction details">
+        @if (!string.IsNullOrWhiteSpace(studentEmail))
+        {
+            <div class="restricted-detail-row">
+                <span class="restricted-detail-label">Account</span>
+                <span class="restricted-detail-value">@studentEmail</span>
+            </div>
+        }
+        <div class="restricted-detail-row">
+            <span class="restricted-detail-label">Restriction Type</span>
+            <span class="restricted-detail-value @(isBan ? "text-ban" : "text-suspension")">@typeLabel</span>
+        </div>
+        <div class="restricted-detail-row restricted-detail-row--reason">
+            <span class="restricted-detail-label">Official Reason</span>
+            <p class="restricted-detail-reason">@reason</p>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(issuedText))
+        {
+            <div class="restricted-detail-row">
+                <span class="restricted-detail-label">Issued On</span>
+                <span class="restricted-detail-value">@issuedText</span>
+            </div>
+        }
+        <div class="restricted-detail-row">
+            <span class="restricted-detail-label">@(isBan ? "Duration" : "Suspension Ends")</span>
+            <div class="restricted-expiry-group">
+                <span class="restricted-detail-value">@expiresText</span>
+                @if (!isBan && !string.IsNullOrWhiteSpace(remainingText))
+                {
+                    <span class="restricted-remaining-pill">@remainingText</span>
+                }
+            </div>
+        </div>
+    </section>
+
+    <p class="restricted-account-help">
+        @if (isBan)
+        {
+            @:If you believe this permanent ban was applied in error, please contact the Quezon City University UniShare administration office with your Student ID.
+        }
+        else
+        {
+            @:Your account status will automatically return to Active once the suspension expiration date and time pass, or if an administrator revokes the restriction earlier.
+        }
+    </p>
+
+    <a class="primary-button restricted-login-btn" href="@Url.Action("Login", "Account")">Return to Sign In</a>
 </main>
