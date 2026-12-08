@@ -251,6 +251,10 @@
   <ItemGroup>
     <Content Include="Content\admin-accountability.css" />
     <Content Include="Content\admin-noshow.css" />
+    <Content Include="Content\admin-ratings.css" />
+    <Content Include="Content\admin-restrictions.css" />
+    <Content Include="Content\admin-usermanagement.css" />
+    <Content Include="Content\admin-auditlogs.css" />
     <Content Include="Content\admin-dashboard.css" />
     <Content Include="Content\admin-item-booking.css" />
     <Content Include="Content\admin-student-verification.css" />
@@ -291,8 +295,12 @@
     <Content Include="fonts\glyphicons-halflings-regular.svg" />
     <Content Include="Global.asax" />
     <Content Include="mongocrypt.dll" />
+    <Content Include="Scripts\admin-auditlogs.js" />
     <Content Include="Scripts\admin-dashboard.js" />
     <Content Include="Scripts\admin-noshow.js" />
+    <Content Include="Scripts\admin-ratings.js" />
+    <Content Include="Scripts\admin-restrictions.js" />
+    <Content Include="Scripts\admin-usermanagement.js" />
     <Content Include="Scripts\admin-reports-analytics.js" />
     <Content Include="Scripts\admin-item-booking.js" />
     <Content Include="Scripts\admin-student-verification.js" />

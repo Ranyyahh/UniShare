@@ -15,8 +15,11 @@ $(document).ready(function () {
         isAjaxLoading = false;
     }
 
-    // 1. Table Row Click: Open Centered Modal Form
+    // 1. Table Row Click: Open Slide-Over Drawer
     $(document).on("click", ".clickable-row", function (e) {
+        if ($(e.target).closest("[data-txn-copy]").length) {
+            return;
+        }
         if (isAjaxLoading) {
             return;
         }
@@ -130,8 +133,60 @@ $(document).ready(function () {
         $("#txnSearchInput").val("");
         $("#txnMethodSelect").val("");
         $("#txnStatusSelect").val("");
-        $("#txnDateRangeSelect").val("Last 7 Days");
+        $("#txnDateRangeSelect").val("");
         filterRecords();
+    });
+
+    // Click-to-Copy Short Transaction ID
+    $(document).on("click", "[data-txn-copy]", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $btn = $(this);
+        var val = $btn.attr("data-txn-copy") || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(val).catch(function () { });
+        }
+        var $span = $btn.find("span").first();
+        var orig = $span.text();
+        $btn.addClass("is-copied");
+        $span.text("Copied!");
+        setTimeout(function () {
+            $btn.removeClass("is-copied");
+            $span.text(orig);
+        }, 1200);
+    });
+
+    // Export Visible Ledger CSV
+    $("#txnExportCsvBtn").on("click", function () {
+        var lines = ["TransactionRef,Date,BookingRef,Item,Borrower,Owner,BaseFee,LateFee,TotalAmount,Method,Status"];
+        $("#txnRecordsTable tbody tr.clickable-row:visible").each(function () {
+            var $r = $(this);
+            var fields = [
+                $r.attr("data-short-pay") || "",
+                $r.attr("data-date") || "",
+                $r.attr("data-short-bkg") || "",
+                $r.attr("data-item") || "",
+                $r.attr("data-borrower") || "",
+                $r.attr("data-owner") || "",
+                $r.attr("data-base") || "",
+                $r.attr("data-late") || "",
+                $r.attr("data-total") || "",
+                $r.attr("data-method") || "",
+                $r.attr("data-status") || ""
+            ].map(function (v) {
+                return '"' + String(v).replace(/"/g, '""') + '"';
+            });
+            lines.push(fields.join(","));
+        });
+        var blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "unishare-transactions-" + new Date().toISOString().slice(0, 10) + ".csv";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
     });
 
 

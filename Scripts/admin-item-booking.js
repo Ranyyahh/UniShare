@@ -93,20 +93,34 @@
         }
 
         // Build Table Row
+        function shortItemRef(id) {
+            var raw = (id || "").toString().trim();
+            if (raw.length >= 20) return "#ITM-" + raw.slice(-5).toUpperCase();
+            return raw ? "#" + raw.toUpperCase() : "#ITM";
+        }
+
+        function formatPriceGrammar(price) {
+            return (price || "").toString().replace(/\b1\s*hrs\b/gi, "1 hr");
+        }
+
         function buildRow(item) {
             var status = (item.status || "pending").toLowerCase();
             var active = (item.active || "inactive").toLowerCase();
             var sConfig = statusConfig[status] || statusConfig.pending;
             var aConfig = activeConfig[active] || activeConfig.inactive;
+            var shortRef = shortItemRef(item.id);
+            var cleanPrice = formatPriceGrammar(item.price);
 
             var thumbClass = item.category === "Electronics" ? "aib-item-thumb--indigo"
                 : item.category === "School Supplies" ? "aib-item-thumb--purple"
                     : item.category === "Other Items" ? "aib-item-thumb--amber"
                         : "aib-item-thumb--blue";
 
+            var verifiedBadge = '<span class="aib-verified-icon" title="Verified QCU Student"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.9-4.9 1.4 1.4Z"/></svg></span>';
+
             return '' +
-                '<tr class="clickable-row" data-aib-row data-id="' + esc(item.id) + '" data-name="' + esc(item.name) + '" data-category="' + esc(item.category) + '" data-owner="' + esc(item.owner) + '" data-status="' + status + '" data-active="' + active + '" data-price="' + esc(item.price) + '" data-meta="' + esc(item.meta) + '" data-desc="' + esc(item.desc) + '" data-course="' + esc(item.course) + '" data-condition="' + esc(item.condition) + '" data-handover="' + esc(item.handover) + '" data-return="' + esc(item.returnTime) + '" data-days="' + esc(item.days) + '" data-image="' + esc(item.imageUrl || "") + '" data-reason="' + esc(item.rejectionReason || "") + '" data-location="' + esc(item.location || "") + '" data-deposit="' + esc(item.deposit || "") + '" data-replacement="' + esc(item.replacementValue || "") + '" data-accessories="' + esc(item.accessories || "") + '">' +
-                '<td class="aib-td--id">' + esc(item.id) + '</td>' +
+                '<tr class="clickable-row" data-aib-row data-id="' + esc(item.id) + '" data-short-ref="' + esc(shortRef) + '" data-name="' + esc(item.name) + '" data-category="' + esc(item.category) + '" data-owner="' + esc(item.owner) + '" data-status="' + status + '" data-active="' + active + '" data-price="' + esc(cleanPrice) + '" data-meta="' + esc(item.meta) + '" data-desc="' + esc(item.desc) + '" data-course="' + esc(item.course) + '" data-condition="' + esc(item.condition) + '" data-handover="' + esc(item.handover) + '" data-return="' + esc(item.returnTime) + '" data-days="' + esc(item.days) + '" data-image="' + esc(item.imageUrl || "") + '" data-reason="' + esc(item.rejectionReason || "") + '" data-location="' + esc(item.location || "") + '" data-deposit="' + esc(item.deposit || "") + '" data-replacement="' + esc(item.replacementValue || "") + '" data-accessories="' + esc(item.accessories || "") + '">' +
+                '<td class="aib-td--id"><button type="button" class="aib-copy-chip" data-aib-copy="' + esc(item.id) + '" title="Copy full item ID (' + esc(item.id) + ')"><span>' + esc(shortRef) + '</span></button></td>' +
                 '<td>' +
                 '<div class="aib-item-cell">' +
                 '<div class="aib-item-thumb ' + thumbClass + '" aria-hidden="true">' +
@@ -114,13 +128,13 @@
                 '</div>' +
                 '<div class="aib-item-cell__details">' +
                 '<div class="aib-item-cell__name">' + esc(item.name) + '</div>' +
-                '<div class="aib-item-cell__desc">' + esc(item.meta.split("•")[0]) + '</div>' +
+                '<div class="aib-item-cell__desc">' + (item.condition ? '<span class="aib-cond-badge">' + esc(item.condition) + '</span>' : '') + esc(item.meta.split("•")[0]) + '</div>' +
                 '</div>' +
                 '</div>' +
                 '</td>' +
                 '<td class="aib-td--muted">' + esc(item.category) + '</td>' +
-                '<td class="aib-td--muted">' + esc(item.owner) + '</td>' +
-                '<td class="aib-td--muted">' + esc(item.price) + '</td>' +
+                '<td class="aib-td--muted"><span class="aib-owner-cell">' + esc(item.owner) + verifiedBadge + '</span></td>' +
+                '<td class="aib-price-cell">' + esc(cleanPrice) + '</td>' +
                 '<td><span class="' + sConfig.className + '">' + sConfig.label + '</span></td>' +
                 '<td><span class="' + aConfig.className + '">' + aConfig.label + '</span></td>' +
                 '<td class="aib-td--right">' +
@@ -193,19 +207,25 @@
             if (kpiActive) kpiActive.textContent = active;
             if (kpiInactive) kpiInactive.textContent = inactive;
             if (kpiTotal) kpiTotal.textContent = items.length;
+            var modBadge = page.querySelector("[data-module-listing-count]");
+            if (modBadge) modBadge.textContent = items.length;
         }
 
-        // Filters
-        function applyFilters() {
+        // Filters & Pagination
+        var currentPage = 1, pageSize = 10;
+        var prevBtn = document.getElementById("aibPrevPage");
+        var nextBtn = document.getElementById("aibNextPage");
+        var pageLabel = document.getElementById("aibPageLabel");
+
+        function applyFilters(keepPage) {
+            if (keepPage !== true) currentPage = 1;
             var searchTerm = (searchInput ? searchInput.value : "").trim().toLowerCase();
             var selectedCat = categorySelect ? categorySelect.value : "all";
             var selectedStatus = statusSelect ? statusSelect.value.toLowerCase() : "all";
             var selectedAvail = availabilitySelect ? availabilitySelect.value.toLowerCase() : "all";
 
-            var visibleCount = 0;
-            var rows = page.querySelectorAll("[data-aib-row]");
-
-            rows.forEach(function (row) {
+            var rows = Array.prototype.slice.call(page.querySelectorAll("[data-aib-row]"));
+            var matched = rows.filter(function (row) {
                 var rowCat = row.dataset.category || "";
                 var rowStatus = (row.dataset.status || "").toLowerCase();
                 var rowActive = (row.dataset.active || "").toLowerCase();
@@ -215,22 +235,33 @@
                 var matchesStatus = selectedStatus === "all" || rowStatus === selectedStatus;
                 var matchesAvail = selectedAvail === "all" || rowActive === selectedAvail;
                 var matchesSearch = !searchTerm || textContent.indexOf(searchTerm) > -1;
-
-                if (matchesCat && matchesStatus && matchesAvail && matchesSearch) {
-                    row.style.display = "";
-                    visibleCount++;
-                } else {
-                    row.style.display = "none";
-                }
+                return matchesCat && matchesStatus && matchesAvail && matchesSearch;
             });
 
+            var total = matched.length;
+            var totalPages = Math.max(1, Math.ceil(total / pageSize));
+            currentPage = Math.min(Math.max(1, currentPage), totalPages);
+            var startIdx = (currentPage - 1) * pageSize;
+            var endIdx = Math.min(startIdx + pageSize, total);
+
+            rows.forEach(function (r) { r.style.display = "none"; });
+            matched.slice(startIdx, endIdx).forEach(function (r) { r.style.display = ""; });
+
             if (paginationInfoDisplay) {
-                paginationInfoDisplay.textContent = "Showing 1–" + visibleCount + " of " + visibleCount + " submissions";
+                paginationInfoDisplay.textContent = total === 0
+                    ? "Showing 0 of 0 items"
+                    : "Showing " + (startIdx + 1) + "–" + endIdx + " of " + total + " items";
             }
             if (selectedCountDisplay) {
-                selectedCountDisplay.textContent = "Showing " + visibleCount + " Records";
+                selectedCountDisplay.textContent = "Showing " + total + " Records";
             }
+            if (pageLabel) pageLabel.textContent = "Page " + currentPage + " of " + totalPages;
+            if (prevBtn) prevBtn.disabled = currentPage <= 1;
+            if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
         }
+
+        if (prevBtn) prevBtn.addEventListener("click", function () { currentPage--; applyFilters(true); });
+        if (nextBtn) nextBtn.addEventListener("click", function () { currentPage++; applyFilters(true); });
 
         if (searchInput) searchInput.addEventListener("input", applyFilters);
         if (categorySelect) categorySelect.addEventListener("change", applyFilters);
@@ -263,10 +294,16 @@
             });
         }
 
-        function updateActionButtons(status) {
+        function updateActionButtons(status, ownerName) {
             var isPending = status === "pending";
             if (btnApprove) btnApprove.style.display = isPending ? "" : "none";
             if (btnReject) btnReject.style.display = isPending ? "" : "none";
+            var flagLink = page.querySelector("[data-aib-flag-link]");
+            if (flagLink) {
+                flagLink.style.display = status === "approved" ? "" : "none";
+                var baseUsersUrl = page.dataset.usersUrl || "/UserManagement";
+                flagLink.href = baseUsersUrl + (ownerName ? "?search=" + encodeURIComponent(ownerName) : "");
+            }
         }
 
         function populateDossier(row) {
@@ -275,10 +312,10 @@
             var currentStatus = (ds.status || "pending").toLowerCase();
             var currentActive = (ds.active || "inactive").toLowerCase();
 
-            if (dossierId) dossierId.textContent = "#" + (ds.id || "");
+            if (dossierId) dossierId.textContent = ds.shortRef || ("#" + (ds.id || ""));
             if (dossierName) dossierName.textContent = ds.name || "";
             if (dossierCategory) dossierCategory.textContent = ds.category || "";
-            if (dossierIdChip) dossierIdChip.textContent = "#" + (ds.id || "");
+            if (dossierIdChip) dossierIdChip.textContent = ds.shortRef || ("#" + (ds.id || ""));
             if (dossierOwner) dossierOwner.textContent = "Owner: " + (ds.owner || "");
             if (dossierPrice) dossierPrice.textContent = ds.price || "";
             if (dossierMeta) dossierMeta.textContent = ds.meta || "";
@@ -319,9 +356,10 @@
                 dossierActivePill.textContent = activeConfig[currentActive].label;
             }
 
-            updateActionButtons(currentStatus);
+            updateActionButtons(currentStatus, ds.owner || "");
             if (rejectionBox) rejectionBox.style.display = "none";
             if (rejectionReason) rejectionReason.value = "";
+            page.querySelectorAll(".aib-reason-chip").forEach(function (c) { c.classList.remove("is-selected"); });
             if (btnReject) btnReject.querySelector("span:last-child").textContent = "Reject Listing";
         }
 
@@ -367,7 +405,34 @@
                 });
             });
 
+            page.querySelectorAll("[data-aib-copy]").forEach(function (btn) {
+                btn.addEventListener("click", function (e) {
+                    e.stopPropagation();
+                    var fullId = btn.getAttribute("data-aib-copy") || "";
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(fullId).catch(function () { });
+                    }
+                    var span = btn.querySelector("span");
+                    if (span) {
+                        var orig = span.textContent;
+                        btn.classList.add("is-copied");
+                        span.textContent = "Copied!";
+                        setTimeout(function () {
+                            btn.classList.remove("is-copied");
+                            span.textContent = orig;
+                        }, 1200);
+                    }
+                });
+            });
         }
+
+        page.querySelectorAll(".aib-reason-chip").forEach(function (chip) {
+            chip.addEventListener("click", function () {
+                page.querySelectorAll(".aib-reason-chip").forEach(function (c) { c.classList.remove("is-selected"); });
+                chip.classList.add("is-selected");
+                if (rejectionReason) rejectionReason.value = chip.getAttribute("data-aib-reason") || "";
+            });
+        });
 
         // Update Helpers
         function updateRowStatusPill(row, status) {

@@ -1,45 +1,409 @@
 @model UniShare.Models.AccountRestrictionPageViewModel
-@{ ViewBag.Title = "Restriction History"; ViewBag.ShowAdminSidebar = true; }
-@section Styles {
-    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
-<main class="aa-page">
-    <header class="aa-page-head"><div><h1>Restriction History</h1><p>Review warnings, suspensions, bans, and revoked account actions.</p></div></header>
-    @if (TempData["Success"] != null)
-    {<div class="aa-alert">@TempData["Success"]</div>}
-    @if (TempData["Error"] != null)
-    {<div class="aa-alert aa-alert--error">@TempData["Error"]</div>}
-    @if (ViewBag.DatabaseUnavailable == true)
-    {<div class="aa-alert aa-alert--error">Account restrictions are unavailable. Check the database connection.</div>}
-    <section class="aa-panel">
-        <div class="aa-panel__head"><div><h2>Restriction History</h2><p>Warnings, suspensions, bans, and revocations.</p></div></div>
-        <div class="aa-table-wrap">
-            <table class="aa-table">
-                <thead><tr><th>Student</th><th>Action</th><th>Reason</th><th>Status</th><th>Recorded by</th><th>Created / ends</th><th></th></tr></thead>
-                <tbody>
-                    @if (Model.Restrictions.Count == 0)
-                    {
-                        <tr><td colspan="7" class="aa-empty">No account actions have been recorded.</td></tr>
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using MongoDB.Bson
+@using MongoDB.Driver
+@using UniShare.Services
+@{
+    ViewBag.Title = "Restriction History";
+    ViewBag.ShowAdminSidebar = true;
+
+    Func<string, string> assetVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+
+    var records = Model != null && Model.Restrictions != null ? Model.Restrictions : new List<UniShare.Models.AccountRestrictionRowViewModel>();
+    var users = Model != null && Model.Users != null ? Model.Users : new List<UniShare.Models.UserAccountRowViewModel>();
+    var userById = new Dictionary<string, UniShare.Models.UserAccountRowViewModel>(StringComparer.OrdinalIgnoreCase);
+    foreach (var u in users)
+    {
+        if (!String.IsNullOrWhiteSpace(u.Id) && !userById.ContainsKey(u.Id)) { userById[u.Id] = u; }
+    }
+
+    var extraMap = LoadRestrictionExtras();
+
+    var totalRecords = records.Count;
+    var activeRestrictions = records.Count(r => String.Equals(r.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase));
+    var activeBlocking = records.Count(r => String.Equals(r.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase) && !String.Equals(r.Type, "WARNING", StringComparison.OrdinalIgnoreCase));
+    var closedRecords = records.Count(r => String.Equals(r.Status, "REVOKED", StringComparison.OrdinalIgnoreCase) || String.Equals(r.Status, "EXPIRED", StringComparison.OrdinalIgnoreCase));
+
+    var warningCount = records.Count(r => (r.Type ?? "").ToUpperInvariant().Contains("WARN") || String.IsNullOrWhiteSpace(r.Type));
+    var suspensionCount = records.Count(r => (r.Type ?? "").ToUpperInvariant().Contains("SUSPEN"));
+    var banCount = records.Count(r => (r.Type ?? "").ToUpperInvariant().Contains("BAN"));
+    var revokedCount = records.Count(r => String.Equals(r.Status, "REVOKED", StringComparison.OrdinalIgnoreCase));
 }
-                    @foreach (var item in Model.Restrictions)
+
+@functions {
+    public class RestrictionExtraInfo
+    {
+        public string Source;
+        public string SourceIncidentId;
+        public string RevokedAtText;
+        public string RevocationNotes;
+    }
+
+    public static string InitialsFor(string name)
+    {
+        if (String.IsNullOrWhiteSpace(name)) { return "ST"; }
+        var parts = name.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) { return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant(); }
+        return (parts[0].Substring(0, 1) + parts[parts.Length - 1].Substring(0, 1)).ToUpperInvariant();
+    }
+
+    public static Dictionary<string, RestrictionExtraInfo> LoadRestrictionExtras()
+    {
+        var map = new Dictionary<string, RestrictionExtraInfo>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var docs = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Empty)
+                .SortByDescending(x => x["createdAt"]).Limit(500).ToList();
+            foreach (var d in docs)
+            {
+                if (!d.Contains("_id") || !d["_id"].IsObjectId) { continue; }
+                var id = d["_id"].AsObjectId.ToString();
+                var info = new RestrictionExtraInfo
+                {
+                    Source = d.Contains("source") && d["source"].IsString ? d["source"].AsString : "",
+                    SourceIncidentId = d.Contains("sourceIncidentId") && d["sourceIncidentId"].IsObjectId ? d["sourceIncidentId"].AsObjectId.ToString() : "",
+                    RevokedAtText = d.Contains("revokedAt") && d["revokedAt"].IsValidDateTime ? d["revokedAt"].ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy") : "",
+                    RevocationNotes = d.Contains("revocationNotes") && d["revocationNotes"].IsString ? d["revocationNotes"].AsString : ""
+                };
+                map[id] = info;
+            }
+        }
+        catch
+        {
+            // Keep UI resilient if optional metadata fails.
+        }
+        return map;
+    }
+}
+
+@section Styles {
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-restrictions.css")" />
+}
+
+<main class="ar-page" id="arPageRoot">
+    @if (TempData["Success"] != null) { <div class="aa-alert">@TempData["Success"]</div> }
+    @if (TempData["Error"] != null) { <div class="aa-alert aa-alert--error">@TempData["Error"]</div> }
+    @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Account restrictions are unavailable. Check the database connection.</div> }
+
+    <header class="ar-header">
+        <div>
+            <p class="ar-header__eyebrow">Trust &amp; Safety Audit Trail</p>
+            <h1 class="ar-header__title">Restriction History</h1>
+            <p class="ar-header__sub">Review enforced warnings, temporary suspensions, permanent bans, and lifted restriction records across QCU accounts.</p>
+        </div>
+        <div class="ar-header__actions">
+            <a class="ar-btn-secondary" href="@Url.Action("Index", "UserManagement")">Member Directory</a>
+            <button type="button" class="ar-btn-primary" id="arOpenIssueBtn">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                <span>Issue Restriction</span>
+            </button>
+        </div>
+    </header>
+
+    @* 1. Executive Enforcement KPI Row *@
+    <section class="ar-kpi-grid" aria-label="Enforcement metrics">
+        <button type="button" class="ar-kpi-card ar-kpi-card--blue" data-ar-kpi-filter="all">
+            <div class="ar-kpi-card__top">
+                <span class="ar-kpi-card__label">Total Records</span>
+                <span class="ar-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
+                </span>
+            </div>
+            <p class="ar-kpi-card__value">@totalRecords</p>
+            <span class="ar-kpi-card__desc">Historical enforcement actions</span>
+        </button>
+
+        <button type="button" class="ar-kpi-card ar-kpi-card--amber" data-ar-kpi-filter="active">
+            <div class="ar-kpi-card__top">
+                <span class="ar-kpi-card__label">Active Restrictions</span>
+                <span class="ar-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+                </span>
+            </div>
+            <p class="ar-kpi-card__value">@activeRestrictions</p>
+            <span class="ar-kpi-card__desc">Currently enforced penalties</span>
+        </button>
+
+        <button type="button" class="ar-kpi-card ar-kpi-card--rose" data-ar-kpi-filter="blocking">
+            <div class="ar-kpi-card__top">
+                <span class="ar-kpi-card__label">Active Suspensions / Bans</span>
+                <span class="ar-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
+                </span>
+            </div>
+            <p class="ar-kpi-card__value">@activeBlocking</p>
+            <span class="ar-kpi-card__desc">Blocked from renting &amp; listing</span>
+        </button>
+
+        <button type="button" class="ar-kpi-card ar-kpi-card--slate" data-ar-kpi-filter="closed">
+            <div class="ar-kpi-card__top">
+                <span class="ar-kpi-card__label">Revoked / Expired</span>
+                <span class="ar-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
+                </span>
+            </div>
+            <p class="ar-kpi-card__value">@closedRecords</p>
+            <span class="ar-kpi-card__desc">Lifted or completed records</span>
+        </button>
+    </section>
+
+    @* 2. Search, Enforcement Type Tabs & Filter Controls *@
+    <section class="ar-controls-card" aria-label="Enforcement filters">
+        <div class="ar-status-tabs" role="tablist" aria-label="Enforcement type tabs">
+            <button type="button" role="tab" class="ar-status-tab is-active" data-ar-tab="all">
+                <span>All Records</span>
+                <span class="ar-status-tab__count">@totalRecords</span>
+            </button>
+            <button type="button" role="tab" class="ar-status-tab" data-ar-tab="warning">
+                <span>Warnings</span>
+                <span class="ar-status-tab__count">@warningCount</span>
+            </button>
+            <button type="button" role="tab" class="ar-status-tab" data-ar-tab="suspension">
+                <span>Suspensions</span>
+                <span class="ar-status-tab__count">@suspensionCount</span>
+            </button>
+            <button type="button" role="tab" class="ar-status-tab" data-ar-tab="ban">
+                <span>Bans</span>
+                <span class="ar-status-tab__count">@banCount</span>
+            </button>
+            <button type="button" role="tab" class="ar-status-tab" data-ar-tab="revoked">
+                <span>Revoked</span>
+                <span class="ar-status-tab__count">@revokedCount</span>
+            </button>
+        </div>
+
+        <div class="ar-filter-row">
+            <div class="ar-search-wrap">
+                <span class="ar-search-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+                </span>
+                <input type="text" id="arSearchInput" class="ar-search-input" placeholder="Search by student name, QCU email, student number, or reason..." autocomplete="off" />
+            </div>
+
+            <select id="arStatusFilter" class="ar-select" aria-label="Filter by enforcement status">
+                <option value="">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="EXPIRED">Expired</option>
+                <option value="REVOKED">Revoked</option>
+            </select>
+
+            <button type="button" id="arResetBtn" class="ar-btn-reset">Reset</button>
+        </div>
+    </section>
+
+    @* 3. Enforcement Log Table *@
+    <section class="ar-table-card" aria-label="Enforcement log">
+        <div class="ar-table-card__head">
+            <div class="ar-table-card__title">
+                <span>Enforcement Log</span>
+                <span class="ar-record-pill" id="arRecordCount">@totalRecords @(totalRecords == 1 ? "Record" : "Records")</span>
+            </div>
+            <span class="ar-table-card__meta">Accountability Ledger</span>
+        </div>
+
+        <div class="ar-table-scroll">
+            <table class="ar-table">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Action / Penalty</th>
+                        <th>Reason &amp; Linked Incident</th>
+                        <th>Status</th>
+                        <th>Recorded By</th>
+                        <th>Created / Ends</th>
+                        <th class="ar-col-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (records.Count == 0)
                     {
                         <tr>
-                            <td>@item.UserName</td>
-                            <td>@item.Type.Replace('_', ' ')</td>
-                            <td class="aa-wrap">@item.Reason</td>
-                            <td><span class="aa-status aa-status--@item.Status.ToLowerInvariant()">@item.Status</span></td>
-                            <td>@item.CreatedBy</td>
-                            <td>@item.CreatedAt.ToString("MMM d, yyyy")<span class="aa-cell-sub">@(item.ExpiresAt.HasValue ? "Ends " + item.ExpiresAt.Value.ToString("MMM d, yyyy") : "No expiry")</span></td>
-                            <td>
-                                @if (item.CanRevoke)
-                                {
-                                    using (Html.BeginForm("Revoke", "AccountRestriction", FormMethod.Post))
-                                    {@Html.AntiForgeryToken()<input type="hidden" name="id" value="@item.Id" /><button class="aa-button aa-button--quiet" type="submit">Revoke</button>}
-                            }
-                            </td>
+                            <td colspan="7" class="aa-empty">No account actions have been recorded yet.</td>
                         </tr>
                     }
+                    else
+                    {
+                        foreach (var item in records)
+                        {
+                            UniShare.Models.UserAccountRowViewModel uInfo = null;
+                            if (!String.IsNullOrWhiteSpace(item.UserId)) { userById.TryGetValue(item.UserId, out uInfo); }
+                            var email = uInfo != null && !String.IsNullOrWhiteSpace(uInfo.Email) ? uInfo.Email : "—";
+                            var studentNum = uInfo != null && !String.IsNullOrWhiteSpace(uInfo.StudentNumber) ? uInfo.StudentNumber : "—";
+
+                            var rawType = !String.IsNullOrWhiteSpace(item.Type) ? item.Type.Trim().ToUpperInvariant() : "WARNING";
+                            var typeLabel = rawType.Replace("_", " ");
+                            var typePillClass = rawType.Contains("BAN") ? "ar-pill--ban"
+                                : (rawType.Contains("SUSPEN") ? "ar-pill--suspension" : "ar-pill--warning");
+
+                            var statusUpper = !String.IsNullOrWhiteSpace(item.Status) ? item.Status.Trim().ToUpperInvariant() : "ACTIVE";
+                            var statusClass = statusUpper == "ACTIVE" ? "ar-status--active-penalty"
+                                : (statusUpper == "REVOKED" ? "ar-status--revoked-badge" : "ar-status--expired-badge");
+
+                            RestrictionExtraInfo extra = null;
+                            if (!String.IsNullOrWhiteSpace(item.Id)) { extraMap.TryGetValue(item.Id, out extra); }
+
+                            string expiryLabel = "Permanent / No expiry";
+                            if (item.ExpiresAt.HasValue)
+                            {
+                                var daysLeft = (int)Math.Ceiling((item.ExpiresAt.Value - DateTime.Now).TotalDays);
+                                expiryLabel = daysLeft > 0
+                                    ? "Ends " + item.ExpiresAt.Value.ToString("MMM d, yyyy") + " • " + daysLeft + "d left"
+                                    : "Ended " + item.ExpiresAt.Value.ToString("MMM d, yyyy");
+                            }
+
+                            <tr class="ar-row"
+                                data-type="@rawType"
+                                data-status="@statusUpper"
+                                data-keywords="@item.UserName @email @studentNum @typeLabel @item.Reason @item.CreatedBy @statusUpper">
+                                <td>
+                                    <div class="ar-student-cell">
+                                        <div class="ar-avatar">@InitialsFor(item.UserName)</div>
+                                        <div class="ar-student-meta">
+                                            <span class="ar-student-name">@item.UserName</span>
+                                            <span class="ar-student-sub">@email &middot; ID: @studentNum</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <span class="ar-pill @typePillClass">@typeLabel</span>
+                                </td>
+
+                                <td>
+                                    <div class="ar-reason-cell">
+                                        <span class="ar-reason-text">@(!String.IsNullOrWhiteSpace(item.Reason) ? item.Reason : "Administrative policy action.")</span>
+                                        @if (extra != null && String.Equals(extra.Source, "CONFIRMED_NO_SHOW", StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(extra.SourceIncidentId))
+                                        {
+                                            var nsRef = extra.SourceIncidentId.Length >= 5 ? "#NS-" + extra.SourceIncidentId.Substring(extra.SourceIncidentId.Length - 5).ToUpperInvariant() : "#NS-" + extra.SourceIncidentId;
+                                            <a class="ar-incident-link" href="@Url.Action("Index", "NoShowReports")">Triggered by No-Show @nsRef</a>
+                                        }
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <span class="ar-pill @statusClass">
+                                        @if (statusUpper == "ACTIVE")
+                                        {
+                                            <span class="ar-status-dot" aria-hidden="true"></span>
+                                        }
+                                        <span>@statusUpper</span>
+                                    </span>
+                                </td>
+
+                                <td style="color:#CBD5E1;font-weight:600;">@item.CreatedBy</td>
+
+                                <td>
+                                    <span class="ar-date-main">@item.CreatedAt.ToString("MMM d, yyyy")</span>
+                                    <span class="ar-date-sub">@expiryLabel</span>
+                                </td>
+
+                                <td class="ar-col-right">
+                                    @if (item.CanRevoke)
+                                    {
+                                        <button type="button"
+                                                class="ar-btn-revoke"
+                                                data-ar-open-revoke
+                                                data-id="@item.Id"
+                                                data-student="@item.UserName"
+                                                data-type-label="@typeLabel">Revoke</button>
+                                    }
+                                    else if (statusUpper == "REVOKED")
+                                    {
+                                        <span class="ar-revoked-meta">Lifted @(extra != null && !String.IsNullOrWhiteSpace(extra.RevokedAtText) ? extra.RevokedAtText : "")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="ar-revoked-meta">@(rawType == "WARNING" ? "Logged Warning" : "Closed")</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="arNoMatchesRow" style="display:none;">
+                        <td colspan="7" class="aa-empty">No enforcement records match your active search or filters.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
     </section>
+
+    @* Safe Revocation Confirmation Modal *@
+    <dialog class="ar-modal" id="arRevokeModal" aria-labelledby="arRevokeTitle">
+        <header class="ar-modal__head">
+            <div>
+                <h2 id="arRevokeTitle">Confirm Restriction Revocation</h2>
+                <p id="arRevokeSummary">Provide an audit note explaining why this restriction is being lifted.</p>
+            </div>
+            <button type="button" class="ar-modal__close" data-ar-close aria-label="Close">&times;</button>
+        </header>
+        @using (Html.BeginForm("Revoke", "AccountRestriction", FormMethod.Post, new { @class = "ar-modal__body" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" id="arRevokeId" name="id" value="" />
+            <label class="ar-field">
+                Revocation Reason / Audit Note (Required)
+                <textarea class="ar-textarea" id="arRevokeNotes" name="notes" maxlength="1000" required placeholder="e.g., Appeal approved after mutual settlement between parties..."></textarea>
+            </label>
+            <div class="ar-modal__actions">
+                <button type="button" class="ar-btn-secondary" data-ar-close>Cancel</button>
+                <button type="submit" class="ar-btn-primary">Lift Restriction</button>
+            </div>
+        }
+    </dialog>
+
+    @* Issue Restriction Modal *@
+    <dialog class="ar-modal" id="arIssueModal" aria-labelledby="arIssueTitle">
+        <header class="ar-modal__head">
+            <div>
+                <h2 id="arIssueTitle">Issue Warning or Restriction</h2>
+                <p>Warnings are logged without blocking access. Suspensions and bans immediately restrict account actions.</p>
+            </div>
+            <button type="button" class="ar-modal__close" data-ar-close aria-label="Close">&times;</button>
+        </header>
+        @using (Html.BeginForm("Create", "AccountRestriction", FormMethod.Post, new { @class = "ar-modal__body" }))
+        {
+            @Html.AntiForgeryToken()
+            <label class="ar-field">
+                Student
+                <select class="ar-select" name="userId" style="width:100%;" required>
+                    <option value="">Choose a QCU student</option>
+                    @foreach (var u in users)
+                    {
+                        <option value="@u.Id">@u.Name — @u.StudentNumber (@u.Status)</option>
+                    }
+                </select>
+            </label>
+            <label class="ar-field">
+                Penalty Type
+                <select class="ar-select" id="arIssueType" name="type" style="width:100%;" required>
+                    <option value="WARNING">Formal Warning</option>
+                    <option value="TEMPORARY_SUSPENSION">Temporary Suspension</option>
+                    <option value="PERMANENT_BAN">Permanent Ban</option>
+                </select>
+            </label>
+            <label class="ar-field">
+                Suspension Length (Days, if temporary)
+                <input class="ar-search-input" style="padding-left:12px;" type="number" id="arIssueDays" name="days" min="1" max="365" placeholder="e.g. 7" />
+            </label>
+            <label class="ar-field">
+                Reason &amp; Supporting Evidence
+                <textarea class="ar-textarea" name="reason" maxlength="1000" required placeholder="Summarize the policy violation or incident reference..."></textarea>
+            </label>
+            <div class="ar-modal__actions">
+                <button type="button" class="ar-btn-secondary" data-ar-close>Cancel</button>
+                <button type="submit" class="ar-btn-primary">Submit Enforcement Action</button>
+            </div>
+        }
+    </dialog>
 </main>
+
+@section Scripts {
+    <script src="@assetVer("~/Scripts/admin-restrictions.js")"></script>
+}

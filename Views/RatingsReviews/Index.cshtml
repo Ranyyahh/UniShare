@@ -1,35 +1,458 @@
 @model UniShare.Models.RatingsReviewsViewModel
-@{ ViewBag.Title = "Ratings & Reviews"; ViewBag.ShowAdminSidebar = true; }
-@section Styles { <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
-<main class="aa-page">
-    <header class="aa-page-head"><div><h1>Ratings &amp; reviews</h1><p>Ratings are submitted only for completed rentals. Review reports, hide policy-violating content, or restore a review after review.</p></div></header>
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using MongoDB.Bson
+@using MongoDB.Driver
+@using UniShare.Services
+@{
+    ViewBag.Title = "Ratings & Reviews";
+    ViewBag.ShowAdminSidebar = true;
+
+    Func<string, string> assetVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+
+    var reviews = Model != null && Model.Reviews != null ? Model.Reviews : new List<UniShare.Models.RatingReviewRowViewModel>();
+    var isReportedServerView = Model != null && String.Equals(Model.Filter, "reported", StringComparison.OrdinalIgnoreCase);
+
+    var totalReviews = reviews.Count;
+    var reportedCount = reviews.Count(r => String.Equals(r.Status, "REPORTED", StringComparison.OrdinalIgnoreCase));
+    var visibleCount = reviews.Count(r => String.Equals(r.Status, "VISIBLE", StringComparison.OrdinalIgnoreCase));
+    var hiddenCount = reviews.Count(r => String.Equals(r.Status, "HIDDEN", StringComparison.OrdinalIgnoreCase));
+
+    var ratedScores = new List<double>();
+    foreach (var r in reviews)
+    {
+        if (r.OwnerRating.HasValue && r.OwnerRating.Value > 0) { ratedScores.Add(r.OwnerRating.Value); }
+        else if (r.ItemRating.HasValue && r.ItemRating.Value > 0) { ratedScores.Add(r.ItemRating.Value); }
+    }
+    var avgRating = ratedScores.Count > 0 ? ratedScores.Average() : 0.0;
+}
+
+@functions {
+    public class ReviewExtraInfo
+    {
+        public string ItemTitle;
+        public string ItemImageUrl;
+        public string ShortBookingRef;
+        public string ReviewerRole;
+        public string ReviewedRole;
+    }
+
+    public static string InitialsFor(string name)
+    {
+        if (String.IsNullOrWhiteSpace(name)) { return "ST"; }
+        var parts = name.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) { return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant(); }
+        return (parts[0].Substring(0, 1) + parts[parts.Length - 1].Substring(0, 1)).ToUpperInvariant();
+    }
+
+    public static ReviewExtraInfo EnrichReview(UniShare.Models.RatingReviewRowViewModel review)
+    {
+        var info = new ReviewExtraInfo
+        {
+            ItemTitle = !String.IsNullOrWhiteSpace(review.ItemName) && review.ItemName != "Rental item" ? review.ItemName : "Rental Item",
+            ItemImageUrl = null,
+            ShortBookingRef = !String.IsNullOrWhiteSpace(review.BookingId) && review.BookingId.Length >= 20
+                ? "#BKG-" + review.BookingId.Substring(review.BookingId.Length - 5).ToUpperInvariant()
+                : "#" + (!String.IsNullOrWhiteSpace(review.BookingId) ? review.BookingId.ToUpperInvariant() : "BKG"),
+            ReviewerRole = "Borrower",
+            ReviewedRole = "Lender"
+        };
+
+        try
+        {
+            ObjectId ratingOid;
+            BsonDocument ratingDoc = ObjectId.TryParse(review.Id, out ratingOid)
+                ? MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("_id", ratingOid)).FirstOrDefault()
+                : null;
+
+            ObjectId? itemOid = (ratingDoc != null && ratingDoc.Contains("itemId") && ratingDoc["itemId"].IsObjectId)
+                ? ratingDoc["itemId"].AsObjectId
+                : (ObjectId?)null;
+
+            BsonDocument bookingDoc = null;
+            if (ratingDoc != null && ratingDoc.Contains("bookingId") && ratingDoc["bookingId"].IsObjectId)
+            {
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", ratingDoc["bookingId"].AsObjectId)).FirstOrDefault();
+            }
+            else if (!String.IsNullOrWhiteSpace(review.BookingId))
+            {
+                ObjectId bkOid;
+                if (ObjectId.TryParse(review.BookingId, out bkOid))
+                {
+                    bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bkOid)).FirstOrDefault();
+                }
+            }
+
+            if (bookingDoc != null)
+            {
+                if (!itemOid.HasValue && bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
+                {
+                    itemOid = bookingDoc["itemId"].AsObjectId;
+                }
+                if (info.ItemTitle == "Rental Item" && bookingDoc.Contains("itemName") && bookingDoc["itemName"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["itemName"].AsString))
+                {
+                    info.ItemTitle = bookingDoc["itemName"].AsString;
+                }
+                if (ratingDoc != null && ratingDoc.Contains("reviewerId") && ratingDoc["reviewerId"].IsObjectId && bookingDoc.Contains("ownerId") && bookingDoc["ownerId"].IsObjectId)
+                {
+                    if (ratingDoc["reviewerId"].AsObjectId == bookingDoc["ownerId"].AsObjectId)
+                    {
+                        info.ReviewerRole = "Lender";
+                        info.ReviewedRole = "Borrower";
+                    }
+                }
+            }
+
+            if (itemOid.HasValue)
+            {
+                var itemDoc = MongoDatabase.Items.Find(x => x.Id == itemOid.Value).FirstOrDefault();
+                if (itemDoc != null)
+                {
+                    if (info.ItemTitle == "Rental Item" && !String.IsNullOrWhiteSpace(itemDoc.Name)) { info.ItemTitle = itemDoc.Name; }
+                    if (itemDoc.Photos != null && itemDoc.Photos.Count > 0) { info.ItemImageUrl = MarketplaceService.ToImageUrl(itemDoc.Photos[0]); }
+                }
+            }
+        }
+        catch
+        {
+            // Keep UI resilient
+        }
+
+        return info;
+    }
+}
+
+@section Styles {
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-ratings.css")" />
+}
+
+<main class="rr-page"
+      id="rrPageRoot"
+      data-initial-tab="@(isReportedServerView ? "reported" : "all")"
+      data-server-filtered="@(isReportedServerView ? "true" : "false")">
+
     @if (TempData["Success"] != null) { <div class="aa-alert">@TempData["Success"]</div> }
     @if (TempData["Error"] != null) { <div class="aa-alert aa-alert--error">@TempData["Error"]</div> }
     @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Ratings are unavailable. Check the database connection.</div> }
-    <section class="aa-panel">
-        <div class="aa-toolbar"><a class="aa-button @(Model.Filter == "reported" ? "" : "aa-button--quiet")" href="@Url.Action("Index", "RatingsReviews", new { filter = "all" })">All reviews</a><a class="aa-button @(Model.Filter == "reported" ? "aa-button--quiet" : "")" href="@Url.Action("Index", "RatingsReviews", new { filter = "reported" })">Reported reviews</a></div>
-        <div class="aa-table-wrap"><table class="aa-table"><thead><tr><th>Rental / item</th><th>Review by</th><th>Review about</th><th>Ratings</th><th>Review</th><th>Status / report</th><th>Admin action</th></tr></thead><tbody>
-        @if (Model.Reviews.Count == 0) { <tr><td colspan="7" class="aa-empty">No reviews are in this view.</td></tr> }
-        @foreach (var review in Model.Reviews)
-        {
-            <tr><td><span class="aa-cell-title">@review.ItemName</span><span class="aa-cell-sub">@review.CreatedAt.ToString("MMM d, yyyy") · @review.BookingId</span></td>
-                <td>@review.ReviewerName</td><td>@review.ReviewedUserName</td><td>Item: @(review.ItemRating.HasValue ? review.ItemRating.Value + "/5" : "—")<span class="aa-cell-sub">Owner: @(review.OwnerRating.HasValue ? review.OwnerRating.Value + "/5" : "—")</span></td>
-                <td class="aa-wrap">@(String.IsNullOrWhiteSpace(review.Review) ? "No written review" : review.Review)</td>
-                <td><span class="aa-status aa-status--@review.Status.ToLowerInvariant()">@review.Status</span>@if (!String.IsNullOrWhiteSpace(review.ReportReason)) { <span class="aa-cell-sub">Report: @review.ReportReason</span> }</td>
-                <td><div class="aa-actions">
-                    @if (review.Status == "REPORTED")
-                    {
-                        using (Html.BeginForm("Moderate", "RatingsReviews", FormMethod.Post)) { @Html.AntiForgeryToken()<input type="hidden" name="id" value="@review.Id" /><input type="hidden" name="decision" value="HIDE" /><button class="aa-button aa-button--danger" type="submit">Hide review</button> }
-                        using (Html.BeginForm("Moderate", "RatingsReviews", FormMethod.Post)) { @Html.AntiForgeryToken()<input type="hidden" name="id" value="@review.Id" /><input type="hidden" name="decision" value="DISMISS" /><button class="aa-button aa-button--quiet" type="submit">Dismiss report</button> }
-                    }
-                    else if (review.Status == "HIDDEN")
-                    {
-                        using (Html.BeginForm("Moderate", "RatingsReviews", FormMethod.Post)) { @Html.AntiForgeryToken()<input type="hidden" name="id" value="@review.Id" /><input type="hidden" name="decision" value="RESTORE" /><button class="aa-button aa-button--success" type="submit">Restore</button> }
-                    }
-                    else { <span class="aa-cell-sub">No action needed</span> }
-                </div></td>
-            </tr>
-        }
-        </tbody></table></div>
+
+    <header class="rr-header">
+        <div>
+            <p class="rr-header__eyebrow">Marketplace Content Moderation</p>
+            <h1 class="rr-header__title">Ratings &amp; Reviews</h1>
+            <p class="rr-header__sub">Ratings are submitted only for completed rentals. Review student reports, hide policy-violating comments, or restore cleared feedback.</p>
+        </div>
+    </header>
+
+    @* 1. Executive KPI Summary Row *@
+    <section class="rr-kpi-grid" aria-label="Ratings summary metrics">
+        <button type="button" class="rr-kpi-card rr-kpi-card--blue" data-rr-kpi-filter="all">
+            <div class="rr-kpi-card__top">
+                <span class="rr-kpi-card__label">Total Reviews</span>
+                <span class="rr-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                </span>
+            </div>
+            <p class="rr-kpi-card__value">@totalReviews</p>
+            <span class="rr-kpi-card__desc">Post-rental ratings logged</span>
+        </button>
+
+        <button type="button" class="rr-kpi-card rr-kpi-card--gold" data-rr-kpi-filter="all">
+            <div class="rr-kpi-card__top">
+                <span class="rr-kpi-card__label">Average Campus Rating</span>
+                <span class="rr-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+                </span>
+            </div>
+            <p class="rr-kpi-card__value">@(ratedScores.Count > 0 ? avgRating.ToString("0.0") + " / 5.0" : "—")</p>
+            <span class="rr-kpi-card__desc">Across @ratedScores.Count scored entries</span>
+        </button>
+
+        <button type="button" class="rr-kpi-card rr-kpi-card--amber" data-rr-kpi-filter="reported">
+            <div class="rr-kpi-card__top">
+                <span class="rr-kpi-card__label">Reported Reviews</span>
+                <span class="rr-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></svg>
+                </span>
+            </div>
+            <p class="rr-kpi-card__value">@reportedCount</p>
+            <span class="rr-kpi-card__desc">Flagged by community members</span>
+        </button>
+
+        <button type="button" class="rr-kpi-card rr-kpi-card--rose" data-rr-kpi-filter="hidden">
+            <div class="rr-kpi-card__top">
+                <span class="rr-kpi-card__label">Hidden / Moderated</span>
+                <span class="rr-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
+                </span>
+            </div>
+            <p class="rr-kpi-card__value">@hiddenCount</p>
+            <span class="rr-kpi-card__desc">Removed for policy violations</span>
+        </button>
     </section>
+
+    @* 2. Filter Tabs & Star Rating Toolbar *@
+    <section class="rr-controls-card" aria-label="Review filters">
+        <div class="rr-tabs-row">
+            <div class="rr-status-tabs" role="tablist" aria-label="Review visibility tabs">
+                <a class="rr-status-tab @(!isReportedServerView ? "is-active" : "")"
+                   href="@Url.Action("Index", "RatingsReviews", new { filter = "all" })"
+                   data-rr-tab="all">
+                    <span>All Reviews</span>
+                    @if (!isReportedServerView)
+                    {
+                        <span class="rr-status-tab__count">@totalReviews</span>
+                    }
+                </a>
+                <a class="rr-status-tab @(isReportedServerView ? "is-active" : "")"
+                   href="@Url.Action("Index", "RatingsReviews", new { filter = "reported" })"
+                   data-rr-tab="reported">
+                    <span>Reported</span>
+                    <span class="rr-status-tab__count">@reportedCount</span>
+                </a>
+                <button type="button" class="rr-status-tab" data-rr-tab="visible">
+                    <span>Visible</span>
+                    <span class="rr-status-tab__count">@visibleCount</span>
+                </button>
+                <button type="button" class="rr-status-tab" data-rr-tab="hidden">
+                    <span>Hidden</span>
+                    <span class="rr-status-tab__count">@hiddenCount</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="rr-filter-row">
+            <div class="rr-search-wrap">
+                <span class="rr-search-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+                </span>
+                <input type="text" id="rrSearchInput" class="rr-search-input" placeholder="Search by item name, reviewer, reviewee, or comment keyword..." autocomplete="off" />
+            </div>
+
+            <select id="rrRatingFilter" class="rr-select" aria-label="Filter by star rating">
+                <option value="">All Ratings</option>
+                <option value="5">5 Stars</option>
+                <option value="4">4 Stars</option>
+                <option value="3">3 Stars</option>
+                <option value="1-2">1–2 Stars</option>
+            </select>
+
+            <button type="button" id="rrResetBtn" class="rr-btn-reset">Reset</button>
+        </div>
+    </section>
+
+    @* 3. Rich Reviews Table *@
+    <section class="rr-table-card" aria-label="Submitted ratings and reviews">
+        <div class="rr-table-card__head">
+            <div class="rr-table-card__title">
+                <span>Submitted Reviews</span>
+                <span class="rr-record-pill" id="rrRecordCount">@totalReviews @(totalReviews == 1 ? "Review" : "Reviews")</span>
+            </div>
+        </div>
+
+        <div class="rr-table-scroll">
+            <table class="rr-table">
+                <thead>
+                    <tr>
+                        <th>Rental / Item</th>
+                        <th>Review By</th>
+                        <th>Review About</th>
+                        <th>Ratings</th>
+                        <th>Review &amp; Report</th>
+                        <th>Status</th>
+                        <th class="rr-col-right">Admin Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (reviews.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="aa-empty">No reviews are in this view.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var review in reviews)
+                        {
+                            var info = EnrichReview(review);
+                            var stLower = (review.Status ?? "VISIBLE").ToLowerInvariant();
+                            var pillClass = stLower == "reported" ? "rr-pill--reported"
+                                : (stLower == "hidden" ? "rr-pill--hidden" : "rr-pill--visible");
+                            var primaryScore = review.OwnerRating ?? review.ItemRating ?? 0;
+
+                            <tr class="rr-row"
+                                data-id="@review.Id"
+                                data-status="@stLower"
+                                data-score="@primaryScore"
+                                data-item="@info.ItemTitle"
+                                data-reviewer="@review.ReviewerName"
+                                data-comment="@review.Review"
+                                data-report-reason="@review.ReportReason"
+                                data-keywords="@info.ItemTitle @info.ShortBookingRef @review.ReviewerName @review.ReviewedUserName @review.Review @review.ReportReason @review.Status">
+                                <td>
+                                    <div class="rr-item-cell">
+                                        <div class="rr-thumb">
+                                            @if (!String.IsNullOrWhiteSpace(info.ItemImageUrl))
+                                            {
+                                                <img src="@Url.Content(info.ItemImageUrl)" alt="@info.ItemTitle" />
+                                            }
+                                            else
+                                            {
+                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+                                            }
+                                        </div>
+                                        <div class="rr-item-meta">
+                                            <span class="rr-item-title">@info.ItemTitle</span>
+                                            <div class="rr-item-sub">
+                                                <span class="rr-bkg-tag">@info.ShortBookingRef</span>
+                                                <span>&middot;</span>
+                                                <span>@review.CreatedAt.ToString("MMM d, yyyy")</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="rr-person">
+                                        <div class="rr-avatar">@InitialsFor(review.ReviewerName)</div>
+                                        <div>
+                                            <span class="rr-person-name">@review.ReviewerName</span>
+                                            <span class="rr-role-pill">@info.ReviewerRole</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="rr-person">
+                                        <div class="rr-avatar">@InitialsFor(review.ReviewedUserName)</div>
+                                        <div>
+                                            <span class="rr-person-name">@review.ReviewedUserName</span>
+                                            <span class="rr-role-pill">@info.ReviewedRole</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="rr-stars-block">
+                                        <div class="rr-star-row">
+                                            <span class="rr-star-label">Item</span>
+                                            @if (review.ItemRating.HasValue)
+                                            {
+                                                <span class="rr-stars" aria-label="@review.ItemRating.Value out of 5 stars">
+                                                    @for (int s = 1; s <= 5; s++)
+                                                    {
+                                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="@(s > review.ItemRating.Value ? "rr-star-muted" : "")"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+                                                    }
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="rr-na-pill">N/A</span>
+                                            }
+                                        </div>
+                                        <div class="rr-star-row">
+                                            <span class="rr-star-label">User</span>
+                                            @if (review.OwnerRating.HasValue)
+                                            {
+                                                <span class="rr-stars" aria-label="@review.OwnerRating.Value out of 5 stars">
+                                                    @for (int s = 1; s <= 5; s++)
+                                                    {
+                                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" class="@(s > review.OwnerRating.Value ? "rr-star-muted" : "")"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
+                                                    }
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="rr-na-pill">N/A</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="rr-comment-cell">
+                                        @if (String.IsNullOrWhiteSpace(review.Review))
+                                        {
+                                            <span class="rr-comment-text rr-comment-text--empty">No written comment</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="rr-comment-text">@review.Review</span>
+                                        }
+                                        @if (!String.IsNullOrWhiteSpace(review.ReportReason))
+                                        {
+                                            <div class="rr-report-callout"><strong>Reported:</strong> @review.ReportReason</div>
+                                        }
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <span class="rr-pill @pillClass">@review.Status</span>
+                                </td>
+
+                                <td class="rr-col-right">
+                                    <div class="rr-action-group">
+                                        @if (review.Status == "REPORTED")
+                                        {
+                                            <button type="button" class="rr-btn rr-btn--hide" data-rr-moderate="HIDE">Hide Review</button>
+                                            <button type="button" class="rr-btn" data-rr-moderate="DISMISS">Dismiss</button>
+                                        }
+                                        else if (review.Status == "HIDDEN")
+                                        {
+                                            <button type="button" class="rr-btn rr-btn--restore" data-rr-moderate="RESTORE">Restore</button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="rr-btn" data-rr-moderate="HIDE">Inspect / Hide</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="rrNoMatchesRow" style="display:none;">
+                        <td colspan="7" class="aa-empty">No reviews match your active search or rating filter.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @* Moderation Confirmation Modal *@
+    <dialog class="rr-modal" id="rrModModal" aria-labelledby="rrModTitle">
+        <header class="rr-modal__head">
+            <div>
+                <h2 id="rrModTitle">Moderate Review</h2>
+                <p id="rrModSub">Review feedback details and record an admin moderation note.</p>
+            </div>
+            <button type="button" class="rr-modal__close" data-rr-close aria-label="Close">&times;</button>
+        </header>
+        @using (Html.BeginForm("Moderate", "RatingsReviews", FormMethod.Post, new { @class = "rr-modal__body" }))
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" id="rrModId" name="id" value="" />
+            <input type="hidden" id="rrModDecision" name="decision" value="" />
+
+            <div class="rr-modal-quote" id="rrModQuote"></div>
+
+            <label style="display:flex;flex-direction:column;gap:6px;color:#CBD5E1;font-size:12px;font-weight:650;">
+                Admin Moderation Note (Optional)
+                <textarea class="rr-textarea" id="rrModNotes" name="notes" maxlength="1000" placeholder="Record why this review was hidden, dismissed, or restored..."></textarea>
+            </label>
+
+            <div class="rr-modal__actions">
+                <button type="button" class="rr-btn" data-rr-close>Cancel</button>
+                <button type="submit" class="rr-btn" id="rrModSubmitBtn">Confirm Action</button>
+            </div>
+        }
+    </dialog>
 </main>
+
+@section Scripts {
+    <script src="@assetVer("~/Scripts/admin-ratings.js")"></script>
+}

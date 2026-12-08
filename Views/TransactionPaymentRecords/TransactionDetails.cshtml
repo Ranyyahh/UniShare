@@ -1,16 +1,53 @@
 ﻿@model UniShare.Models.TransactionViewModel
+@using System
+@using MongoDB.Bson
+@using MongoDB.Driver
+@using UniShare.Services
 @{
     Layout = null;
     var details = Model;
 
     string statusBadgeClass = details.Status == "Confirmed" ? "badge-confirmed" : "badge-pending";
+    string shortPay = !String.IsNullOrWhiteSpace(details.TransactionId) && details.TransactionId.Replace("PAY-", "").Length >= 20
+        ? "#PAY-" + details.TransactionId.Replace("PAY-", "").Substring(details.TransactionId.Replace("PAY-", "").Length - 5).ToUpperInvariant()
+        : "#" + (details.TransactionId ?? "PAY").ToUpperInvariant();
+    string shortBkg = !String.IsNullOrWhiteSpace(details.BookingId) && details.BookingId.Length >= 20
+        ? "#BKG-" + details.BookingId.Substring(details.BookingId.Length - 5).ToUpperInvariant()
+        : "#" + (details.BookingId ?? "BKG").ToUpperInvariant();
+
+    string proofUrl = null;
+    string txRef = null;
+    try
+    {
+        ObjectId payOid;
+        if (ObjectId.TryParse((details.TransactionId ?? "").Replace("PAY-", ""), out payOid))
+        {
+            var payDoc = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("_id", payOid)).FirstOrDefault();
+            if (payDoc != null)
+            {
+                if (payDoc.Contains("transactionReference") && payDoc["transactionReference"].IsString) { txRef = payDoc["transactionReference"].AsString; }
+                foreach (var pk in new[] { "receiptUrl", "proofUrl", "paymentProofUrl", "screenshotUrl" })
+                {
+                    if (payDoc.Contains(pk) && payDoc[pk].IsString && !String.IsNullOrWhiteSpace(payDoc[pk].AsString))
+                    {
+                        proofUrl = MarketplaceService.ToImageUrl(payDoc[pk].AsString);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    catch
+    {
+        // Keep drawer resilient
+    }
 }
 
 <div class="modal-form-wrapper">
     <!-- Header: TXN title, LIVE RECORD badge, Status badge, Close (X) button -->
     <div class="modal-header-bar">
         <div class="modal-title-group">
-            <h3 class="modal-txn-id">@details.TransactionId</h3>
+            <h3 class="modal-txn-id" title="Full ID: @details.TransactionId">@shortPay</h3>
             <span class="badge badge-live-record"><span class="live-dot"></span> LIVE RECORD</span>
             <span class="badge @statusBadgeClass" id="modalStatusBadge">@details.Status</span>
         </div>
@@ -28,9 +65,9 @@
                 <div class="modal-item-text">
                     <div class="modal-item-name">@details.ItemName</div>
                     <div class="modal-item-sub">
-                        <span>Booking ID: <strong class="txn-code">@details.BookingId</strong></span>
+                        <span>Booking Ref: <strong class="txn-code">@shortBkg</strong></span>
                         <span class="modal-meta-sep">&bull;</span>
-                        <span>Serial: <strong class="txn-code">@details.Serial</strong></span>
+                        <span>Duration: <strong>@(details.DurationHours > 0 ? details.DurationHours + " hr" : "—")</strong></span>
                     </div>
                 </div>
             </div>
@@ -74,8 +111,24 @@
                 <span>Total Recorded Settlement</span>
                 <span class="currency">@details.TotalAmount</span>
             </div>
-            <div class="payment-method-box">Mode of payment: <strong>@details.Method</strong></div>
+            <div class="payment-method-box">
+                <span>Mode of payment: <strong>@details.Method</strong></span>
+                @if (!String.IsNullOrWhiteSpace(txRef))
+                {
+                    <span>Ref: <strong>@txRef</strong></span>
+                }
+            </div>
         </div>
+
+        @if (!String.IsNullOrWhiteSpace(proofUrl))
+        {
+            <div class="modal-section">
+                <label class="form-section-title">Uploaded Payment Proof / Receipt</label>
+                <a href="@Url.Content(proofUrl)" target="_blank" rel="noopener">
+                    <img src="@Url.Content(proofUrl)" alt="Payment receipt proof" style="max-width:100%;max-height:260px;object-fit:contain;border-radius:10px;border:1px solid rgba(255,255,255,0.1);" />
+                </a>
+            </div>
+        }
 
         <!-- Payment receipt state is recorded by the owner after money changes hands. -->
         <div class="modal-section">

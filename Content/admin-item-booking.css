@@ -271,17 +271,18 @@
 
 .aib-select {
     height: 38px;
-    width: 140px;
-    padding: 0 26px 0 32px;
+    width: auto;
+    min-width: 175px;
+    padding: 0 32px 0 34px;
     background-color: var(--surface-subtle);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 8px center;
+    background-position: right 10px center;
     background-size: 14px 14px;
     border: 1px solid var(--border-strong);
     border-radius: var(--rounded-md);
     font-family: inherit;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 500;
     color: var(--text-primary);
     cursor: pointer;
@@ -289,8 +290,6 @@
     appearance: none;
     -webkit-appearance: none;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
@@ -438,16 +437,16 @@
 }
 
 .aib-item-thumb {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
     overflow: hidden;
     color: var(--text-muted);
-    border: 1px solid var(--border-default);
+    border: 1px solid rgba(51, 65, 85, 0.8);
     background: var(--surface-subtle);
 }
 
@@ -766,6 +765,161 @@
     font-size: 11px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+}
+
+.aib-module-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.aib-module-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border-radius: 11px;
+    background: #151E32;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #94A3B8;
+    font-size: 12.5px;
+    font-weight: 650;
+    text-decoration: none;
+    transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+}
+
+.aib-module-tab.is-active {
+    background: rgba(59, 130, 246, 0.16);
+    border-color: rgba(59, 130, 246, 0.42);
+    color: #FFFFFF;
+}
+
+.aib-module-tab:hover {
+    border-color: #3B82F6;
+    color: #FFFFFF;
+    text-decoration: none;
+}
+
+.aib-copy-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 7px;
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    background: rgba(59, 130, 246, 0.12);
+    color: #93C5FD;
+    font-family: Consolas, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.aib-copy-chip.is-copied {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.16);
+    color: #34D399;
+}
+
+.aib-cond-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #1E293B;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    color: #CBD5E1;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-right: 6px;
+}
+
+.aib-owner-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #E2E8F0;
+    font-weight: 600;
+}
+
+.aib-verified-icon {
+    color: #3B82F6;
+    display: inline-flex;
+    align-items: center;
+}
+
+.aib-price-cell {
+    color: #F8FAFC;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.aib-reason-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.aib-reason-chip {
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(51, 65, 85, 0.85);
+    background: #1E293B;
+    color: #CBD5E1;
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.aib-reason-chip:hover,
+.aib-reason-chip.is-selected {
+    border-color: #F43F5E;
+    background: rgba(244, 63, 94, 0.16);
+    color: #FDA4AF;
+}
+
+.aib-owner-snapshot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #1E293B;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.aib-pagination-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.aib-page-btn {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid rgba(51, 65, 85, 0.85);
+    background: #1E293B;
+    color: #CBD5E1;
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.aib-page-btn:hover:not(:disabled) {
+    border-color: #3B82F6;
+    color: #FFFFFF;
+}
+
+.aib-page-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .aib-dossier__header {

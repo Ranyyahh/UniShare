@@ -177,7 +177,7 @@
                 <div class="account-modal__title-group">
                     <span class="account-modal__eyebrow">UNISHARE ACCOUNT</span>
                     <h2 id="account-modal-title">My Account</h2>
-                    <p>Manage your personal information and security.</p>
+                    <p>Manage your personal information, profile photo, and security.</p>
                 </div>
 
                 <button class="account-modal__close" type="button" aria-label="Close My Account" data-account-close>
@@ -187,64 +187,24 @@
                 </button>
             </header>
 
-            <div class="account-modal__body" data-account-profile @(Request.IsAuthenticated ? "data-react-account-profile" : "") data-profile-url="@Url.Action("Profile", "Account")" aria-live="polite">
+            <div id="account-antiforgery-source" hidden>
+                @Html.AntiForgeryToken()
+            </div>
+
+            <div class="account-modal__body"
+                 data-account-profile
+                 @(Request.IsAuthenticated ? "data-react-account-profile" : "")
+                 data-profile-url="@Url.Action("Profile", "Account")"
+                 data-upload-photo-url="@Url.Action("UploadProfilePhoto", "Account")"
+                 data-remove-photo-url="@Url.Action("RemoveProfilePhoto", "Account")"
+                 data-update-profile-url="@Url.Action("UpdateProfile", "Account")"
+                 data-change-password-url="@Url.Action("AdminSettings", "Account")"
+                 aria-live="polite">
                 <div class="account-profile-loading">
                     <span class="account-avatar account-avatar--large" aria-hidden="true">?</span>
                     <span>Loading profile…</span>
                 </div>
             </div>
-
-            <section class="account-password-panel" aria-labelledby="account-password-title">
-
-                <div class="account-password-panel__heading">
-                    <span class="account-password-panel__icon" aria-hidden="true">
-                        &#128274;
-                    </span>
-
-                    <div>
-                        <h3 id="account-password-title">Change password</h3>
-                        <p>Keep your account secure by using a strong password.</p>
-                    </div>
-                </div>
-
-                <div class="account-password-feedback" data-password-feedback role="status" aria-live="polite" hidden></div>
-
-                @using (Html.BeginForm("AdminSettings", "Account", FormMethod.Post, new { @class = "account-password-form", data_password_form = "true" }))
-                {
-                    @Html.AntiForgeryToken()
-
-                    <label class="account-password-field" for="account-current-password">
-                        Current password
-                        <input id="account-current-password" name="CurrentPassword" type="password" autocomplete="current-password" required />
-                    </label>
-
-                    <div class="account-password-fields-row">
-                        <label class="account-password-field" for="account-new-password">
-                            New password
-                            <input id="account-new-password" name="NewPassword" type="password" autocomplete="new-password" minlength="8" maxlength="100" required />
-                        </label>
-
-                        <label class="account-password-field" for="account-confirm-password">
-                            Confirm new password
-                            <input id="account-confirm-password" name="ConfirmNewPassword" type="password" autocomplete="new-password" minlength="8" maxlength="100" required />
-                        </label>
-                    </div>
-
-                    <div class="account-password-actions">
-                        <span class="account-password-security">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
-                                <path d="m9 12 2 2 4-4" />
-                            </svg>
-                            Your information is protected.
-                        </span>
-
-                        <button class="account-password-submit" type="submit">
-                            Update password
-                        </button>
-                    </div>
-                }
-            </section>
 
         </section>
     </div>

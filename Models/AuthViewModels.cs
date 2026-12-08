@@ -12,6 +12,15 @@ namespace UniShare.Models
         [StringLength(500)] public string Bio { get; set; }
     }
 
+    public class UpdateStudentProfileViewModel
+    {
+        [StringLength(80)] public string Program { get; set; }
+        [StringLength(40)] public string YearLevel { get; set; }
+        [StringLength(40)] public string Section { get; set; }
+        [RegularExpression(@"^$|^\d{11}$", ErrorMessage = "Contact number must be 11 digits.")]
+        [StringLength(20)] public string Phone { get; set; }
+    }
+
     public class AdminSettingsViewModel
     {
         // Read-only display fields

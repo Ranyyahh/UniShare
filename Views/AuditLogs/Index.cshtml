@@ -1,14 +1,409 @@
 @model System.Collections.Generic.IList<UniShare.Models.AuditLogRowViewModel>
-@{ ViewBag.Title = "Audit Logs"; ViewBag.ShowAdminSidebar = true; }
-@section Styles { <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
-<main class="aa-page">
-    <header class="aa-page-head"><div><h1>Audit logs</h1><p>Review important system events and administrator decisions recorded across the platform.</p></div></header>
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using System.Web.Helpers
+@using MongoDB.Driver
+@using UniShare.Services
+@{
+    ViewBag.Title = "Audit Logs";
+    ViewBag.ShowAdminSidebar = true;
+
+    Func<string, string> assetVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+
+    var logs = Model ?? new List<UniShare.Models.AuditLogRowViewModel>();
+    var adminNames = LoadAdminNameSet();
+    var todayDate = DateTime.Today;
+
+    int adminEvents = 0;
+    int studentEvents = 0;
+    int todayEvents = 0;
+
+    foreach (var l in logs)
+    {
+        var role = ResolveActorRole(l.ActorName, l.Action, adminNames);
+        if (role == "ADMIN") { adminEvents++; }
+        else if (role == "STUDENT") { studentEvents++; }
+        if (l.CreatedAt.Date == todayDate) { todayEvents++; }
+    }
+}
+
+@functions {
+    public static HashSet<string> LoadAdminNameSet()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Administrator",
+            "UniShare Administrator"
+        };
+        try
+        {
+            var admins = MongoDatabase.Users.Find(Builders<UniShare.Models.UserDocument>.Filter.Eq(x => x.Role, "ADMIN")).ToList();
+            foreach (var a in admins)
+            {
+                var full = String.Join(" ", new[] { a.FirstName, a.LastName }.Where(s => !String.IsNullOrWhiteSpace(s))).Trim();
+                if (!String.IsNullOrWhiteSpace(full)) { set.Add(full); }
+                if (!String.IsNullOrWhiteSpace(a.Username)) { set.Add(a.Username); }
+            }
+        }
+        catch
+        {
+            // Keep resilient
+        }
+        return set;
+    }
+
+    public static string ResolveActorRole(string actorName, string action, HashSet<string> adminNames)
+    {
+        if (String.IsNullOrWhiteSpace(actorName) || String.Equals(actorName, "System", StringComparison.OrdinalIgnoreCase))
+        {
+            return "SYSTEM";
+        }
+        if (adminNames != null && adminNames.Contains(actorName.Trim()))
+        {
+            return "ADMIN";
+        }
+        var act = (action ?? "").ToUpperInvariant();
+        if (act.StartsWith("APPROVE_") || act.StartsWith("REJECT_") || act.StartsWith("ACCOUNT_") || act.StartsWith("REVIEW_") || act.StartsWith("NO_SHOW_CONFIRMED") || act.StartsWith("NO_SHOW_REJECTED") || act.StartsWith("DISPUTE_UNDER") || act.StartsWith("DISPUTE_INFO") || act.StartsWith("DISPUTE_RESOLVED"))
+        {
+            return "ADMIN";
+        }
+        return "STUDENT";
+    }
+
+    public static string ResolveModule(string entityType, string action)
+    {
+        var e = (entityType ?? "").ToUpperInvariant();
+        var a = (action ?? "").ToUpperInvariant();
+        if (e.Contains("DISPUTE") || a.Contains("DISPUTE")) { return "DISPUTES"; }
+        if (e.Contains("BOOKING") || e.Contains("RENTAL") || e.Contains("PAYMENT") || a.Contains("BOOKING") || a.Contains("RETURN")) { return "BOOKINGS"; }
+        if (e.Contains("VERIFICATION") || a.Contains("VERIFICATION") || a.Contains("STUDENT")) { return "VERIFICATION"; }
+        if (e.Contains("RESTRICTION") || e.Contains("NO_SHOW") || e.Contains("USER") || a.Contains("WARNING") || a.Contains("NO_SHOW")) { return "RESTRICTIONS"; }
+        if (e.Contains("ITEM") || e.Contains("LISTING") || e.Contains("RATING") || a.Contains("LISTING")) { return "LISTINGS"; }
+        return "SYSTEM";
+    }
+
+    public static string ShortEntityChip(string entityType, string entityId)
+    {
+        var typeUpper = !String.IsNullOrWhiteSpace(entityType) ? entityType.Trim().ToUpperInvariant().Replace("_", " ") : "RECORD";
+        if (String.IsNullOrWhiteSpace(entityId)) { return typeUpper; }
+        var idTrim = entityId.Trim();
+        var prefix = "ID";
+        if (typeUpper.Contains("DISPUTE")) { prefix = "DSP"; }
+        else if (typeUpper.Contains("BOOKING") || typeUpper.Contains("RENTAL") || typeUpper.Contains("PAYMENT")) { prefix = "BKG"; }
+        else if (typeUpper.Contains("USER")) { prefix = "USR"; }
+        else if (typeUpper.Contains("ITEM") || typeUpper.Contains("LISTING")) { prefix = "LST"; }
+        else if (typeUpper.Contains("NO SHOW")) { prefix = "NS"; }
+        else if (typeUpper.Contains("RESTRICTION")) { prefix = "RST"; }
+        else if (typeUpper.Contains("RATING")) { prefix = "RAT"; }
+
+        var shortId = idTrim.Length >= 20
+            ? "#" + prefix + "-" + idTrim.Substring(idTrim.Length - 5).ToUpperInvariant()
+            : "#" + idTrim.ToUpperInvariant();
+
+        return typeUpper + " " + shortId;
+    }
+
+    public static string ActionTone(string action)
+    {
+        var a = (action ?? "").ToUpperInvariant();
+        if (a.Contains("APPROV") || a.Contains("CONFIRM") || a.Contains("RESOLV") || a.Contains("RESTOR")) { return "emerald"; }
+        if (a.Contains("REVIEW") || a.Contains("INFO") || a.Contains("WARN") || a.Contains("PENDING") || a.Contains("REPORT")) { return "amber"; }
+        if (a.Contains("CANCEL") || a.Contains("REJECT") || a.Contains("BAN") || a.Contains("SUSPEN") || a.Contains("HIDE") || a.Contains("DECLIN")) { return "rose"; }
+        return "blue";
+    }
+
+    public static List<KeyValuePair<string, string>> CleanDetailPairs(string summary)
+    {
+        var pairs = new List<KeyValuePair<string, string>>();
+        if (String.IsNullOrWhiteSpace(summary) || summary.Trim().Equals("No additional details", StringComparison.OrdinalIgnoreCase))
+        {
+            return pairs;
+        }
+        var segments = summary.Split(new[] { '·', '\u00b7' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var seg in segments)
+        {
+            var idx = seg.IndexOf(':');
+            if (idx <= 0)
+            {
+                var raw = seg.Trim();
+                if (!String.IsNullOrWhiteSpace(raw) && raw != "—")
+                {
+                    pairs.Add(new KeyValuePair<string, string>("Detail", raw));
+                }
+                continue;
+            }
+            var k = seg.Substring(0, idx).Trim();
+            var v = seg.Substring(idx + 1).Trim();
+            if (String.IsNullOrWhiteSpace(v) || v == "—" || v.Equals("null", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (v.Length >= 20 && !v.Contains(" "))
+            {
+                v = "#" + v.Substring(v.Length - 5).ToUpperInvariant();
+            }
+            pairs.Add(new KeyValuePair<string, string>(k, v));
+        }
+        return pairs;
+    }
+}
+
+@section Styles {
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-auditlogs.css")" />
+}
+
+<main class="al-page" id="alPageRoot" data-today="@todayDate.ToString("yyyy-MM-dd")">
     @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Audit records are unavailable. Check the database connection.</div> }
-    <section class="aa-panel">
-        <div class="aa-toolbar"><form method="get" action="@Url.Action("Index", "AuditLogs")"><input class="aa-input" type="search" name="search" value="@ViewBag.Search" placeholder="Search actor, action, or record" /><button class="aa-button" type="submit">Search</button><a class="aa-button aa-button--quiet" href="@Url.Action("Index", "AuditLogs")">Reset</a></form></div>
-        <div class="aa-table-wrap"><table class="aa-table"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Record</th><th>Details</th></tr></thead><tbody>
-        @if (Model.Count == 0) { <tr><td colspan="5" class="aa-empty">No audit events were found.</td></tr> }
-        @foreach (var item in Model) { <tr><td>@item.CreatedAt.ToString("MMM d, yyyy h:mm:ss tt")</td><td>@item.ActorName</td><td><span class="aa-cell-title">@item.Action.Replace('_', ' ')</span></td><td>@item.EntityType<span class="aa-cell-sub">@item.EntityId</span></td><td class="aa-wrap">@item.Summary</td></tr> }
-        </tbody></table></div>
+
+    <header class="al-header">
+        <div>
+            <p class="al-header__eyebrow">Security &amp; Compliance Trail</p>
+            <h1 class="al-header__title">Audit Logs</h1>
+            <p class="al-header__sub">Review immutable system events, student marketplace actions, and administrator moderation decisions across UniShare.</p>
+        </div>
+        <button type="button" class="al-btn-export" id="alExportCsvBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+            <span>Export CSV</span>
+        </button>
+    </header>
+
+    @* 1. Activity Summary Strip *@
+    <section class="al-kpi-grid" aria-label="Audit summary metrics">
+        <button type="button" class="al-kpi-card al-kpi-card--blue" data-al-kpi="all">
+            <div class="al-kpi-card__top">
+                <span class="al-kpi-card__label">Total Events</span>
+                <span class="al-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>
+                </span>
+            </div>
+            <p class="al-kpi-card__value">@logs.Count</p>
+            <span class="al-kpi-card__desc">Recorded audit entries</span>
+        </button>
+
+        <button type="button" class="al-kpi-card al-kpi-card--indigo" data-al-kpi="admin">
+            <div class="al-kpi-card__top">
+                <span class="al-kpi-card__label">Admin Decisions</span>
+                <span class="al-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+                </span>
+            </div>
+            <p class="al-kpi-card__value">@adminEvents</p>
+            <span class="al-kpi-card__desc">Moderation &amp; verification actions</span>
+        </button>
+
+        <button type="button" class="al-kpi-card al-kpi-card--cyan" data-al-kpi="student">
+            <div class="al-kpi-card__top">
+                <span class="al-kpi-card__label">Student Activity</span>
+                <span class="al-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                </span>
+            </div>
+            <p class="al-kpi-card__value">@studentEvents</p>
+            <span class="al-kpi-card__desc">Bookings, returns &amp; reports</span>
+        </button>
+
+        <button type="button" class="al-kpi-card al-kpi-card--emerald" data-al-kpi="today">
+            <div class="al-kpi-card__top">
+                <span class="al-kpi-card__label">Events Today</span>
+                <span class="al-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                </span>
+            </div>
+            <p class="al-kpi-card__value">@todayEvents</p>
+            <span class="al-kpi-card__desc">Logged @todayDate.ToString("MMM d, yyyy")</span>
+        </button>
     </section>
+
+    @* 2. Full-Width Multi-Faceted Log Filter Toolbar *@
+    <section class="al-controls-card" aria-label="Audit log filters">
+        <form method="get" action="@Url.Action("Index", "AuditLogs")" class="al-filter-form">
+            <div class="al-search-wrap">
+                <span class="al-search-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+                </span>
+                <input class="al-search-input"
+                       id="alSearchInput"
+                       type="search"
+                       name="search"
+                       value="@ViewBag.Search"
+                       placeholder="Search by actor name, action type, or record ID..." />
+            </div>
+
+            <select id="alActorFilter" class="al-select" aria-label="Filter by actor type">
+                <option value="">All Actors</option>
+                <option value="ADMIN">Admin Actions</option>
+                <option value="STUDENT">Student Actions</option>
+                <option value="SYSTEM">System</option>
+            </select>
+
+            <select id="alModuleFilter" class="al-select" aria-label="Filter by module">
+                <option value="">All Modules</option>
+                <option value="DISPUTES">Disputes</option>
+                <option value="BOOKINGS">Bookings</option>
+                <option value="VERIFICATION">Student Verification</option>
+                <option value="RESTRICTIONS">Restrictions</option>
+                <option value="LISTINGS">Listings</option>
+            </select>
+
+            <input type="date" id="alDateFilter" class="al-date-input" aria-label="Filter by date" />
+
+            <button class="al-btn-search" type="submit">Search</button>
+            <a class="al-btn-reset" id="alResetBtn" href="@Url.Action("Index", "AuditLogs")">Reset</a>
+        </form>
+    </section>
+
+    @* 3. Audit Trail Table *@
+    <section class="al-table-card" aria-label="Audit events table">
+        <div class="al-table-card__head">
+            <div class="al-table-card__title">
+                <span>Event Stream</span>
+                <span class="al-record-pill" id="alRecordCount">@logs.Count @(logs.Count == 1 ? "Event" : "Events")</span>
+            </div>
+        </div>
+
+        <div class="al-table-scroll">
+            <table class="al-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Actor</th>
+                        <th>Action</th>
+                        <th>Record</th>
+                        <th>Details</th>
+                        <th class="al-col-right">Inspect</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (logs.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="aa-empty">No audit events were found.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var item in logs)
+                        {
+                            var role = ResolveActorRole(item.ActorName, item.Action, adminNames);
+                            var module = ResolveModule(item.EntityType, item.Action);
+                            var actionTone = ActionTone(item.Action);
+                            var entityChip = ShortEntityChip(item.EntityType, item.EntityId);
+                            var detailPairs = CleanDetailPairs(item.Summary);
+                            var actionLabel = (item.Action ?? "").Replace('_', ' ');
+                            var actorIconClass = role == "ADMIN" ? "al-actor-icon--admin" : (role == "SYSTEM" ? "al-actor-icon--system" : "al-actor-icon--student");
+                            var actorRoleLabel = role == "ADMIN" ? "Admin" : (role == "SYSTEM" ? "System" : "Student");
+
+                            var payloadJson = Json.Encode(new
+                            {
+                                id = item.Id,
+                                timestamp = item.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
+                                actorName = item.ActorName,
+                                actorRole = actorRoleLabel,
+                                module = module,
+                                action = item.Action,
+                                entityType = item.EntityType,
+                                entityId = item.EntityId,
+                                summary = item.Summary
+                            });
+
+                            <tr class="al-row"
+                                data-actor-role="@role"
+                                data-module="@module"
+                                data-date="@item.CreatedAt.ToString("yyyy-MM-dd")"
+                                data-keywords="@item.ActorName @actionLabel @entityChip @item.EntityId @item.Summary"
+                                data-json="@payloadJson">
+                                <td class="al-time-cell" title="@item.CreatedAt.ToString("dddd, MMM d, yyyy h:mm:ss tt")">
+                                    @item.CreatedAt.ToString("MMM d, yyyy HH:mm:ss")
+                                </td>
+
+                                <td>
+                                    <div class="al-actor-cell">
+                                        <div class="al-actor-icon @actorIconClass" aria-hidden="true">
+                                            @if (role == "ADMIN")
+                                            {
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+                                            }
+                                            else
+                                            {
+                                                <span>@(!String.IsNullOrWhiteSpace(item.ActorName) ? item.ActorName.Substring(0, 1).ToUpperInvariant() : "S")</span>
+                                            }
+                                        </div>
+                                        <div>
+                                            <span class="al-actor-name">@item.ActorName</span>
+                                            <span class="al-actor-role">@actorRoleLabel</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <span class="al-action-pill al-action-pill--@actionTone">@actionLabel</span>
+                                </td>
+
+                                <td>
+                                    <button type="button"
+                                            class="al-record-chip"
+                                            data-copy="@(!String.IsNullOrWhiteSpace(item.EntityId) ? item.EntityId : entityChip)"
+                                            title="Click to copy full record ID (@item.EntityId)">
+                                        <span>@entityChip</span>
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                                    </button>
+                                </td>
+
+                                <td>
+                                    @if (detailPairs.Count > 0)
+                                    {
+                                        <div class="al-details-wrap">
+                                            @foreach (var kv in detailPairs)
+                                            {
+                                                <span class="al-kv-chip"><span>@kv.Key:</span> @kv.Value</span>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="al-details-muted">System automated log</span>
+                                    }
+                                </td>
+
+                                <td class="al-col-right">
+                                    <button type="button" class="al-btn-inspect" data-al-inspect>Inspect</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="alNoMatchesRow" style="display:none;">
+                        <td colspan="6" class="aa-empty">No audit events match your active filters.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    @* Event Inspector Modal *@
+    <dialog class="al-modal" id="alInspectModal" aria-labelledby="alInspectTitle">
+        <header class="al-modal__head">
+            <div>
+                <h2 id="alInspectTitle">Audit Event Payload</h2>
+                <p id="alInspectSub">Full event traceability record</p>
+            </div>
+            <button type="button" class="al-modal__close" data-al-close aria-label="Close">&times;</button>
+        </header>
+        <div class="al-modal__body">
+            <pre class="al-json-pre" id="alInspectJson">{}</pre>
+            <div style="display:flex;justify-content:flex-end;gap:10px;">
+                <button type="button" class="al-btn-reset" id="alCopyJsonBtn">Copy JSON</button>
+                <button type="button" class="al-btn-search" data-al-close>Close</button>
+            </div>
+        </div>
+    </dialog>
 </main>
+
+@section Scripts {
+    <script src="@assetVer("~/Scripts/admin-auditlogs.js")"></script>
+}

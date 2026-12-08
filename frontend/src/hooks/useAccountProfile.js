@@ -23,5 +23,5 @@ export default function useAccountProfile(profileUrl) {
   }, [profileUrl]);
 
   useEffect(() => { refresh(); }, [refresh]);
-  return { profile, loading, error, refresh };
+  return { profile, setProfile, loading, error, refresh };
 }

@@ -1,5 +1,16 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import axios from 'axios';
 import useAccountProfile from '../../hooks/useAccountProfile.js';
+
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+
+function getAntiForgeryToken() {
+  const input = document.querySelector('#account-antiforgery-source input[name="__RequestVerificationToken"]')
+    || document.querySelector('input[name="__RequestVerificationToken"]');
+  return input ? input.value : '';
+}
 
 function initialsFor(profile) {
   if (profile?.isAdmin || profile?.role === 'ADMIN') return 'A';
@@ -10,54 +21,677 @@ function initialsFor(profile) {
     : (parts[0]?.slice(0, 2).toUpperCase() || '?');
 }
 
-function fieldsFor(profile) {
-  if (profile?.isAdmin || profile?.role === 'ADMIN') {
-    return [
-      ['Username', profile.username], ['Email address', profile.email],
-      ['Contact number', profile.contactNumber], ['Role', profile.role], ['Admin since', profile.registered]
-    ];
+function evaluatePasswordStrength(password) {
+  if (!password) return { score: 0, label: '', tone: '' };
+  let score = 0;
+  if (password.length >= 8) score += 1;
+  if (password.length >= 12) score += 1;
+  if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+  if (/\d/.test(password) && /[^A-Za-z0-9]/.test(password)) score += 1;
+  else if (/\d/.test(password) || /[^A-Za-z0-9]/.test(password)) score += 0.5;
+
+  const rounded = Math.min(4, Math.max(1, Math.round(score)));
+  const map = {
+    1: { label: 'Weak', tone: 'weak' },
+    2: { label: 'Fair', tone: 'fair' },
+    3: { label: 'Good', tone: 'good' },
+    4: { label: 'Strong', tone: 'strong' }
+  };
+  return { score: rounded, ...map[rounded] };
+}
+
+function EyeIcon({ visible }) {
+  if (visible) {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+        <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+        <path d="m1 1 22 22" />
+        <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+      </svg>
+    );
   }
-  return [
-    ['Student ID', profile?.studentId], ['Email address', profile?.email],
-    ['Course / program', profile?.program], ['Year level', profile?.yearLevel],
-    ['Section', profile?.section], ['Contact', profile?.phone],
-    ['Verification status', profile?.verificationStatus], ['Role', profile?.role],
-    ['Member since', profile?.registered]
-  ];
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function VerificationPill({ status }) {
+  const normalized = (status || 'PENDING').toUpperCase();
+  const isApproved = normalized === 'APPROVED';
+  const isRejected = normalized === 'REJECTED';
+  const toneClass = isApproved
+    ? 'account-pill--emerald'
+    : isRejected
+      ? 'account-pill--rose'
+      : 'account-pill--amber';
+
+  return (
+    <span className={`account-pill ${toneClass}`}>
+      {isApproved && (
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.75-3.78a1 1 0 1 1 1.42-1.41l3.04 3.065 6.54-6.584a1 1 0 0 1 1.414-.005Z" fill="currentColor" stroke="none" />
+        </svg>
+      )}
+      {normalized}
+    </span>
+  );
 }
 
 export default function AccountProfile({ root }) {
-  const { profile, loading, error, refresh } = useAccountProfile(root.dataset.profileUrl);
+  const { profile, setProfile, loading, error, refresh } = useAccountProfile(root.dataset.profileUrl);
+
+  const [activeTab, setActiveTab] = useState('profile');
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoFeedback, setPhotoFeedback] = useState(null);
+  const fileInputRef = useRef(null);
+
+  const [formState, setFormState] = useState({ program: '', yearLevel: '', section: '', phone: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState(null);
+
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmNewPassword: '' });
+  const [showPw, setShowPw] = useState({ current: false, next: false, confirm: false });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwFeedback, setPwFeedback] = useState(null);
+  const [pwErrors, setPwErrors] = useState({});
 
   useEffect(() => {
-    const refreshOnOpen = () => refresh();
+    const refreshOnOpen = () => {
+      setPhotoFeedback(null);
+      setProfileFeedback(null);
+      setPwFeedback(null);
+      refresh();
+    };
     document.addEventListener('unishare:refresh-profile', refreshOnOpen);
     return () => document.removeEventListener('unishare:refresh-profile', refreshOnOpen);
   }, [refresh]);
 
   useEffect(() => {
-    if (profile) document.dispatchEvent(new CustomEvent('unishare:account-profile', { detail: profile }));
+    if (!profile) return;
+    document.dispatchEvent(new CustomEvent('unishare:account-profile', { detail: profile }));
+    setFormState({
+      program: profile.program || '',
+      yearLevel: profile.yearLevel || '',
+      section: profile.section || '',
+      phone: profile.phone || ''
+    });
   }, [profile]);
 
-  if (loading && !profile) return <div className="account-profile-loading" role="status"><span>Loading profile…</span></div>;
-  if (error && !profile) return <div className="account-profile-error" role="status">{error}</div>;
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  if (loading && !profile) {
+    return (
+      <div className="account-profile-loading" role="status">
+        <span>Loading profile…</span>
+      </div>
+    );
+  }
+  if (error && !profile) {
+    return <div className="account-profile-error" role="status">{error}</div>;
+  }
   if (!profile) return null;
 
+  const isAdmin = Boolean(profile.isAdmin || profile.role === 'ADMIN');
   const role = (profile.role || 'STUDENT').toUpperCase();
   const displayName = profile.displayName || 'Account';
-  return <>
-    <div className="account-profile-summary">
-      <span className="account-avatar account-avatar--large" aria-hidden="true">{initialsFor(profile)}</span>
-      <div>
-        <h3>{displayName}</h3>
-        <p>{role === 'ADMIN' ? 'UniShare Administrator' : 'QCU Student · Peer Rental Member'}</p>
+  const activeAvatarUrl = previewUrl || profile.profilePhoto || '';
+  const hasDirtyProfile = !isAdmin && (
+    (formState.program || '') !== (profile.program || '') ||
+    (formState.yearLevel || '') !== (profile.yearLevel || '') ||
+    (formState.section || '') !== (profile.section || '') ||
+    (formState.phone || '') !== (profile.phone || '')
+  );
+
+  function syncDomAvatars(nextUrl) {
+    document.querySelectorAll('[data-user-avatar]').forEach((img) => {
+      if (nextUrl) img.setAttribute('src', nextUrl);
+    });
+  }
+
+  async function handlePhotoChange(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setPhotoFeedback(null);
+
+    if (!ALLOWED_MIME_TYPES.has(file.type.toLowerCase()) && !ALLOWED_EXTENSIONS.test(file.name)) {
+      setPhotoFeedback({ type: 'error', text: 'Please select a .jpg, .jpeg, .png, or .webp image.' });
+      return;
+    }
+
+    if (file.size > MAX_PHOTO_BYTES) {
+      setPhotoFeedback({ type: 'error', text: 'Image must be 5 MB or smaller.' });
+      return;
+    }
+
+    const localUrl = URL.createObjectURL(file);
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(localUrl);
+    setPhotoUploading(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('photo', file);
+      formData.append('__RequestVerificationToken', getAntiForgeryToken());
+
+      const response = await axios.post(root.dataset.uploadPhotoUrl, formData, {
+        withCredentials: true,
+        headers: { Accept: 'application/json' }
+      });
+
+      const nextPhotoUrl = response.data?.profilePhoto || '';
+      const updated = { ...profile, profilePhoto: nextPhotoUrl };
+      setProfile(updated);
+      setPreviewUrl('');
+      URL.revokeObjectURL(localUrl);
+      syncDomAvatars(nextPhotoUrl);
+      document.dispatchEvent(new CustomEvent('unishare:account-profile', { detail: updated }));
+      setPhotoFeedback({ type: 'success', text: response.data?.message || 'Profile photo updated.' });
+    } catch (uploadError) {
+      setPreviewUrl('');
+      URL.revokeObjectURL(localUrl);
+      setPhotoFeedback({
+        type: 'error',
+        text: uploadError.response?.data?.message || 'Failed to upload profile photo. Please try again.'
+      });
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  async function handleRemovePhoto() {
+    if (photoUploading || !activeAvatarUrl) return;
+    setPhotoFeedback(null);
+    setPhotoUploading(true);
+
+    try {
+      const body = new URLSearchParams();
+      body.append('__RequestVerificationToken', getAntiForgeryToken());
+
+      const response = await axios.post(root.dataset.removePhotoUrl, body, {
+        withCredentials: true,
+        headers: { Accept: 'application/json' }
+      });
+
+      const updated = { ...profile, profilePhoto: null };
+      setProfile(updated);
+      setPreviewUrl('');
+      document.dispatchEvent(new CustomEvent('unishare:account-profile', { detail: updated }));
+      setPhotoFeedback({ type: 'success', text: response.data?.message || 'Profile photo removed.' });
+    } catch (removeError) {
+      setPhotoFeedback({
+        type: 'error',
+        text: removeError.response?.data?.message || 'Could not remove profile photo.'
+      });
+    } finally {
+      setPhotoUploading(false);
+    }
+  }
+
+  async function handleSaveProfile(event) {
+    event.preventDefault();
+    if (profileSaving || !hasDirtyProfile) return;
+    setProfileFeedback(null);
+
+    if (formState.phone && !/^\d{11}$/.test(formState.phone.trim())) {
+      setProfileFeedback({ type: 'error', text: 'Contact number must be exactly 11 digits.' });
+      return;
+    }
+
+    setProfileSaving(true);
+    try {
+      const body = new URLSearchParams();
+      body.append('__RequestVerificationToken', getAntiForgeryToken());
+      body.append('Program', formState.program.trim());
+      body.append('YearLevel', formState.yearLevel.trim());
+      body.append('Section', formState.section.trim());
+      body.append('Phone', formState.phone.trim());
+
+      const response = await axios.post(root.dataset.updateProfileUrl, body, {
+        withCredentials: true,
+        headers: { Accept: 'application/json' }
+      });
+
+      const updated = {
+        ...profile,
+        program: response.data?.program ?? formState.program.trim(),
+        yearLevel: response.data?.yearLevel ?? formState.yearLevel.trim(),
+        section: response.data?.section ?? formState.section.trim(),
+        phone: response.data?.phone ?? formState.phone.trim()
+      };
+      setProfile(updated);
+      document.dispatchEvent(new CustomEvent('unishare:account-profile', { detail: updated }));
+      setProfileFeedback({ type: 'success', text: response.data?.message || 'Profile details updated.' });
+    } catch (saveError) {
+      setProfileFeedback({
+        type: 'error',
+        text: saveError.response?.data?.message || 'Could not save profile changes.'
+      });
+    } finally {
+      setProfileSaving(false);
+    }
+  }
+
+  async function handlePasswordSubmit(event) {
+    event.preventDefault();
+    if (pwSaving) return;
+
+    const nextErrors = {};
+    if (!pwForm.currentPassword) nextErrors.currentPassword = 'Enter your current password.';
+    if (!pwForm.newPassword || pwForm.newPassword.length < 8) {
+      nextErrors.newPassword = 'New password must be at least 8 characters.';
+    }
+    if (pwForm.confirmNewPassword !== pwForm.newPassword) {
+      nextErrors.confirmNewPassword = 'Passwords do not match.';
+    }
+
+    setPwErrors(nextErrors);
+    setPwFeedback(null);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setPwSaving(true);
+    try {
+      const body = new URLSearchParams();
+      body.append('__RequestVerificationToken', getAntiForgeryToken());
+      body.append('CurrentPassword', pwForm.currentPassword);
+      body.append('NewPassword', pwForm.newPassword);
+      body.append('ConfirmNewPassword', pwForm.confirmNewPassword);
+
+      const response = await axios.post(root.dataset.changePasswordUrl, body, {
+        withCredentials: true,
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
+      });
+
+      setPwForm({ currentPassword: '', newPassword: '', confirmNewPassword: '' });
+      setPwErrors({});
+      setPwFeedback({ type: 'success', text: response.data?.message || 'Password updated successfully.' });
+    } catch (pwError) {
+      const serverErrors = pwError.response?.data?.errors || {};
+      setPwErrors({
+        currentPassword: serverErrors.CurrentPassword || '',
+        newPassword: serverErrors.NewPassword || '',
+        confirmNewPassword: serverErrors.ConfirmNewPassword || ''
+      });
+      setPwFeedback({
+        type: 'error',
+        text: pwError.response?.data?.message || 'Failed to update password. Please try again.'
+      });
+    } finally {
+      setPwSaving(false);
+    }
+  }
+
+  const strength = evaluatePasswordStrength(pwForm.newPassword);
+
+  return (
+    <div className="account-modal-shell">
+      <div className="account-tabs" role="tablist" aria-label="Account sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'profile'}
+          className={`account-tab ${activeTab === 'profile' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('profile')}
+        >
+          Profile Details
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'security'}
+          className={`account-tab ${activeTab === 'security' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('security')}
+        >
+          Security &amp; Password
+        </button>
+      </div>
+
+      <div className="account-modal-scroll">
+        {activeTab === 'profile' ? (
+          <div role="tabpanel" className="account-tab-panel">
+            <div className="account-profile-summary">
+              <div className="account-avatar-wrap">
+                <div className="account-avatar account-avatar--large">
+                  {activeAvatarUrl
+                    ? <img className="account-avatar__img" src={activeAvatarUrl} alt={displayName} />
+                    : <span>{initialsFor(profile)}</span>}
+                  {photoUploading && (
+                    <span className="account-avatar__spinner" aria-label="Uploading photo">
+                      <span className="account-spinner-ring" />
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="account-avatar-cam-btn"
+                  aria-label={activeAvatarUrl ? 'Change profile photo' : 'Upload profile photo'}
+                  title={activeAvatarUrl ? 'Change photo' : 'Upload photo'}
+                  disabled={photoUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="account-file-input-hidden"
+                  style={{ display: 'none' }}
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  hidden
+                  onChange={handlePhotoChange}
+                />
+              </div>
+
+              <div className="account-profile-identity">
+                <h3>{displayName}</h3>
+                <p>{isAdmin ? 'UniShare Administrator' : 'QCU Student · Peer Rental Member'}</p>
+                <div className="account-photo-actions">
+                  <button
+                    type="button"
+                    className="account-photo-btn account-photo-btn--primary"
+                    disabled={photoUploading}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    {photoUploading ? 'Uploading…' : activeAvatarUrl ? 'Change Photo' : 'Upload Photo'}
+                  </button>
+                  {activeAvatarUrl && (
+                    <button
+                      type="button"
+                      className="account-photo-btn account-photo-btn--ghost"
+                      disabled={photoUploading}
+                      onClick={handleRemovePhoto}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {photoFeedback && (
+              <div className={`account-feedback account-feedback--${photoFeedback.type}`} role="status">
+                {photoFeedback.text}
+              </div>
+            )}
+            {error && <p className="account-profile-notice" role="status">{error}</p>}
+
+            {isAdmin ? (
+              <>
+                <dl className="account-profile-grid">
+                  <div className="account-profile-field">
+                    <dt>Username</dt>
+                    <dd className={!profile.username ? 'is-empty' : ''}>{profile.username || 'Not available'}</dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Email address</dt>
+                    <dd className={!profile.email ? 'is-empty' : ''}>{profile.email || 'Not available'}</dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Contact number</dt>
+                    <dd className={!profile.contactNumber ? 'is-empty' : ''}>{profile.contactNumber || 'Not available'}</dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Admin since</dt>
+                    <dd className={!profile.registered ? 'is-empty' : ''}>{profile.registered || 'Not available'}</dd>
+                  </div>
+                </dl>
+                <div className="account-status-row account-status-row--admin">
+                  <div className="account-profile-field">
+                    <dt>Role</dt>
+                    <dd><span className="account-pill account-pill--blue">{role}</span></dd>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={handleSaveProfile} noValidate>
+                <div className="account-profile-grid">
+                  <div className="account-profile-field">
+                    <dt>Student ID</dt>
+                    <dd className={!profile.studentId ? 'is-empty' : ''}>{profile.studentId || 'Not available'}</dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Email address</dt>
+                    <dd className={!profile.email ? 'is-empty' : ''}>{profile.email || 'Not available'}</dd>
+                  </div>
+
+                  <label className="account-profile-field account-profile-field--editable" htmlFor="account-program">
+                    <span className="account-field-label">Course / program</span>
+                    <input
+                      id="account-program"
+                      type="text"
+                      maxLength={80}
+                      placeholder="Not available"
+                      value={formState.program}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, program: e.target.value }))}
+                    />
+                  </label>
+
+                  <label className="account-profile-field account-profile-field--editable" htmlFor="account-year-level">
+                    <span className="account-field-label">Year level</span>
+                    <input
+                      id="account-year-level"
+                      type="text"
+                      maxLength={40}
+                      placeholder="Not available"
+                      value={formState.yearLevel}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, yearLevel: e.target.value }))}
+                    />
+                  </label>
+
+                  <label className="account-profile-field account-profile-field--editable" htmlFor="account-section">
+                    <span className="account-field-label">Section</span>
+                    <input
+                      id="account-section"
+                      type="text"
+                      maxLength={40}
+                      placeholder="Not available"
+                      value={formState.section}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, section: e.target.value }))}
+                    />
+                  </label>
+
+                  <label className="account-profile-field account-profile-field--editable" htmlFor="account-phone">
+                    <span className="account-field-label">Contact</span>
+                    <input
+                      id="account-phone"
+                      type="tel"
+                      maxLength={11}
+                      placeholder="Not available"
+                      value={formState.phone}
+                      onChange={(e) => setFormState((prev) => ({ ...prev, phone: e.target.value }))}
+                    />
+                  </label>
+                </div>
+
+                <dl className="account-status-row">
+                  <div className="account-profile-field">
+                    <dt>Verification status</dt>
+                    <dd><VerificationPill status={profile.verificationStatus} /></dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Role</dt>
+                    <dd><span className="account-pill account-pill--blue">{role}</span></dd>
+                  </div>
+                  <div className="account-profile-field">
+                    <dt>Member since</dt>
+                    <dd className={!profile.registered ? 'is-empty' : ''}>{profile.registered || 'Not available'}</dd>
+                  </div>
+                </dl>
+
+                {profileFeedback && (
+                  <div className={`account-feedback account-feedback--${profileFeedback.type}`} role="status">
+                    {profileFeedback.text}
+                  </div>
+                )}
+
+                <div className="account-profile-save-row">
+                  <button
+                    type="submit"
+                    className="account-primary-btn"
+                    disabled={!hasDirtyProfile || profileSaving}
+                  >
+                    {profileSaving ? 'Saving…' : 'Save Profile Changes'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        ) : (
+          <section role="tabpanel" className="account-password-panel" aria-labelledby="account-password-title">
+            <div className="account-password-panel__heading">
+              <span className="account-password-panel__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </span>
+              <div>
+                <h3 id="account-password-title">Change password</h3>
+                <p>Keep your account secure by using a strong password.</p>
+              </div>
+            </div>
+
+            {pwFeedback && (
+              <div className={`account-feedback account-feedback--${pwFeedback.type}`} role="status" aria-live="polite">
+                {pwFeedback.text}
+              </div>
+            )}
+
+            <form className="account-password-form" onSubmit={handlePasswordSubmit} noValidate>
+              <div className={`account-password-field ${pwErrors.currentPassword ? 'has-error' : ''}`}>
+                <label htmlFor="account-current-password">Current password</label>
+                <div className="account-input-wrap">
+                  <input
+                    id="account-current-password"
+                    name="CurrentPassword"
+                    type={showPw.current ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={pwForm.currentPassword}
+                    onChange={(e) => {
+                      setPwForm((prev) => ({ ...prev, currentPassword: e.target.value }));
+                      setPwErrors((prev) => ({ ...prev, currentPassword: '' }));
+                    }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="account-eye-btn"
+                    aria-label={showPw.current ? 'Hide current password' : 'Show current password'}
+                    onClick={() => setShowPw((prev) => ({ ...prev, current: !prev.current }))}
+                  >
+                    <EyeIcon visible={showPw.current} />
+                  </button>
+                </div>
+                {pwErrors.currentPassword && <span className="account-field-error">{pwErrors.currentPassword}</span>}
+              </div>
+
+              <div className="account-password-fields-row">
+                <div className={`account-password-field ${pwErrors.newPassword ? 'has-error' : ''}`}>
+                  <label htmlFor="account-new-password">New password</label>
+                  <div className="account-input-wrap">
+                    <input
+                      id="account-new-password"
+                      name="NewPassword"
+                      type={showPw.next ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={100}
+                      value={pwForm.newPassword}
+                      onChange={(e) => {
+                        setPwForm((prev) => ({ ...prev, newPassword: e.target.value }));
+                        setPwErrors((prev) => ({ ...prev, newPassword: '' }));
+                      }}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="account-eye-btn"
+                      aria-label={showPw.next ? 'Hide new password' : 'Show new password'}
+                      onClick={() => setShowPw((prev) => ({ ...prev, next: !prev.next }))}
+                    >
+                      <EyeIcon visible={showPw.next} />
+                    </button>
+                  </div>
+                  {pwErrors.newPassword && <span className="account-field-error">{pwErrors.newPassword}</span>}
+                </div>
+
+                <div className={`account-password-field ${pwErrors.confirmNewPassword ? 'has-error' : ''}`}>
+                  <label htmlFor="account-confirm-password">Confirm new password</label>
+                  <div className="account-input-wrap">
+                    <input
+                      id="account-confirm-password"
+                      name="ConfirmNewPassword"
+                      type={showPw.confirm ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={100}
+                      value={pwForm.confirmNewPassword}
+                      onChange={(e) => {
+                        setPwForm((prev) => ({ ...prev, confirmNewPassword: e.target.value }));
+                        setPwErrors((prev) => ({ ...prev, confirmNewPassword: '' }));
+                      }}
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="account-eye-btn"
+                      aria-label={showPw.confirm ? 'Hide confirm password' : 'Show confirm password'}
+                      onClick={() => setShowPw((prev) => ({ ...prev, confirm: !prev.confirm }))}
+                    >
+                      <EyeIcon visible={showPw.confirm} />
+                    </button>
+                  </div>
+                  {pwErrors.confirmNewPassword && <span className="account-field-error">{pwErrors.confirmNewPassword}</span>}
+                </div>
+              </div>
+
+              {pwForm.newPassword && (
+                <div className="account-strength" aria-live="polite">
+                  <div className="account-strength-bars">
+                    {[1, 2, 3, 4].map((step) => (
+                      <span
+                        key={step}
+                        className={`account-strength-bar ${step <= strength.score ? `is-${strength.tone}` : ''}`}
+                      />
+                    ))}
+                  </div>
+                  <span className={`account-strength-label is-${strength.tone}`}>
+                    Password strength: {strength.label}
+                  </span>
+                </div>
+              )}
+
+              <div className="account-password-actions">
+                <span className="account-password-security">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  Your information is protected.
+                </span>
+
+                <button className="account-password-submit" type="submit" disabled={pwSaving}>
+                  {pwSaving ? 'Updating…' : 'Update password'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
       </div>
     </div>
-    {error && <p className="account-profile-notice" role="status">{error}</p>}
-    <dl className="account-profile-grid">
-      {fieldsFor(profile).map(([label, value]) => <div className="account-profile-field" key={label}>
-        <dt>{label}</dt><dd>{value || 'Not available'}</dd>
-      </div>)}
-    </dl>
-  </>;
+  );
 }

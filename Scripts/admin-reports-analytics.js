@@ -130,24 +130,45 @@
 
     function lineChart(id, rows) {
         if (!rows.length) return empty(id, 'No rental records with a date match these filters.');
-        var box = document.getElementById(id), s = setup(id, '0 0 640 250'), max = Math.max.apply(null, rows.map(function (x) { return x.count; })) || 1, pad = { l: 42, r: 16, t: 18, b: 36 }, w = 640 - pad.l - pad.r, h = 250 - pad.t - pad.b;
+        var box = document.getElementById(id), s = setup(id, '0 0 640 250');
+        var rawMax = Math.max.apply(null, rows.map(function (x) { return Number(x.count || 0); })) || 1;
+        var step = Math.max(1, Math.ceil(rawMax / 4));
+        var niceMax = step * 4;
+        var pad = { l: 44, r: 18, t: 18, b: 38 }, w = 640 - pad.l - pad.r, h = 250 - pad.t - pad.b;
+
+        var defs = el('defs', {}, s);
+        var grad = el('linearGradient', { id: id + '_grad', x1: '0', y1: '0', x2: '0', y2: '1' }, defs);
+        el('stop', { offset: '0%', 'stop-color': '#3B82F6', 'stop-opacity': '0.28' }, grad);
+        el('stop', { offset: '100%', 'stop-color': '#3B82F6', 'stop-opacity': '0.0' }, grad);
+
         for (var g = 0; g <= 4; g++) {
+            var val = step * (4 - g);
             var y = pad.t + h * g / 4;
             el('line', { x1: pad.l, y1: y, x2: 640 - pad.r, y2: y, 'class': 'grid' }, s);
-            el('text', { x: pad.l - 10, y: y + 4, 'text-anchor': 'end' }, s, Math.round(max * (4 - g) / 4));
+            el('text', { x: pad.l - 10, y: y + 4, 'text-anchor': 'end' }, s, val);
         }
-        var pts = rows.map(function (r, i) { return [pad.l + (rows.length === 1 ? w / 2 : i * w / (rows.length - 1)), pad.t + h - r.count / max * h]; });
-        if (pts.length > 1) {
-            var area = 'M ' + pts[0][0] + ' ' + (pad.t + h) + ' ' + pts.map(function (p) { return 'L ' + p[0] + ' ' + p[1]; }).join(' ') + ' L ' + pts[pts.length - 1][0] + ' ' + (pad.t + h) + ' Z';
-            el('path', { d: area, fill: 'rgba(59, 130, 246, 0.14)' }, s);
-        }
-        el('polyline', { points: pts.map(function (p) { return p.join(','); }).join(' '), fill: 'none', stroke: '#3B82F6', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, s);
-        pts.forEach(function (p, i) {
-            var c = el('circle', { cx: p[0], cy: p[1], r: 5, fill: '#3B82F6', stroke: '#151E32', 'stroke-width': 2, tabindex: 0 }, s);
-            tooltip(box, c, rows[i].label + ': ' + rows[i].count + ' rentals');
+
+        var pts = rows.map(function (r, i) {
+            return [pad.l + (rows.length === 1 ? w / 2 : i * w / (rows.length - 1)), pad.t + h - (Number(r.count || 0) / niceMax) * h];
         });
-        [0, Math.floor((rows.length - 1) / 2), rows.length - 1].filter(function (v, i, a) { return a.indexOf(v) === i; }).forEach(function (i) {
-            el('text', { x: pts[i][0], y: 242, 'text-anchor': 'middle' }, s, rows[i].label);
+
+        var pathD = 'M ' + pts[0][0] + ' ' + pts[0][1];
+        for (var i = 1; i < pts.length; i++) {
+            var cx = (pts[i - 1][0] + pts[i][0]) / 2;
+            pathD += ' C ' + cx + ' ' + pts[i - 1][1] + ', ' + cx + ' ' + pts[i][1] + ', ' + pts[i][0] + ' ' + pts[i][1];
+        }
+
+        if (pts.length > 1) {
+            var areaD = pathD + ' L ' + pts[pts.length - 1][0] + ' ' + (pad.t + h) + ' L ' + pts[0][0] + ' ' + (pad.t + h) + ' Z';
+            el('path', { d: areaD, fill: 'url(#' + id + '_grad)' }, s);
+        }
+        el('path', { d: pathD, fill: 'none', stroke: '#3B82F6', 'stroke-width': 3, 'stroke-linecap': 'round' }, s);
+        pts.forEach(function (p, idx) {
+            var c = el('circle', { cx: p[0], cy: p[1], r: 5.5, fill: '#3B82F6', stroke: '#0B1120', 'stroke-width': 2.5, tabindex: 0 }, s);
+            tooltip(box, c, rows[idx].label + ': ' + rows[idx].count + (rows[idx].count === 1 ? ' rental' : ' rentals'));
+        });
+        [0, Math.floor((rows.length - 1) / 2), rows.length - 1].filter(function (v, idx, a) { return a.indexOf(v) === idx; }).forEach(function (idx) {
+            el('text', { x: pts[idx][0], y: 240, 'text-anchor': 'middle' }, s, rows[idx].label);
         });
     }
 
@@ -195,15 +216,18 @@
 
     function statusBars(id, rows) {
         if (!rows.length) return empty(id, 'No records match these filters.');
-        var box = document.getElementById(id), height = Math.max(220, rows.length * 36 + 22), s = setup(id, '0 0 640 ' + height), max = Math.max.apply(null, rows.map(function (x) { return x.count; })) || 1;
+        var box = document.getElementById(id), height = Math.max(220, rows.length * 36 + 22), s = setup(id, '0 0 640 ' + height);
+        var max = Math.max.apply(null, rows.map(function (x) { return x.count; })) || 1;
+        var sum = rows.reduce(function (a, b) { return a + Number(b.count || 0); }, 0) || 1;
         s.style.height = height + 'px';
         rows.forEach(function (row, i) {
             var y = 12 + i * 36, label = row.status.replace(/_/g, ' '), fill = statusColor(row.status, i);
-            el('rect', { x: 170, y: y + 2, width: 390, height: 20, rx: 6, fill: '#1E293B' }, s);
-            var bar = el('rect', { x: 170, y: y + 2, width: Math.max(6, 390 * row.count / max), height: 20, rx: 6, fill: fill, tabindex: 0 }, s);
-            el('text', { x: 158, y: y + 16, 'text-anchor': 'end' }, s, label.length > 20 ? label.substring(0, 19) + '…' : label);
-            el('text', { x: 605, y: y + 16, 'text-anchor': 'end', style: 'fill:#F8FAFC;font-weight:700' }, s, row.count);
-            tooltip(box, bar, label + ': ' + row.count);
+            var pct = ((Number(row.count || 0) / sum) * 100).toFixed(1);
+            el('rect', { x: 165, y: y + 2, width: 350, height: 20, rx: 6, fill: '#1E293B' }, s);
+            var bar = el('rect', { x: 165, y: y + 2, width: Math.max(6, 350 * row.count / max), height: 20, rx: 6, fill: fill, tabindex: 0 }, s);
+            el('text', { x: 154, y: y + 16, 'text-anchor': 'end' }, s, label.length > 20 ? label.substring(0, 19) + '…' : label);
+            el('text', { x: 630, y: y + 16, 'text-anchor': 'end', style: 'fill:#F8FAFC;font-weight:700' }, s, row.count + ' (' + pct + '%)');
+            tooltip(box, bar, label + ': ' + row.count + ' (' + pct + '%)');
         });
     }
 
@@ -334,7 +358,112 @@
         });
     }
 
-    function load() {
+        var cachedListings = [];
+        var lastData = null;
+
+        function renderCategoryChart(data) {
+            var box = document.getElementById('categoryChart');
+            if (!box) return;
+            var rentals = (data && data.rows && data.rows.rentals) || [];
+            var catByName = {};
+            cachedListings.forEach(function (l) {
+                if (l && l.name) catByName[String(l.name).toLowerCase()] = l.category || 'Others';
+            });
+            var grouped = {};
+            rentals.forEach(function (r) {
+                var cat = r.category || catByName[String(r.item || '').toLowerCase()] || 'Others';
+                if (!grouped[cat]) grouped[cat] = { name: cat, count: 0, revenue: 0 };
+                grouped[cat].count += 1;
+                grouped[cat].revenue += Number(r.amount || 0);
+            });
+            var list = Object.keys(grouped).map(function (k) { return grouped[k]; }).sort(function (a, b) { return b.count - a.count; }).slice(0, 6);
+            if (!list.length) return empty('categoryChart', 'No category rental activity matches these filters.');
+
+            var s = setup('categoryChart', '0 0 640 250');
+            var rawMax = Math.max.apply(null, list.map(function (x) { return x.count; })) || 1;
+            var step = Math.max(1, Math.ceil(rawMax / 4)), niceMax = step * 4, base = 206;
+            for (var g = 0; g <= 4; g++) {
+                var y = 18 + (base - 18) * g / 4;
+                el('line', { x1: 38, y1: y, x2: 626, y2: y, 'class': 'grid' }, s);
+                el('text', { x: 30, y: y + 4, 'text-anchor': 'end' }, s, step * (4 - g));
+            }
+            var slot = (620 - 48) / list.length;
+            list.forEach(function (c, idx) {
+                var barW = Math.min(44, slot * 0.56);
+                var x = 48 + idx * slot + (slot - barW) / 2;
+                var h = Math.max(6, (base - 18) * c.count / niceMax);
+                var bar = el('rect', { x: x, y: base - h, width: barW, height: h, rx: 6, fill: '#3B82F6', tabindex: 0 }, s);
+                tooltip(box, bar, c.name + ': ' + c.count + ' rentals · ' + money(c.revenue));
+                el('text', { x: x + barW / 2, y: 228, 'text-anchor': 'middle' }, s, c.name.length > 13 ? c.name.substring(0, 12) + '…' : c.name);
+            });
+        }
+
+        function renderTopItemsLeaderboard(data) {
+            var wrap = document.getElementById('topItemsLeaderboard');
+            if (!wrap) return;
+            var perf = (data && data.rows && data.rows.itemPerformance) || [];
+            if (!perf.length) {
+                wrap.innerHTML = '<div class="admin-chart__empty">No top item records match these filters.</div>';
+                return;
+            }
+            var infoByName = {};
+            cachedListings.forEach(function (l) {
+                if (l && l.name) infoByName[String(l.name).toLowerCase()] = l;
+            });
+            var top = perf.slice().sort(function (a, b) {
+                return (Number(b.bookings || 0) - Number(a.bookings || 0)) || (Number(b.revenue || 0) - Number(a.revenue || 0));
+            }).slice(0, 6);
+
+            var html = '<table class="ara-lb-table"><thead><tr><th>#</th><th>Item</th><th>Category</th><th>Bookings</th><th>Revenue</th></tr></thead><tbody>';
+            top.forEach(function (it, idx) {
+                var listing = infoByName[String(it.item || '').toLowerCase()] || {};
+                var cat = listing.category || 'Campus Gear';
+                var campus = listing.location ? ' · ' + listing.location : '';
+                html += '<tr>' +
+                    '<td><span class="ara-lb-rank">#' + (idx + 1) + '</span></td>' +
+                    '<td><strong style="color:#F8FAFC;">' + (it.item || 'Item') + '</strong>' + (campus ? '<div style="font-size:11px;color:#94A3B8;">' + campus + '</div>' : '') + '</td>' +
+                    '<td><span class="ara-pill">' + cat + '</span></td>' +
+                    '<td>' + Number(it.bookings || 0).toLocaleString() + '</td>' +
+                    '<td style="color:#34D399;font-weight:700;">' + money(it.revenue || 0) + '</td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table>';
+            wrap.innerHTML = html;
+        }
+
+        function exportReportCsv() {
+            if (!lastData || !lastData.rows) return;
+            var lines = ['Section,Date,Reference,Item,Status,Amount'];
+            (lastData.rows.rentals || []).forEach(function (r) {
+                lines.push(['Rentals', r.date || '', r.id || '', r.item || '', r.status || '', r.amount || 0].map(function (v) {
+                    return '"' + String(v).replace(/"/g, '""') + '"';
+                }).join(','));
+            });
+            var blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'unishare-analytics-' + new Date().toISOString().slice(0, 10) + '.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        var listingsUrl = root.getAttribute('data-listings-url');
+        if (listingsUrl) {
+            fetch(listingsUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (res) {
+                    cachedListings = (res && res.data) || [];
+                    if (lastData) {
+                        renderCategoryChart(lastData);
+                        renderTopItemsLeaderboard(lastData);
+                    }
+                }).catch(function () { });
+        }
+
+        function load() {
         var error = document.getElementById('reportError');
         error.hidden = true;
         if (input.from.value && input.to.value && input.from.value > input.to.value) {
@@ -351,6 +480,7 @@
             return r.json();
         }).then(function (data) {
             if (currentRequest !== requestNumber) return;
+            lastData = data;
             updateStatusOptions(data.statusOptions || []);
             showRelevantCharts();
             put('totalRentals', data.cards.rentals);
@@ -368,6 +498,8 @@
             donutChart('statusChart', data.listingStatuses || { pending: 0, approved: 0, rejected: 0 });
             horizontal('itemsChart', data.topItems || []);
             grouped('activityChart', data.activity || []);
+            renderCategoryChart(data);
+            renderTopItemsLeaderboard(data);
         }).catch(function (e) {
             if (currentRequest !== requestNumber) return;
             error.textContent = e.message;
@@ -376,6 +508,30 @@
             renderRows({ rentals: [], bookings: [], payments: [], itemPerformance: [], lateReturns: [], disputes: [] });
         });
     }
+
+    document.querySelectorAll('[data-ara-preset]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.querySelectorAll('[data-ara-preset]').forEach(function (b) { b.classList.remove('is-active'); });
+            btn.classList.add('is-active');
+            var key = btn.getAttribute('data-ara-preset');
+            var now = new Date();
+            if (key === 'all') {
+                input.from.value = '';
+                input.to.value = '';
+            } else {
+                var days = key === '7d' ? 6 : (key === '90d' ? 89 : 29);
+                var start = new Date(now.getTime() - days * 86400000);
+                input.from.value = start.toISOString().slice(0, 10);
+                input.to.value = now.toISOString().slice(0, 10);
+            }
+            load();
+        });
+    });
+
+    var exportBtn = document.getElementById('araExportCsvBtn');
+    if (exportBtn) exportBtn.addEventListener('click', exportReportCsv);
+    var printBtn = document.getElementById('araPrintBtn');
+    if (printBtn) printBtn.addEventListener('click', function () { window.print(); });
 
     if (!input.from.value) input.from.value = root.getAttribute('data-default-from') || '';
     if (!input.to.value) input.to.value = root.getAttribute('data-default-to') || '';

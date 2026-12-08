@@ -197,6 +197,7 @@ namespace UniShare.Controllers
                         isAdmin           = true,
                         username          = user.Username ?? "admin",
                         contactNumber     = user.ContactNumber ?? user.Phone ?? "",
+                        profilePhoto      = MarketplaceService.ToImageUrl(user.ProfilePhoto),
                         registered        = user.CreatedAt != default(DateTime)
                                               ? user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")
                                               : "Active"
@@ -230,10 +231,11 @@ namespace UniShare.Controllers
                     isAdmin            = false,
                     verificationStatus = user.VerificationStatus ?? "PENDING",
                     studentId          = user.StudentIdNumber ?? (verif != null ? verif.StudentIdNumber : ""),
-                    program            = (verif != null && !string.IsNullOrWhiteSpace(verif.Program)) ? verif.Program : (user.Program ?? ""),
-                    yearLevel          = (verif != null && !string.IsNullOrWhiteSpace(verif.YearLevel)) ? verif.YearLevel : (user.YearLevel ?? ""),
+                    program            = !string.IsNullOrWhiteSpace(user.Program) ? user.Program : (verif != null ? verif.Program ?? "" : ""),
+                    yearLevel          = !string.IsNullOrWhiteSpace(user.YearLevel) ? user.YearLevel : (verif != null ? verif.YearLevel ?? "" : ""),
                     section            = user.Section ?? "",
                     phone              = user.ContactNumber ?? user.Phone ?? "",
+                    profilePhoto       = MarketplaceService.ToImageUrl(user.ProfilePhoto),
                     registered         = user.CreatedAt != default(DateTime)
                                            ? user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")
                                            : "Active"
@@ -273,10 +275,17 @@ namespace UniShare.Controllers
         public ActionResult AdminSettings(AdminSettingsViewModel model)
         {
             ViewBag.ShowAdminSidebar = true;
+            var isJson = IsJsonRequest();
             ObjectId userId;
-            if (!ObjectId.TryParse(User.Identity.Name, out userId)) return new HttpUnauthorizedResult();
+            if (!ObjectId.TryParse(User.Identity.Name, out userId))
+            {
+                return isJson ? JsonError(401, "Your session has expired. Sign in again.") : (ActionResult)new HttpUnauthorizedResult();
+            }
             var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
-            if (user == null) return new HttpUnauthorizedResult();
+            if (user == null)
+            {
+                return isJson ? JsonError(401, "Your session has expired. Sign in again.") : (ActionResult)new HttpUnauthorizedResult();
+            }
 
             if (string.IsNullOrWhiteSpace(model.NewPassword))
             {
@@ -290,6 +299,17 @@ namespace UniShare.Controllers
 
             if (!ModelState.IsValid)
             {
+                if (isJson)
+                {
+                    var fieldErrors = ModelState
+                        .Where(kv => kv.Value != null && kv.Value.Errors.Count > 0)
+                        .ToDictionary(kv => kv.Key, kv => kv.Value.Errors[0].ErrorMessage);
+                    var firstMessage = fieldErrors.Values.FirstOrDefault() ?? "Please check the password fields and try again.";
+                    Response.StatusCode = 400;
+                    Response.TrySkipIisCustomErrors = true;
+                    return Json(new { success = false, message = firstMessage, errors = fieldErrors });
+                }
+
                 model.SchoolEmail = user.SchoolEmail;
                 model.Username    = user.Username;
                 return View(model);
@@ -300,8 +320,156 @@ namespace UniShare.Controllers
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
 
             MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+
+            if (isJson)
+            {
+                return Json(new { success = true, message = "Password updated successfully." });
+            }
+
             TempData["ProfileSaved"] = "Password updated successfully.";
             return RedirectToAction("Settings");
+        }
+
+        [HttpPost, Authorize, ValidateAntiForgeryToken]
+        public ActionResult UploadProfilePhoto(HttpPostedFileBase photo)
+        {
+            ObjectId userId;
+            if (!ObjectId.TryParse(User.Identity.Name, out userId))
+                return JsonError(401, "Your session has expired. Sign in again.");
+
+            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            if (user == null)
+                return JsonError(401, "Your session has expired. Sign in again.");
+
+            if (photo == null || photo.ContentLength == 0)
+                return JsonError(400, "Please choose an image file to upload.");
+
+            const int maxBytes = 5 * 1024 * 1024;
+            if (photo.ContentLength > maxBytes)
+                return JsonError(400, "Profile photo must be 5 MB or smaller.");
+
+            var extension = Path.GetExtension(Path.GetFileName(photo.FileName)).ToLowerInvariant();
+            var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp" };
+            if (!allowedExtensions.Contains(extension))
+                return JsonError(400, "Only JPG, PNG, and WebP images are supported.");
+
+            var contentType = (photo.ContentType ?? "").ToLowerInvariant();
+            var allowedMimeTypes = new[] { "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/webp" };
+            if (!string.IsNullOrWhiteSpace(contentType) && !allowedMimeTypes.Contains(contentType))
+                return JsonError(400, "Invalid image file type.");
+
+            var uploadDir = Server.MapPath("~/Uploads");
+            Directory.CreateDirectory(uploadDir);
+            var fileName = Guid.NewGuid().ToString("N") + extension;
+            var savePath = Path.Combine(uploadDir, fileName);
+            photo.SaveAs(savePath);
+
+            var previousPhoto = user.ProfilePhoto;
+            var update = Builders<UserDocument>.Update
+                .Set(x => x.ProfilePhoto, fileName)
+                .Set(x => x.UpdatedAt, DateTime.UtcNow);
+            MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+
+            DeleteProfilePhotoFile(previousPhoto);
+
+            return Json(new
+            {
+                success = true,
+                profilePhoto = MarketplaceService.ToImageUrl(fileName),
+                message = "Profile photo updated."
+            });
+        }
+
+        [HttpPost, Authorize, ValidateAntiForgeryToken]
+        public ActionResult RemoveProfilePhoto()
+        {
+            ObjectId userId;
+            if (!ObjectId.TryParse(User.Identity.Name, out userId))
+                return JsonError(401, "Your session has expired. Sign in again.");
+
+            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            if (user == null)
+                return JsonError(401, "Your session has expired. Sign in again.");
+
+            var previousPhoto = user.ProfilePhoto;
+            var update = Builders<UserDocument>.Update
+                .Set(x => x.ProfilePhoto, (string)null)
+                .Set(x => x.UpdatedAt, DateTime.UtcNow);
+            MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+
+            DeleteProfilePhotoFile(previousPhoto);
+
+            return Json(new
+            {
+                success = true,
+                profilePhoto = (string)null,
+                message = "Profile photo removed."
+            });
+        }
+
+        [HttpPost, Authorize, ValidateAntiForgeryToken]
+        public ActionResult UpdateProfile(UpdateStudentProfileViewModel model)
+        {
+            ObjectId userId;
+            if (!ObjectId.TryParse(User.Identity.Name, out userId))
+                return JsonError(401, "Your session has expired. Sign in again.");
+
+            if (!ModelState.IsValid)
+            {
+                var firstError = ModelState.Values
+                    .SelectMany(v => v.Errors)
+                    .Select(e => e.ErrorMessage)
+                    .FirstOrDefault() ?? "Please check your profile details.";
+                return JsonError(400, firstError);
+            }
+
+            var phone = (model.Phone ?? "").Trim();
+            var update = Builders<UserDocument>.Update
+                .Set(x => x.Program, (model.Program ?? "").Trim())
+                .Set(x => x.YearLevel, (model.YearLevel ?? "").Trim())
+                .Set(x => x.Section, (model.Section ?? "").Trim())
+                .Set(x => x.Phone, phone)
+                .Set(x => x.ContactNumber, phone)
+                .Set(x => x.UpdatedAt, DateTime.UtcNow);
+
+            var result = MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+            if (result.MatchedCount == 0)
+                return JsonError(401, "Your session has expired. Sign in again.");
+
+            return Json(new
+            {
+                success = true,
+                program = (model.Program ?? "").Trim(),
+                yearLevel = (model.YearLevel ?? "").Trim(),
+                section = (model.Section ?? "").Trim(),
+                phone = phone,
+                message = "Profile details updated."
+            });
+        }
+
+        private bool IsJsonRequest()
+        {
+            var accept = Request.Headers["Accept"] ?? "";
+            return Request.IsAjaxRequest() || accept.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private ActionResult JsonError(int statusCode, string message)
+        {
+            Response.StatusCode = statusCode;
+            Response.TrySkipIisCustomErrors = true;
+            return Json(new { success = false, message = message });
+        }
+
+        private void DeleteProfilePhotoFile(string photo)
+        {
+            if (string.IsNullOrWhiteSpace(photo) || photo.Contains("/") || photo.Contains("\\")) return;
+            var uploadDir = Server.MapPath("~/Uploads");
+            if (string.IsNullOrWhiteSpace(uploadDir) || !Directory.Exists(uploadDir)) return;
+            var fileName = Path.GetFileName(photo);
+            Guid generatedName;
+            if (!Guid.TryParseExact(Path.GetFileNameWithoutExtension(fileName), "N", out generatedName)) return;
+            var path = Path.Combine(uploadDir, fileName);
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
         }
 
         [HttpPost, Authorize, ValidateAntiForgeryToken]

@@ -59,6 +59,25 @@
 
     <!-- TOOLBAR -->
     <section class="asv-toolbar" aria-label="Queue Controls">
+        <div class="asv-status-tabs" role="tablist" aria-label="Quick verification status tabs">
+            <button type="button" role="tab" class="asv-status-tab" data-asv-tab="ALL">
+                <span>All Students</span>
+                <span class="asv-status-tab__count" data-tab-count="all">0</span>
+            </button>
+            <button type="button" role="tab" class="asv-status-tab is-active" data-asv-tab="PENDING">
+                <span>Pending Review</span>
+                <span class="asv-status-tab__count" data-tab-count="pending">0</span>
+            </button>
+            <button type="button" role="tab" class="asv-status-tab" data-asv-tab="APPROVED">
+                <span>Approved</span>
+                <span class="asv-status-tab__count" data-tab-count="approved">0</span>
+            </button>
+            <button type="button" role="tab" class="asv-status-tab" data-asv-tab="REJECTED">
+                <span>Rejected</span>
+                <span class="asv-status-tab__count" data-tab-count="rejected">0</span>
+            </button>
+        </div>
+
         <div class="asv-toolbar__top">
             <div class="asv-search">
                 <span class="asv-search__icon" aria-hidden="true">
@@ -101,14 +120,15 @@
                     <tr>
                         <th>STUDENT ID</th>
                         <th>STUDENT &amp; COURSE</th>
-                        <th>CAMPUS</th>
+                        <th>CAMPUS &amp; SECTION</th>
+                        <th>DOCUMENTS</th>
                         <th>UNIVERSITY EMAIL</th>
                         <th>DATE REGISTERED</th>
                         <th>STATUS</th>
                         <th class="asv-th--right">ACTION</th>
                     </tr>
                 </thead>
-                <tbody id="asvTableBody"><tr><td colspan="7" class="asv-table__state">Loading student applications…</td></tr></tbody>
+                <tbody id="asvTableBody"><tr><td colspan="8" class="asv-table__state">Loading student applications…</td></tr></tbody>
             </table>
         </div>
 
@@ -181,16 +201,34 @@
                 </div>
 
                 <div class="asv-doc-panel" aria-live="polite"><p class="asv-document-message">Submitted documents will appear here.</p></div>
+
+                <div class="asv-reject-panel" id="asvRejectPanel" hidden>
+                    <span class="asv-meta-item__label" style="color:#FDA4AF;">Select Rejection Reason</span>
+                    <div class="asv-reason-chips">
+                        <button type="button" class="asv-reason-chip" data-asv-reason="Blurry or unreadable QCU Student ID photo.">Blurry ID</button>
+                        <button type="button" class="asv-reason-chip" data-asv-reason="Profile name or student number does not match the uploaded ID.">Name Mismatch</button>
+                        <button type="button" class="asv-reason-chip" data-asv-reason="Uploaded Certificate of Registration (COR) is expired or for a previous term.">Expired COR</button>
+                        <button type="button" class="asv-reason-chip" data-asv-reason="Missing required Student ID or COR attachment.">Missing Document</button>
+                    </div>
+                    <textarea id="asvRejectReasonInput" class="asv-reject-textarea" maxlength="1000" placeholder="Enter rejection reason or select a preset above..."></textarea>
+                    <div style="display:flex;justify-content:flex-end;gap:8px;">
+                        <button type="button" class="asv-btn-clear" id="btnCancelReject">Cancel</button>
+                        <button type="button" class="asv-btn asv-btn--danger" id="btnConfirmReject">Confirm Rejection</button>
+                    </div>
+                </div>
             </div>
 
             <footer class="asv-action-row asv-action-row--modal">
                 <button type="button" class="asv-btn asv-btn--primary" data-asv-action="approve">
                     <span class="asv-btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg></span>
-                    <span>Approve Account</span>
+                    <span>Approve Student</span>
                 </button>
                 <button type="button" class="asv-btn asv-btn--danger" data-asv-action="reject">
                     <span class="asv-btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></span>
-                    <span>Reject</span>
+                    <span>Reject Application</span>
+                </button>
+                <button type="button" class="asv-btn asv-btn--next" id="btnNextPending">
+                    <span>Next Pending &rarr;</span>
                 </button>
             </footer>
         </article>

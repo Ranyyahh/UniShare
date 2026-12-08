@@ -79,7 +79,11 @@ export default function AccountMenu({ root }) {
 
   return <>
     <button className={`account-button ${root.dataset.accountButtonClass || ''}`.trim()} type="button" aria-haspopup="true" aria-expanded={open} aria-controls="account-dropdown" ref={toggleRef} onClick={() => setOpen((value) => !value)}>
-      <span className="account-avatar" aria-hidden="true">{initialsFor(profile, role)}</span>
+      <span className="account-avatar" aria-hidden="true">
+        {profile?.profilePhoto
+          ? <img className="account-avatar__img" src={profile.profilePhoto} alt="" />
+          : initialsFor(profile, role)}
+      </span>
       <span className="account-copy"><span className="account-copy__top">{name}</span><span className="account-copy__bottom">{subtitle}</span></span>
       <svg className="account-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
     </button>

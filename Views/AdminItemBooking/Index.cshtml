@@ -1,6 +1,6 @@
 ﻿@{
     Layout = "~/Views/Shared/_Layout.cshtml";
-    ViewBag.Title = "Listing Approval";
+    ViewBag.Title = "Item & Booking Monitoring";
     ViewBag.ShowAdminSidebar = true;
 }
 
@@ -9,13 +9,25 @@
 }
 
 <!-- ADDED data-endpoint for the JS -->
-<div class="aib-page" data-endpoint="@Url.Action("GetListings", "AdminItemBooking")"
+<div class="aib-page"
+     data-endpoint="@Url.Action("GetListings", "AdminItemBooking")"
      data-approve-url="@Url.Action("Approve", "AdminItemBooking")"
-     data-reject-url="@Url.Action("Reject", "AdminItemBooking")">
+     data-reject-url="@Url.Action("Reject", "AdminItemBooking")"
+     data-users-url="@Url.Action("Index", "UserManagement")">
     @Html.AntiForgeryToken()
     <header class="aib-header">
-        <h1 class="aib-header__title">Listing Approval</h1>
-        <p class="aib-header__subtitle">Review student submissions before they appear in the marketplace.</p>
+        <p class="aib-header__eyebrow">Marketplace Listing Moderation Console</p>
+        <h1 class="aib-header__title">Item &amp; Booking Monitoring</h1>
+        <p class="aib-header__subtitle">Review student item submissions, verify pricing and condition grades, and monitor active marketplace availability.</p>
+        <nav class="aib-module-tabs" aria-label="Monitoring views">
+            <span class="aib-module-tab is-active">
+                <span>Listing Approvals</span>
+                <span class="aib-status-tab__count" data-module-listing-count>0</span>
+            </span>
+            <a class="aib-module-tab" href="@Url.Action("Index", "AdminReportsAnalytics")">
+                <span>Booking &amp; Revenue Monitoring &rarr;</span>
+            </a>
+        </nav>
     </header>
 
     <!-- KPI CARDS -->
@@ -134,7 +146,12 @@
         </div>
 
         <footer class="aib-queue-card__footer">
-            <span class="aib-pagination-info" data-aib-pagination-info>Showing 0 of 0 submissions</span>
+            <span class="aib-pagination-info" data-aib-pagination-info>Showing 0 of 0 items</span>
+            <div class="aib-pagination-controls" id="aibPaginationControls">
+                <button type="button" class="aib-page-btn" id="aibPrevPage">Previous</button>
+                <span class="aib-pagination-info" id="aibPageLabel">Page 1 of 1</span>
+                <button type="button" class="aib-page-btn" id="aibNextPage">Next</button>
+            </div>
         </footer>
     </article>
 
@@ -203,6 +220,12 @@
                 <div class="aib-doc-panel" data-aib-rejection-box style="display:none;">
                     <div class="aib-form-section">
                         <label class="aib-form-label" for="aibRejectionReason">REJECTION REASON (REQUIRED)</label>
+                        <div class="aib-reason-chips">
+                            <button type="button" class="aib-reason-chip" data-aib-reason="Inappropriate or misleading item title/photo.">Inappropriate Title / Photo</button>
+                            <button type="button" class="aib-reason-chip" data-aib-reason="Incomplete item description, condition, or handover details.">Incomplete Details</button>
+                            <button type="button" class="aib-reason-chip" data-aib-reason="Item violates campus marketplace guidelines.">Prohibited Item</button>
+                            <button type="button" class="aib-reason-chip" data-aib-reason="Unreasonable hourly rate or security deposit mismatch.">Pricing Mismatch</button>
+                        </div>
                         <textarea id="aibRejectionReason" class="aib-rejection-reason" maxlength="500" rows="3" placeholder="Explain what the owner needs to correct."></textarea>
                     </div>
                 </div>
@@ -238,12 +261,15 @@
             <footer class="aib-action-row">
                 <button type="button" class="aib-btn aib-btn--primary" data-aib-action="approve">
                     <span class="aib-btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12" /></svg></span>
-                    <span>Approve Listing</span>
+                    <span>Approve &amp; Publish</span>
                 </button>
                 <button type="button" class="aib-btn aib-btn--danger" data-aib-action="reject">
                     <span class="aib-btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg></span>
                     <span>Reject Listing</span>
                 </button>
+                <a class="aib-btn aib-btn-clear" data-aib-flag-link href="@Url.Action("Index", "UserManagement")" style="display:none;text-decoration:none;">
+                    <span>Flag / Restrict Owner &rarr;</span>
+                </a>
             </footer>
         </article>
     </div>

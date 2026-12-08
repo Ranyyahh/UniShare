@@ -1,69 +1,117 @@
 ﻿@model List<UniShare.Models.TransactionViewModel>
+@using System
+@using System.Collections.Generic
+@using System.Linq
 @{
-    ViewBag.Title = "Transaction and Payment Records";
+    ViewBag.Title = "Transactions & Payments";
     ViewBag.ShowAdminSidebar = true;
+
+    var rows = Model ?? new List<UniShare.Models.TransactionViewModel>();
+    var totalTx = rows.Count;
+    var confirmedTx = rows.Count(x => String.Equals(x.Status, "Confirmed", StringComparison.OrdinalIgnoreCase));
+    var pendingTx = rows.Count(x => String.Equals(x.Status, "Awaiting Owner Confirmation", StringComparison.OrdinalIgnoreCase) || String.Equals(x.Status, "Pending", StringComparison.OrdinalIgnoreCase));
+    var closedOrDisputedTx = totalTx - confirmedTx - pendingTx;
+    var totalVolume = ViewBag.TotalRecordedFees ?? "PHP 0.00";
 }
+
+@functions {
+    public static string ShortPayRef(string raw)
+    {
+        if (String.IsNullOrWhiteSpace(raw)) { return "#PAY-00000"; }
+        var cleaned = raw.Trim();
+        var stripped = cleaned.StartsWith("PAY-", StringComparison.OrdinalIgnoreCase) ? cleaned.Substring(4) : cleaned;
+        if (stripped.Length >= 20)
+        {
+            return "#PAY-" + stripped.Substring(stripped.Length - 5).ToUpperInvariant();
+        }
+        return "#" + cleaned.ToUpperInvariant();
+    }
+
+    public static string ShortBookingRef(string raw)
+    {
+        if (String.IsNullOrWhiteSpace(raw)) { return "#BKG-00000"; }
+        var cleaned = raw.Trim();
+        if (cleaned.Length >= 20)
+        {
+            return "#BKG-" + cleaned.Substring(cleaned.Length - 5).ToUpperInvariant();
+        }
+        return cleaned.StartsWith("#") ? cleaned.ToUpperInvariant() : "#" + cleaned.ToUpperInvariant();
+    }
+
+    public static string FormatLedgerDate(string raw)
+    {
+        if (String.IsNullOrWhiteSpace(raw)) { return "—"; }
+        return raw.Replace(" - ", " • ");
+    }
+}
+
 @section Styles {
     <link rel="stylesheet" href="@(Url.Content("~/Content/DisputeManagement.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/DisputeManagement.css")).Ticks)" />
     <link rel="stylesheet" href="@(Url.Content("~/Content/TransactionPaymentRecords.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/TransactionPaymentRecords.css")).Ticks)" />
 }
 
-<div class="dispute-page-wrapper">
-    <!-- Header Block -->
-    <div class="dispute-header-block">
-        <h1 class="page-title">Transaction and Payment Records</h1>
-        <p class="page-subtitle">Track peer-to-peer equipment rentals, audit student payment receipts, and verify settlements.</p>
+<div class="dispute-page-wrapper" id="txnPageRoot">
+    <div class="txn-header-flex">
+        <div>
+            <p class="txn-eyebrow">Marketplace Settlement Ledger</p>
+            <h1 class="page-title">Transactions &amp; Payments</h1>
+            <p class="page-subtitle">Track peer-to-peer equipment rentals, audit student payment receipts, and verify settlements across Quezon City University.</p>
+        </div>
+        <button type="button" class="txn-btn-export" id="txnExportCsvBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+            <span>Export Ledger (CSV)</span>
+        </button>
     </div>
 
-    <!-- 4 Compact Stat Cards with Small Icons -->
-    <div class="stats-row">
-        <div class="stats-card-column">
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Total</span>
-                    <span class="stat-icon stat-icon-indigo"><i class="glyphicon glyphicon-list-alt"></i></span>
-                </div>
-                <div class="stat-value">@(ViewBag.TotalTransactions ?? 0)</div>
+    @* 4 KPI Summary Cards *@
+    <section class="txn-kpi-grid" aria-label="Payment summary metrics">
+        <div class="txn-kpi-card txn-kpi-card--blue">
+            <div class="stat-header">
+                <span class="stat-title">Total Transactions</span>
+                <span class="stat-icon stat-icon-indigo"><i class="glyphicon glyphicon-list-alt"></i></span>
             </div>
+            <div class="stat-value">@totalTx</div>
+            <span class="txn-kpi-desc">@closedOrDisputedTx cancelled / refunded / disputed</span>
         </div>
-        <div class="stats-card-column">
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Confirmed</span>
-                    <span class="stat-icon stat-icon-emerald"><i class="glyphicon glyphicon-ok-sign"></i></span>
-                </div>
-                <div class="stat-value">@(ViewBag.ConfirmedPayments ?? 0)</div>
-            </div>
-        </div>
-        <div class="stats-card-column">
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Pending</span>
-                    <span class="stat-icon stat-icon-rose"><i class="glyphicon glyphicon-time"></i></span>
-                </div>
-                <div class="stat-value">@(ViewBag.PendingConfirmation ?? 0)</div>
-            </div>
-        </div>
-        <div class="stats-card-column">
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Total Fees</span>
-                    <span class="stat-icon stat-icon-purple"><i class="glyphicon glyphicon-credit-card"></i></span>
-                </div>
-                <div class="stat-value">@(ViewBag.TotalRecordedFees ?? "PHP 0.00")</div>
-            </div>
-        </div>
-    </div>
 
-    <!-- Filter Bar: Search, Dropdowns, Clear Filters Link (Flexbox Aligned) -->
+        <div class="txn-kpi-card txn-kpi-card--emerald">
+            <div class="stat-header">
+                <span class="stat-title">Confirmed Settlements</span>
+                <span class="stat-icon stat-icon-emerald"><i class="glyphicon glyphicon-ok-sign"></i></span>
+            </div>
+            <div class="stat-value">@confirmedTx</div>
+            <span class="txn-kpi-desc">Owner-confirmed receipts</span>
+        </div>
+
+        <div class="txn-kpi-card txn-kpi-card--amber">
+            <div class="stat-header">
+                <span class="stat-title">Pending Verification</span>
+                <span class="stat-icon stat-icon-rose"><i class="glyphicon glyphicon-time"></i></span>
+            </div>
+            <div class="stat-value">@pendingTx</div>
+            <span class="txn-kpi-desc">Awaiting owner confirmation</span>
+        </div>
+
+        <div class="txn-kpi-card txn-kpi-card--cyan">
+            <div class="stat-header">
+                <span class="stat-title">Gross Volume (PHP)</span>
+                <span class="stat-icon stat-icon-purple"><i class="glyphicon glyphicon-credit-card"></i></span>
+            </div>
+            <div class="stat-value">@totalVolume</div>
+            <span class="txn-kpi-desc">Base fees + assessed late fees</span>
+        </div>
+    </section>
+
+    @* Filter Bar *@
     <div class="filter-bar filter-bar-flex">
         <div class="search-input-group">
             <span class="search-icon"><i class="glyphicon glyphicon-search"></i></span>
-            <input type="text" id="txnSearchInput" class="filter-input filter-search" placeholder="Search by transaction ID, item, student..." />
+            <input type="text" id="txnSearchInput" class="filter-input filter-search" placeholder="Search by transaction ID, item, student, or booking ref..." />
         </div>
         <select id="txnMethodSelect" class="filter-input filter-select">
             <option value="">All Methods</option>
             <option value="Cash">Cash</option>
+            <option value="GCash">GCash</option>
         </select>
         <select id="txnStatusSelect" class="filter-input filter-select">
             <option value="">All Statuses</option>
@@ -74,21 +122,22 @@
             <option value="Cancelled">Cancelled</option>
         </select>
         <select id="txnDateRangeSelect" class="filter-input filter-select">
-            <option value="Last 7 Days">Last 7 Days</option>
-            <option value="Today">Today</option>
-            <option value="Last 30 Days">Last 30 Days</option>
             <option value="">All Time</option>
+            <option value="Today">Today</option>
+            <option value="Last 7 Days">Last 7 Days</option>
+            <option value="Last 30 Days">Last 30 Days</option>
         </select>
         <a href="javascript:void(0);" id="btnClearTxnFilters" class="clear-filters-link">Clear Filters</a>
     </div>
 
-    <!-- FULL-WIDTH Table (100% width, no split-screen) -->
+    @* Ledger Table *@
     <div class="table-container">
         <div class="table-responsive">
             <table class="dispute-table" id="txnRecordsTable">
                 <thead>
                     <tr>
                         <th>Transaction ID</th>
+                        <th>Date</th>
                         <th>Booking / Item</th>
                         <th>Borrower</th>
                         <th>Owner</th>
@@ -96,35 +145,81 @@
                         <th class="amount-col">Late Fee</th>
                         <th class="amount-col">Total Amount</th>
                         <th class="method-col">Method</th>
+                        <th>Status</th>
+                        <th class="txn-action-col">Action</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var item in Model)
+                    @if (rows.Count == 0)
                     {
-                        <tr class="clickable-row" data-id="@item.TransactionId" data-method="@item.Method" data-status="@item.Status" data-daterange="@item.DateRange" data-search="@item.TransactionId @item.BookingId @item.ItemName @item.BorrowerName @item.OwnerName @item.Method @item.Status">
-                            <td>
-                                <span class="txn-code">@item.TransactionId</span>
-                            </td>
-                            <td>
-                                <div class="txn-item-name">@item.ItemName</div>
-                                <div class="txn-item-booking">@item.BookingId</div>
-                            </td>
-                            <td>@item.BorrowerName</td>
-                            <td>@item.OwnerName</td>
-                            <td class="amount-col currency">@item.BaseFee</td>
-                            <td class="amount-col currency">@(item.LateFee != "PHP 0.00" ? item.LateFee : "-")</td>
-                            <td class="amount-col currency font-weight-bold">@item.TotalAmount</td>
-                            <td class="method-col">
-                                <span class="badge-method badge-method-@item.Method.ToLower()">@item.Method</span>
-                            </td>
+                        <tr>
+                            <td colspan="11" class="aa-empty">No transaction records found.</td>
                         </tr>
+                    }
+                    else
+                    {
+                        foreach (var item in rows)
+                        {
+                            var shortPay = ShortPayRef(item.TransactionId);
+                            var shortBkg = ShortBookingRef(item.BookingId);
+                            var methodLower = (item.Method ?? "Other").Trim().ToLowerInvariant();
+                            var methodClass = methodLower == "gcash" ? "badge-method-gcash"
+                                : (methodLower == "cash" ? "badge-method-cash" : "badge-method-other");
+
+                            var stUpper = (item.Status ?? "PENDING").Trim().ToUpperInvariant();
+                            var stClass = stUpper == "CONFIRMED" ? "txn-status-pill--confirmed"
+                                : (stUpper == "DISPUTED" ? "txn-status-pill--disputed"
+                                : (stUpper == "REFUNDED" || stUpper == "CANCELLED" ? "txn-status-pill--muted" : "txn-status-pill--pending"));
+                            var stDisplay = stUpper == "AWAITING OWNER CONFIRMATION" ? "PENDING" : stUpper;
+
+                            <tr class="clickable-row"
+                                data-id="@item.TransactionId"
+                                data-short-pay="@shortPay"
+                                data-short-bkg="@shortBkg"
+                                data-date="@FormatLedgerDate(item.DateLogged)"
+                                data-method="@item.Method"
+                                data-status="@item.Status"
+                                data-daterange="@item.DateRange"
+                                data-item="@item.ItemName"
+                                data-borrower="@item.BorrowerName"
+                                data-owner="@item.OwnerName"
+                                data-base="@item.BaseFee"
+                                data-late="@item.LateFee"
+                                data-total="@item.TotalAmount"
+                                data-search="@shortPay @shortBkg @item.TransactionId @item.BookingId @item.ItemName @item.BorrowerName @item.OwnerName @item.Method @item.Status">
+                                <td>
+                                    <button type="button" class="txn-copy-chip" data-txn-copy="@item.TransactionId" title="Click to copy full transaction ID (@item.TransactionId)">
+                                        <span>@shortPay</span>
+                                    </button>
+                                </td>
+                                <td class="txn-date-col">@FormatLedgerDate(item.DateLogged)</td>
+                                <td>
+                                    <div class="txn-item-name">@item.ItemName</div>
+                                    <div class="txn-item-booking" title="Booking ID: @item.BookingId">@shortBkg</div>
+                                </td>
+                                <td>@item.BorrowerName</td>
+                                <td>@item.OwnerName</td>
+                                <td class="amount-col currency">@item.BaseFee</td>
+                                <td class="amount-col currency">@(item.LateFee != "PHP 0.00" ? item.LateFee : "—")</td>
+                                <td class="amount-col currency font-weight-bold">@item.TotalAmount</td>
+                                <td class="method-col">
+                                    <span class="badge-method @methodClass">@(String.IsNullOrWhiteSpace(item.Method) ? "OTHER" : item.Method)</span>
+                                </td>
+                                <td>
+                                    <span class="txn-status-pill @stClass">@stDisplay</span>
+                                </td>
+                                <td class="txn-action-col">
+                                    <button type="button" class="txn-btn-receipt">View Receipt &rarr;</button>
+                                </td>
+                            </tr>
+                        }
                     }
                 </tbody>
             </table>
         </div>
     </div>
 
-    <!-- Modal Containers -->
+    @* Slide-Over Payment & Settlement Drawer *@
     <div id="txn-modal-overlay" class="modal-overlay" style="display:none;"></div>
     <div id="txn-modal-content" class="modal-content-container" style="display:none;"></div>
 </div>

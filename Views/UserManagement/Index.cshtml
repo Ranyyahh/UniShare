@@ -1,72 +1,353 @@
 @model UniShare.Models.UserManagementViewModel
-@{ ViewBag.Title = "User Management"; ViewBag.ShowAdminSidebar = true; }
-@section Styles {
-    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
-<main class="aa-page">
-    <header class="aa-page-head"><div><h1>User Management</h1><p>Review member status and open account actions for a student.</p></div><a class="aa-button" href="@Url.Action("Index", "AccountRestriction")">Restriction history</a></header>
-    @if (TempData["Success"] != null)
-    {<div class="aa-alert">@TempData["Success"]</div>}
-    @if (TempData["Error"] != null)
-    {<div class="aa-alert aa-alert--error">@TempData["Error"]</div>}
-    @if (ViewBag.DatabaseUnavailable == true)
-    {<div class="aa-alert aa-alert--error">User records are unavailable. Check the database connection.</div>}
-    <section class="aa-panel">
-        <div class="aa-toolbar"><form method="get" action="@Url.Action("Index", "UserManagement")"><input class="aa-input" type="search" name="search" value="@Model.Search" placeholder="Name, school email, or student number" /><button class="aa-button" type="submit">Search</button><a class="aa-button aa-button--quiet" href="@Url.Action("Index", "UserManagement")">Reset</a></form></div>
-        <div class="aa-table-wrap">
-            <table class="aa-table">
-                <thead><tr><th>Student</th><th>Student number</th><th>Account</th><th>Verification</th><th>Restriction</th><th>Joined</th><th></th></tr></thead>
-                <tbody>
-                    @if (Model.Users.Count == 0)
-                    {
-                        <tr><td colspan="7" class="aa-empty">No matching accounts found.</td></tr>
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using MongoDB.Bson
+@using MongoDB.Driver
+@using UniShare.Services
+@{
+    ViewBag.Title = "User Management";
+    ViewBag.ShowAdminSidebar = true;
+
+    Func<string, string> assetVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+
+    var users = Model != null && Model.Users != null ? Model.Users : new List<UniShare.Models.UserAccountRowViewModel>();
+    var totalMembers = users.Count;
+    var activeVerified = users.Count(u => String.Equals(u.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase) && String.Equals(u.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase));
+    var pendingMembers = users.Count(u => String.Equals(u.Status, "PENDING", StringComparison.OrdinalIgnoreCase) || String.Equals(u.VerificationStatus, "PENDING", StringComparison.OrdinalIgnoreCase));
+    var restrictedMembers = users.Count(u => (!String.IsNullOrWhiteSpace(u.RestrictionSummary) && !String.Equals(u.RestrictionSummary, "None", StringComparison.OrdinalIgnoreCase)) || String.Equals(u.Status, "SUSPENDED", StringComparison.OrdinalIgnoreCase) || String.Equals(u.Status, "BANNED", StringComparison.OrdinalIgnoreCase) || String.Equals(u.Status, "RESTRICTED", StringComparison.OrdinalIgnoreCase));
+
+    var metricsMap = BuildActivityMap();
 }
-                    @foreach (var user in Model.Users)
+
+@functions {
+    public class MemberActivityStats
+    {
+        public int Listings;
+        public int Rentals;
+        public int Warnings;
+        public string ActiveRestrictionId;
+        public bool CanRevoke;
+    }
+
+    public static string InitialsFor(string name)
+    {
+        if (String.IsNullOrWhiteSpace(name)) { return "US"; }
+        var parts = name.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) { return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant(); }
+        return (parts[0].Substring(0, 1) + parts[parts.Length - 1].Substring(0, 1)).ToUpperInvariant();
+    }
+
+    public static Dictionary<string, MemberActivityStats> BuildActivityMap()
+    {
+        var map = new Dictionary<string, MemberActivityStats>(StringComparer.OrdinalIgnoreCase);
+        Func<string, MemberActivityStats> getEntry = uid =>
+        {
+            MemberActivityStats s;
+            if (!map.TryGetValue(uid, out s))
+            {
+                s = new MemberActivityStats();
+                map[uid] = s;
+            }
+            return s;
+        };
+
+        try
+        {
+            var items = MongoDatabase.Items.Find(Builders<UniShare.Models.ItemDocument>.Filter.Empty)
+                .Project(Builders<UniShare.Models.ItemDocument>.Projection.Include(x => x.OwnerId))
+                .Limit(2000).ToList();
+            foreach (var doc in items)
+            {
+                if (doc.Contains("ownerId") && doc["ownerId"].IsObjectId)
+                {
+                    getEntry(doc["ownerId"].AsObjectId.ToString()).Listings++;
+                }
+            }
+
+            var bookings = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty)
+                .Project(Builders<BsonDocument>.Projection.Include("borrowerId").Include("renterId").Include("ownerId"))
+                .Limit(3000).ToList();
+            foreach (var b in bookings)
+            {
+                if (b.Contains("borrowerId") && b["borrowerId"].IsObjectId) { getEntry(b["borrowerId"].AsObjectId.ToString()).Rentals++; }
+                else if (b.Contains("renterId") && b["renterId"].IsObjectId) { getEntry(b["renterId"].AsObjectId.ToString()).Rentals++; }
+                if (b.Contains("ownerId") && b["ownerId"].IsObjectId) { getEntry(b["ownerId"].AsObjectId.ToString()).Rentals++; }
+            }
+
+            var restrictions = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Empty)
+                .SortByDescending(x => x["createdAt"]).Limit(1000).ToList();
+            foreach (var r in restrictions)
+            {
+                if (!r.Contains("userId") || !r["userId"].IsObjectId) { continue; }
+                var uid = r["userId"].AsObjectId.ToString();
+                var st = getEntry(uid);
+                st.Warnings++;
+                var status = r.Contains("status") && r["status"].IsString ? r["status"].AsString.ToUpperInvariant() : "";
+                var type = r.Contains("type") && r["type"].IsString ? r["type"].AsString.ToUpperInvariant() : "";
+                if (status == "ACTIVE" && type != "WARNING" && String.IsNullOrEmpty(st.ActiveRestrictionId) && r.Contains("_id") && r["_id"].IsObjectId)
+                {
+                    st.ActiveRestrictionId = r["_id"].AsObjectId.ToString();
+                    st.CanRevoke = true;
+                }
+            }
+        }
+        catch
+        {
+            // Keep directory rendering resilient if optional counters fail.
+        }
+
+        return map;
+    }
+}
+
+@section Styles {
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-usermanagement.css")" />
+}
+
+<main class="um-page"
+      id="umPageRoot"
+      data-create-restriction-url="@Url.Action("Create", "AccountRestriction")"
+      data-revoke-restriction-url="@Url.Action("Revoke", "AccountRestriction")"
+      data-approve-student-url="@Url.Action("Approve", "AdminStudentVerification")"
+      data-history-url="@Url.Action("Index", "AccountRestriction")">
+
+    <form id="umAntiForgeryTemplate" hidden>@Html.AntiForgeryToken()</form>
+
+    @if (TempData["Success"] != null) { <div class="aa-alert">@TempData["Success"]</div> }
+    @if (TempData["Error"] != null) { <div class="aa-alert aa-alert--error">@TempData["Error"]</div> }
+    @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">User records are unavailable. Check the database connection.</div> }
+
+    <header class="um-header">
+        <div>
+            <p class="um-header__eyebrow">Campus Member Directory</p>
+            <h1 class="um-header__title">User Management</h1>
+            <p class="um-header__sub">Review student verification standing, monitor rental engagement, and manage warnings or account restrictions across QCU.</p>
+        </div>
+        <a class="um-btn-history" href="@Url.Action("Index", "AccountRestriction")">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+            <span>Restriction History</span>
+        </a>
+    </header>
+
+    @* 1. Executive Member KPI Summary Row *@
+    <section class="um-kpi-grid" aria-label="Member summary metrics">
+        <button type="button" class="um-kpi-card um-kpi-card--blue" data-um-kpi-filter="all">
+            <div class="um-kpi-card__top">
+                <span class="um-kpi-card__label">Total Students</span>
+                <span class="um-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                </span>
+            </div>
+            <p class="um-kpi-card__value">@totalMembers</p>
+            <span class="um-kpi-card__desc">Registered QCU accounts</span>
+        </button>
+
+        <button type="button" class="um-kpi-card um-kpi-card--emerald" data-um-kpi-filter="active">
+            <div class="um-kpi-card__top">
+                <span class="um-kpi-card__label">Active &amp; Verified</span>
+                <span class="um-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
+                </span>
+            </div>
+            <p class="um-kpi-card__value">@activeVerified</p>
+            <span class="um-kpi-card__desc">Cleared to lend &amp; borrow</span>
+        </button>
+
+        <button type="button" class="um-kpi-card um-kpi-card--amber" data-um-kpi-filter="pending">
+            <div class="um-kpi-card__top">
+                <span class="um-kpi-card__label">Pending Verification</span>
+                <span class="um-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+                </span>
+            </div>
+            <p class="um-kpi-card__value">@pendingMembers</p>
+            <span class="um-kpi-card__desc">Awaiting ID/account approval</span>
+        </button>
+
+        <button type="button" class="um-kpi-card um-kpi-card--rose" data-um-kpi-filter="restricted">
+            <div class="um-kpi-card__top">
+                <span class="um-kpi-card__label">Restricted / Suspended</span>
+                <span class="um-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>
+                </span>
+            </div>
+            <p class="um-kpi-card__value">@restrictedMembers</p>
+            <span class="um-kpi-card__desc">Active warnings, suspensions, or bans</span>
+        </button>
+    </section>
+
+    @* 2. Status Tabs & Multi-Filter Search Toolbar *@
+    <section class="um-controls-card" aria-label="Member filters">
+        <div class="um-status-tabs" role="tablist" aria-label="Member status quick tabs">
+            <button type="button" role="tab" class="um-status-tab is-active" data-um-tab="all">
+                <span>All Members</span>
+                <span class="um-status-tab__count">@totalMembers</span>
+            </button>
+            <button type="button" role="tab" class="um-status-tab" data-um-tab="active">
+                <span>Active</span>
+                <span class="um-status-tab__count">@users.Count(u => String.Equals(u.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))</span>
+            </button>
+            <button type="button" role="tab" class="um-status-tab" data-um-tab="pending">
+                <span>Pending</span>
+                <span class="um-status-tab__count">@pendingMembers</span>
+            </button>
+            <button type="button" role="tab" class="um-status-tab" data-um-tab="restricted">
+                <span>Restricted</span>
+                <span class="um-status-tab__count">@restrictedMembers</span>
+            </button>
+        </div>
+
+        <form method="get" action="@Url.Action("Index", "UserManagement")" class="um-filter-form">
+            <div class="um-search-wrap">
+                <span class="um-search-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+                </span>
+                <input class="um-search-input"
+                       id="umSearchInput"
+                       type="search"
+                       name="search"
+                       value="@(Model != null ? Model.Search : "")"
+                       placeholder="Search by student name, QCU email, or student number..." />
+            </div>
+
+            <select id="umVerifyFilter" class="um-select" aria-label="Filter by verification status">
+                <option value="">All Verifications</option>
+                <option value="APPROVED">Approved</option>
+                <option value="PENDING">Pending</option>
+                <option value="REJECTED">Rejected</option>
+            </select>
+
+            <select id="umRestrictFilter" class="um-select" aria-label="Filter by restriction status">
+                <option value="">All Restrictions</option>
+                <option value="CLEAN">Clean</option>
+                <option value="WARNED">Warned</option>
+                <option value="SUSPENDED">Suspended / Banned</option>
+            </select>
+
+            <button class="um-btn-search" type="submit">Search</button>
+            <a class="um-btn-reset" id="umResetBtn" href="@Url.Action("Index", "UserManagement")">Reset</a>
+        </form>
+    </section>
+
+    @* 3. Modernized Member Directory Table *@
+    <section class="um-table-card" aria-label="Member directory">
+        <div class="um-table-scroll">
+            <table class="um-table">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Student Number</th>
+                        <th>Account</th>
+                        <th>Verification</th>
+                        <th>Restriction</th>
+                        <th>Activity</th>
+                        <th>Joined</th>
+                        <th class="um-col-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (users.Count == 0)
                     {
-                        <tr><td><span class="aa-cell-title">@user.Name</span><span class="aa-cell-sub">@user.Email</span></td><td>@user.StudentNumber</td><td><span class="aa-status aa-status--@user.Status.ToLowerInvariant()">@user.Status</span></td><td>@user.VerificationStatus</td><td>@user.RestrictionSummary</td><td>@user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td><td><button class="aa-button aa-button--quiet" type="button" data-account-action-open data-user-id="@user.Id">Account Actions</button></td></tr>
+                        <tr>
+                            <td colspan="8" class="aa-empty">No matching accounts found.</td>
+                        </tr>
                     }
+                    else
+                    {
+                        foreach (var user in users)
+                        {
+                            var accUpper = !String.IsNullOrWhiteSpace(user.Status) ? user.Status.ToUpperInvariant() : "PENDING";
+                            var verUpper = !String.IsNullOrWhiteSpace(user.VerificationStatus) ? user.VerificationStatus.ToUpperInvariant() : "PENDING";
+                            var resLabel = !String.IsNullOrWhiteSpace(user.RestrictionSummary) ? user.RestrictionSummary.Trim() : "None";
+                            var resUpper = resLabel.ToUpperInvariant();
+
+                            var accTone = accUpper == "ACTIVE" ? "um-pill--emerald" : (accUpper == "PENDING" ? "um-pill--amber" : "um-pill--rose");
+                            var verTone = verUpper == "APPROVED" ? "um-pill--emerald" : (verUpper == "PENDING" ? "um-pill--amber" : "um-pill--rose");
+                            var resTone = resUpper == "NONE" ? "um-pill--muted" : (resUpper.Contains("WARN") ? "um-pill--amber" : "um-pill--rose");
+
+                            MemberActivityStats stats;
+                            if (!metricsMap.TryGetValue(user.Id ?? "", out stats)) { stats = new MemberActivityStats(); }
+                            var initials = InitialsFor(user.Name);
+
+                            <tr class="um-row"
+                                data-id="@user.Id"
+                                data-name="@user.Name"
+                                data-initials="@initials"
+                                data-email="@user.Email"
+                                data-student-number="@(String.IsNullOrWhiteSpace(user.StudentNumber) ? "—" : user.StudentNumber)"
+                                data-account="@accUpper"
+                                data-verification="@verUpper"
+                                data-restriction="@resUpper"
+                                data-restriction-label="@resLabel"
+                                data-active-res-id="@stats.ActiveRestrictionId"
+                                data-can-revoke="@(stats.CanRevoke ? "true" : "false")"
+                                data-listings="@stats.Listings"
+                                data-rentals="@stats.Rentals"
+                                data-warnings="@stats.Warnings"
+                                data-joined="@user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")"
+                                data-keywords="@user.Name @user.Email @user.StudentNumber @accUpper @verUpper @resUpper">
+                                <td>
+                                    <div class="um-student-cell">
+                                        <div class="um-avatar">@initials</div>
+                                        <div class="um-student-meta">
+                                            <span class="um-student-name">@user.Name</span>
+                                            <span class="um-student-email">@user.Email</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="um-student-num">@(String.IsNullOrWhiteSpace(user.StudentNumber) ? "—" : user.StudentNumber)</span>
+                                </td>
+                                <td><span class="um-pill @accTone">@accUpper</span></td>
+                                <td><span class="um-pill @verTone">@verUpper</span></td>
+                                <td><span class="um-pill @resTone">@resLabel</span></td>
+                                <td>
+                                    <div class="um-activity-snap">
+                                        <span><strong>@stats.Listings</strong> listings</span>
+                                        <span>&middot;</span>
+                                        <span><strong>@stats.Rentals</strong> rentals</span>
+                                        @if (stats.Warnings > 0)
+                                        {
+                                            <span>&middot;</span>
+                                            <span style="color:#FBBF24;"><strong>@stats.Warnings</strong> warn</span>
+                                        }
+                                    </div>
+                                </td>
+                                <td style="white-space:nowrap;">@user.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td>
+                                <td class="um-col-right">
+                                    <button type="button" class="um-btn-actions" data-um-open-drawer>Account Actions</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="umNoMatchesRow" style="display:none;">
+                        <td colspan="8" class="aa-empty">No students match the selected status or filters.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
+
+        <footer class="um-table-footer">
+            <span id="umFooterInfo">Showing 0 of 0 students</span>
+            <div class="um-pagination">
+                <button type="button" class="um-page-btn" id="umPrevPage">Previous</button>
+                <span id="umPageLabel">Page 1 of 1</span>
+                <button type="button" class="um-page-btn" id="umNextPage">Next</button>
+            </div>
+        </footer>
     </section>
+
+    @* 4. Slide-Over Member Profile & Account Actions Drawer *@
+    <div id="umDrawerOverlay" class="um-drawer-overlay" style="display:none;"></div>
+    <aside id="umDrawerPanel" class="um-drawer-panel" role="dialog" aria-modal="true" aria-label="Member Profile and Account Actions" style="display:none;"></aside>
 </main>
-<dialog class="aa-action-modal" id="account-action-modal" aria-labelledby="account-action-title">
-    <header class="aa-action-modal__head">
-        <div><h2 id="account-action-title">Record an account action</h2><p>Warnings are recorded without blocking access. Suspensions and bans block the account.</p></div>
-        <button class="aa-action-modal__close" type="button" data-account-action-close aria-label="Close">&times;</button>
-    </header>
-    @using (Html.BeginForm("Create", "AccountRestriction", FormMethod.Post, new { id = "account-action-form", @class = "aa-action-modal__form" }))
-    {
-        @Html.AntiForgeryToken()
-        <div class="aa-form-grid">
-            <label class="aa-field">Student<select class="aa-select" id="account-action-student" name="userId" required><option value="">Choose a student</option>@foreach (var user in Model.Users)
-            {<option value="@user.Id">@user.Name — @user.StudentNumber (@user.Status)</option>}</select></label>
-            <label class="aa-field">Action<select class="aa-select" id="account-action-type" name="type" required><option value="WARNING">Warning</option><option value="TEMPORARY_SUSPENSION">Temporary suspension</option><option value="PERMANENT_BAN">Permanent ban</option></select></label>
-            <label class="aa-field">Suspension length in days<input class="aa-input" type="number" id="account-action-days" name="days" min="1" max="365" placeholder="Required for temporary suspension" /></label>
-            <label class="aa-field aa-field--full">Reason<textarea class="aa-textarea" name="reason" maxlength="1000" required placeholder="Summarize the evidence and the admin decision."></textarea></label>
-            <div class="aa-field aa-field--full aa-action-modal__buttons"><button class="aa-button aa-button--quiet" type="button" data-account-action-close>Cancel</button><button class="aa-button aa-button--danger" type="submit">Record action</button></div>
-        </div>
-    }
-</dialog>
+
 @section Scripts {
-    <script>
-        (function () {
-            var modal = document.getElementById('account-action-modal');
-            var student = document.getElementById('account-action-student');
-            var actionType = document.getElementById('account-action-type');
-            var days = document.getElementById('account-action-days');
-            if (!modal || !student || !actionType || !days) return;
-            document.querySelectorAll('[data-account-action-open]').forEach(function (button) {
-                button.addEventListener('click', function () {
-                    student.value = button.getAttribute('data-user-id') || '';
-                    actionType.value = 'WARNING';
-                    days.value = '';
-                    days.required = false;
-                    modal.showModal();
-                });
-            });
-            actionType.addEventListener('change', function () { days.required = actionType.value === 'TEMPORARY_SUSPENSION'; });
-            modal.querySelectorAll('[data-account-action-close]').forEach(function (button) { button.addEventListener('click', function () { modal.close(); }); });
-            modal.addEventListener('click', function (event) { if (event.target === modal) modal.close(); });
-        })();
-    </script>
+    <script src="@assetVer("~/Scripts/admin-usermanagement.js")"></script>
 }
