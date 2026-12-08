@@ -3,6 +3,7 @@
 @{
     ViewBag.Title = Model.Name;
     var first = Model.Gallery.FirstOrDefault();
+    var galleryImageUrls = Model.Gallery.Select(x => x.ImageUrl).ToList();
 }
 
 @section Styles {
@@ -24,7 +25,7 @@
         <div class="col-lg-6">
             <div class="d-card">
                 <div class="gal-main" id="galleryMain" role="button" tabindex="0" aria-label="Open full size item photo">
-                    @if (first != null) { <img id="g-main" src="@first.ImageUrl" alt="@Model.Name" style="transform:@first.Transform;transform-origin:@first.TransformOrigin"> }
+                    @if (first != null) { <img id="g-main" src="@first.ImageUrl" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(galleryImageUrls)))" onerror="unishareImageError(this)" alt="@Model.Name" style="transform:@first.Transform;transform-origin:@first.TransformOrigin"> }
                     else { <div class="item-photo-empty" role="img" aria-label="No photo uploaded"><i class="bi bi-camera"></i><span>No photo uploaded</span></div> }
                     <span class="gal-badge tl"><i class="bi bi-patch-check me-1"></i>Actual Item Condition</span>
                     @if (!string.IsNullOrWhiteSpace(Model.Campus)) { <span class="gal-badge br"><i class="bi bi-geo-alt me-1 text-primary"></i>@Model.Campus Campus</span> }
@@ -36,7 +37,7 @@
                         var th = Model.Gallery[g];
                         var thumbClass = g == 0 ? "gal-thumb active" : "gal-thumb";
                         <button type="button" class="@thumbClass" data-transform="@th.Transform" data-origin="@th.TransformOrigin">
-                            <img src="@th.ImageUrl" alt="@th.Label" style="transform:@th.Transform;transform-origin:@th.TransformOrigin">
+                            <img src="@th.ImageUrl" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(galleryImageUrls)))" onerror="unishareImageError(this)" alt="@th.Label" style="transform:@th.Transform;transform-origin:@th.TransformOrigin">
                             <span>@th.Label</span>
                         </button>
                     }
@@ -146,7 +147,7 @@
         <div class="photo-viewer__dialog" id="photoViewerDialog">
             <button type="button" class="photo-viewer__close" id="photoViewerClose" aria-label="Close photo viewer">&times;</button>
             <button type="button" class="photo-viewer__nav photo-viewer__nav--previous" id="photoViewerPrevious" aria-label="View previous photo"><span aria-hidden="true">&#8249;</span></button>
-            <img class="photo-viewer__image" id="photoViewerImage" alt="Full size @Model.Name photo" />
+            <img class="photo-viewer__image" id="photoViewerImage" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(galleryImageUrls)))" onerror="unishareImageError(this)" alt="Full size @Model.Name photo" />
             <button type="button" class="photo-viewer__nav photo-viewer__nav--next" id="photoViewerNext" aria-label="View next photo"><span aria-hidden="true">&#8250;</span></button>
             <div class="photo-viewer__counter" id="photoViewerCounter" aria-live="polite"></div>
         </div>
@@ -176,12 +177,14 @@
             var thumbnail = button.querySelector("img");
             if (!thumbnail) return;
             mainImage.src = thumbnail.src;
+            mainImage.dataset.photoCandidates = button.querySelector("img").dataset.photoCandidates || "[]";
             mainImage.alt = thumbnail.alt;
             mainImage.style.transform = button.dataset.transform || "";
             mainImage.style.transformOrigin = button.dataset.origin || "";
             galleryButtons.forEach(function (item, itemIndex) { item.classList.toggle("active", itemIndex === activeGalleryIndex); });
             if (photoViewer && !photoViewer.hidden) {
                 photoViewerImage.src = mainImage.src;
+                photoViewerImage.dataset.photoCandidates = mainImage.dataset.photoCandidates || "[]";
                 photoViewerImage.alt = "Full size " + mainImage.alt;
                 photoViewerImage.style.transform = "none";
                 photoViewerImage.style.transformOrigin = "center center";
@@ -200,6 +203,7 @@
             var activeButtonIndex = galleryButtons.findIndex(function (button) { return button.classList.contains("active"); });
             if (activeButtonIndex >= 0) activeGalleryIndex = activeButtonIndex;
             photoViewerImage.src = image.src;
+            photoViewerImage.dataset.photoCandidates = image.dataset.photoCandidates || "[]";
             photoViewerImage.alt = image.alt;
             photoViewerImage.style.transform = "none";
             photoViewerImage.style.transformOrigin = "center center";

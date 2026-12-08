@@ -390,7 +390,7 @@ namespace UniShare.Controllers
                 OwnerProgram = ProfileDetails(owner),
                 ItemLocation = FirstAvailableOr("Location not recorded", itemLocation, owner == null ? "" : owner.Campus),
                 HandoverLocation = handoverLocation,
-                ItemImageUrl = item != null && item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : "",
+                ItemImageUrl = item == null ? "" : MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
                 HourlyRate = (decimal)hourlyRate,
                 HourlyRateFormatted = hourlyRate > 0d ? "₱" + hourlyRate.ToString("N2") : "Rate not recorded",
                 RequestNote = booking.GetValue("notes", "").ToString(), Category = item == null ? booking.GetValue("category", "Rental item").ToString() : FirstAvailableOr("Rental item", item.Category, booking.GetValue("category", "Rental item").ToString()),

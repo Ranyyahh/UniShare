@@ -55,6 +55,7 @@ namespace UniShare.Models
         public string Campus { get; set; }
 
         public string ImageUrl { get; set; }
+        public List<string> ImageUrls { get; set; } = new List<string>();
 
         public string Availability { get; set; }
 

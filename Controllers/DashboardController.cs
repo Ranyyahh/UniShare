@@ -38,8 +38,7 @@ namespace UniShare.Controllers
                 Description = "Available items in " + group.Key,
                 IconName = categoryIcons[Math.Min(index, categoryIcons.Length - 1)],
                 TintClasses = categoryTints[Math.Min(index, categoryTints.Length - 1)],
-                ImageUrl = group.Items.Where(item => item.Photos != null && item.Photos.Count > 0)
-                    .Select(item => MarketplaceService.ToImageUrl(item.Photos[0])).FirstOrDefault(),
+                ImageUrl = group.Items.SelectMany(MarketplaceService.GetListingImageUrls).FirstOrDefault(),
                 AvailableCount = group.Items.Count,
                 Url = Url.Action("Index", "BrowseItems", new { category = group.Key })
             }).ToList();
@@ -80,6 +79,7 @@ namespace UniShare.Controllers
                 ? (owner.FirstName + " " + owner.LastName).Trim()
                 : null;
             var ownerCourse = owner != null ? owner.Program : null;
+            var imageUrls = MarketplaceService.GetListingImageUrls(item);
             return new RentalItemViewModel
             {
                 Id = item.Id.ToString(),
@@ -88,7 +88,8 @@ namespace UniShare.Controllers
                 Campus = item.Location == null ? "Campus not specified" : item.Location.Campus,
                 Condition = item.Condition == null ? "Good" : item.Condition.Replace('_', ' '),
                 PricePerHour = pricePerHour,
-                ImageUrl = item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null,
+                ImageUrls = imageUrls,
+                ImageUrl = imageUrls.FirstOrDefault(),
                 OwnerName = ownerName,
                 OwnerCourse = ownerCourse
             };

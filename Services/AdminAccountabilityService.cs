@@ -1279,7 +1279,7 @@ namespace UniShare.Services
                 Id = disputeObjectId.HasValue ? disputeObjectId.Value.ToString() : "", DisputeId = disputeObjectId.HasValue ? disputeObjectId.Value.ToString() : "",
                 BookingId = bookingReference,
                 ItemName = item != null && !String.IsNullOrWhiteSpace(item.Name) ? item.Name : ReadString(booking, "itemName", ReadString(doc, "itemName", "—")),
-                ItemImageUrl = item != null && item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null,
+                ItemImageUrl = MarketplaceService.GetListingImageUrls(item).FirstOrDefault(),
                 ReporterName = reporter == null ? "—" : FullName(reporter), ReporterId = GetStudentNumber(reporter),
                 ReporterRole = ParticipantRole(booking, reporterId),
                 RespondentName = respondent == null ? "—" : FullName(respondent), RespondentId = GetStudentNumber(respondent),

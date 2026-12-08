@@ -552,7 +552,7 @@ namespace UniShare.Services
                 var borrower = MongoDatabase.Users.Find(x => x.Id == parsedBorrowerId).FirstOrDefault();
                 borrowerName = borrower == null ? "Student" : (borrower.FirstName + " " + borrower.LastName).Trim();
             }
-            var image = item != null && item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null;
+            var image = MarketplaceService.GetListingImageUrls(item).FirstOrDefault();
             var location = item == null ? "" : MarketplaceService.FormatLocation(item.Location);
             var itemName = item == null ? doc.GetValue("itemName", "Item").ToString() : item.Name;
             var period = start.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture) + " – " + end.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture);

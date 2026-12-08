@@ -52,7 +52,7 @@ namespace UniShare.Controllers
                         handover = item.EarliestHandoverTime ?? "Not specified",
                         returnTime = item.LatestReturnTime ?? "Not specified",
                         days = string.Join(",", item.AvailableDays ?? new System.Collections.Generic.List<string>()),
-                        imageUrl = item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null,
+                        imageUrl = MarketplaceService.GetListingImageUrls(item).FirstOrDefault(),
                         rejectionReason = item.ApprovalRejectionReason ?? "",
                         location = location.HandoverLocation ?? location.Building ?? ""
                     };

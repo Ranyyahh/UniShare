@@ -31,7 +31,7 @@
             <div class="listing-details-photo-frame">
                 @if (!string.IsNullOrWhiteSpace(Model.ImageUrl))
                 {
-                    <img class="listing-details-photo" src="@Url.Content(Model.ImageUrl)" alt="@Model.Title" />
+                    <img class="listing-details-photo" src="@Url.Content(Model.ImageUrl)" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(Model.ImageUrls)))" onerror="unishareImageError(this)" alt="@Model.Title" />
                 }
                 else
                 {

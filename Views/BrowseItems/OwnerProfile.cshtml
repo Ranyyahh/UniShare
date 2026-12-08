@@ -180,7 +180,7 @@
                             <div class="op-item-card__media">
                                 @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
                                 {
-                                    <img src="@Url.Content(item.ImageUrl)" alt="@item.Title" loading="lazy" />
+                                    <img src="@Url.Content(item.ImageUrl)" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(item.ImageUrls)))" onerror="unishareImageError(this)" alt="@item.Title" loading="lazy" />
                                 }
                                 else
                                 {

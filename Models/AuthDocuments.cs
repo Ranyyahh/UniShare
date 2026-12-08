@@ -1,7 +1,10 @@
 using System;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using MongoDB.Bson.Serialization;
+using MongoDB.Bson.Serialization.Serializers;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace UniShare.Models
 {
@@ -78,7 +81,14 @@ namespace UniShare.Models
         [BsonElement("name")] public string Name { get; set; }
         [BsonElement("description")] public string Description { get; set; }
         [BsonElement("category")] public string Category { get; set; }
-        [BsonElement("photos")] public List<string> Photos { get; set; } = new List<string>();
+        [BsonElement("photos"), BsonSerializer(typeof(ListingPhotoListSerializer))]
+        public List<string> Photos { get; set; } = new List<string>();
+        [BsonIgnoreIfNull] [BsonElement("imagePath")] public string LegacyImagePath { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("photoUrl")] public string PhotoUrl { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("imageUrl")] public string ImageUrl { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("imagePaths"), BsonSerializer(typeof(ListingPhotoListSerializer))]
+        public List<string> ImagePaths { get; set; } = new List<string>();
+        [BsonIgnoreIfNull] [BsonElement("imagePathsJson")] public string ImagePathsJson { get; set; }
         [BsonElement("condition")] public string Condition { get; set; }
         [BsonElement("rentalDetails")] public ItemRentalDetailsDocument RentalDetails { get; set; } = new ItemRentalDetailsDocument();
         [BsonElement("location")] public ItemLocationDocument Location { get; set; } = new ItemLocationDocument();
@@ -94,6 +104,65 @@ namespace UniShare.Models
         [BsonElement("accessories")][BsonIgnoreIfNull] public string Accessories { get; set; }
         [BsonElement("createdAt")] public DateTime CreatedAt { get; set; }
         [BsonElement("updatedAt")] public DateTime UpdatedAt { get; set; }
+    }
+
+    public class ListingPhotoListSerializer : SerializerBase<List<string>>
+    {
+        public override List<string> Deserialize(BsonDeserializationContext context, BsonDeserializationArgs args)
+        {
+            var value = BsonValueSerializer.Instance.Deserialize(context, args);
+            if (value == null || value.IsBsonNull) return new List<string>();
+            if (value.IsBsonArray)
+                return value.AsBsonArray.SelectMany(ReadPhotoValue).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            return ReadPhotoValue(value).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        }
+
+        public override void Serialize(BsonSerializationContext context, BsonSerializationArgs args, List<string> value)
+        {
+            context.Writer.WriteStartArray();
+            foreach (var photo in value ?? new List<string>())
+            {
+                if (!string.IsNullOrWhiteSpace(photo)) context.Writer.WriteString(photo);
+            }
+            context.Writer.WriteEndArray();
+        }
+
+        private static IEnumerable<string> ReadPhotoValue(BsonValue value)
+        {
+            if (value == null || value.IsBsonNull) yield break;
+            if (value.IsBsonDocument)
+            {
+                foreach (var key in new[] { "url", "imageUrl", "photoUrl", "imagePath", "path", "filePath" })
+                    if (value.AsBsonDocument.TryGetValue(key, out var nested))
+                        foreach (var photo in ReadPhotoValue(nested)) yield return photo;
+                yield break;
+            }
+            if (!value.IsString) yield break;
+
+            var raw = value.AsString.Trim();
+            if (raw.Length == 0) yield break;
+            if (raw.StartsWith("[", System.StringComparison.Ordinal))
+            {
+                MongoDB.Bson.BsonArray parsed = null;
+                try
+                {
+                    parsed = MongoDB.Bson.Serialization.BsonSerializer.Deserialize<MongoDB.Bson.BsonArray>(raw);
+                }
+                catch (System.FormatException) { }
+                if (parsed != null)
+                {
+                    foreach (var child in parsed)
+                        foreach (var photo in ReadPhotoValue(child)) yield return photo;
+                    yield break;
+                }
+            }
+
+            foreach (var part in raw.Split(new[] { ',', ';' }, System.StringSplitOptions.RemoveEmptyEntries))
+            {
+                var photo = part.Trim().Trim('"', '\'');
+                if (photo.Length > 0) yield return photo;
+            }
+        }
     }
 
     [BsonIgnoreExtraElements]

@@ -149,6 +149,7 @@ namespace UniShare.Services
                 : string.Equals(item.AvailabilityStatus, "PAUSED", StringComparison.OrdinalIgnoreCase)
                     ? ListingStatus.Paused : ListingStatus.Available;
 
+            var imageUrls = GetListingImageUrls(item);
             return new ListingItemViewModel
             {
                 Id = item.Id.ToString(),
@@ -156,7 +157,8 @@ namespace UniShare.Services
                 CategoryLabel = category,
                 CategoryBadge = CategoryBadge(category),
                 CategoryId = categoryId,
-                ImageUrl = item.Photos != null && item.Photos.Count > 0 ? ToImageUrl(item.Photos[0]) : null,
+                ImageUrl = imageUrls.FirstOrDefault(),
+                ImageUrls = imageUrls,
                 Condition = NormalizeCondition(item.Condition),
                 Price = price,
                 PerHours = unitHours,
@@ -183,7 +185,7 @@ namespace UniShare.Services
             var location = item.Location ?? new ItemLocationDocument();
             var rate = (decimal)RentalPricing.GetHourlyRate(details);
             var ownerName = owner == null ? null : (owner.FirstName + " " + owner.LastName).Trim();
-            var images = (item.Photos ?? new List<string>()).Select(ToImageUrl).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+            var images = GetListingImageUrls(item);
             var rating = GetOwnerRatingSummary(item.OwnerId);
             var ownerLocation = owner != null && !string.IsNullOrWhiteSpace(owner.Campus) ? owner.Campus : location.Campus;
 
@@ -245,17 +247,137 @@ namespace UniShare.Services
             return startText + " – " + endText;
         }
 
+        public static List<string> GetListingImageUrls(ItemDocument item)
+        {
+            if (item == null) return new List<string>();
+            var storedValues = new List<string>();
+            if (item.Photos != null) storedValues.AddRange(item.Photos);
+            if (item.ImagePaths != null) storedValues.AddRange(item.ImagePaths);
+            storedValues.Add(item.LegacyImagePath);
+            storedValues.Add(item.PhotoUrl);
+            storedValues.Add(item.ImageUrl);
+            storedValues.Add(item.ImagePathsJson);
+
+            var imageUrls = storedValues.Where(x => !string.IsNullOrWhiteSpace(x))
+                .SelectMany(ParseImagePathList)
+                .Select(ResolveImageUrl)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+            if (imageUrls.Count == 0 && item.Id != ObjectId.Empty)
+                imageUrls = GetChildItemImageUrls(item.Id);
+            return imageUrls;
+        }
+
+        private static List<string> GetChildItemImageUrls(ObjectId itemId)
+        {
+            try
+            {
+                var id = itemId.ToString();
+                var filter = Builders<BsonDocument>.Filter.Or(
+                    Builders<BsonDocument>.Filter.Eq("itemId", itemId),
+                    Builders<BsonDocument>.Filter.Eq("itemId", id),
+                    Builders<BsonDocument>.Filter.Eq("listingId", itemId),
+                    Builders<BsonDocument>.Filter.Eq("listingId", id));
+                var records = MongoDatabase.ItemImages.Find(filter).ToList();
+                var values = new List<string>();
+                foreach (var record in records)
+                {
+                    foreach (var field in new[] { "photos", "images", "imagePath", "imageUrl", "photoUrl", "url", "path", "filePath", "filename" })
+                    {
+                        BsonValue value;
+                        if (record.TryGetValue(field, out value)) values.AddRange(ParseImagePathList(value));
+                    }
+                }
+                return values.Select(ResolveImageUrl).Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch (MongoException)
+            {
+                return new List<string>();
+            }
+        }
+
+        private static IEnumerable<string> ParseImagePathList(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return Enumerable.Empty<string>();
+            var raw = value.Trim();
+            if (raw.StartsWith("[", StringComparison.Ordinal))
+            {
+                try
+                {
+                    var array = MongoDB.Bson.Serialization.BsonSerializer.Deserialize<BsonArray>(raw);
+                    return array.SelectMany(ParseImagePathList);
+                }
+                catch (FormatException) { }
+            }
+            return raw.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim().Trim('"', '\''))
+                .Where(x => !string.IsNullOrWhiteSpace(x));
+        }
+
+        private static IEnumerable<string> ParseImagePathList(BsonValue value)
+        {
+            if (value == null || value.IsBsonNull) return Enumerable.Empty<string>();
+            if (value.IsBsonArray) return value.AsBsonArray.SelectMany(ParseImagePathList);
+            if (value.IsBsonDocument)
+            {
+                return new[] { "url", "imageUrl", "photoUrl", "imagePath", "path", "filePath", "filename" }
+                    .Where(value.AsBsonDocument.Contains)
+                    .SelectMany(key => ParseImagePathList(value.AsBsonDocument[key]));
+            }
+            return value.IsString ? ParseImagePathList(value.AsString) : Enumerable.Empty<string>();
+        }
+
         public static string ToImageUrl(string photo)
         {
+            return ResolveImageUrl(photo);
+        }
+
+        private static string ResolveImageUrl(string photo)
+        {
             if (string.IsNullOrWhiteSpace(photo)) return null;
-            if (photo.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return photo;
-            if (photo.StartsWith("~/", StringComparison.Ordinal)) photo = photo.Substring(2);
-            var fileName = System.IO.Path.GetFileName(photo);
-            var extension = System.IO.Path.GetExtension(fileName);
-            if (String.IsNullOrWhiteSpace(fileName) || !new[] { ".jpg", ".jpeg", ".png", ".webp" }.Contains(extension, StringComparer.OrdinalIgnoreCase)) return null;
-            var physical = HttpContext.Current == null ? null : HttpContext.Current.Server.MapPath("~/Uploads/" + fileName);
-            if (physical != null && !System.IO.File.Exists(physical)) return null;
-            return VirtualPathUtility.ToAbsolute("~/Uploads/" + fileName);
+            var value = photo.Trim();
+            if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return value;
+
+            value = value.Replace('\\', '/');
+            if (value.StartsWith("~/", StringComparison.Ordinal)) value = value.Substring(2);
+            if (value.StartsWith("/", StringComparison.Ordinal)) value = value.Substring(1);
+            if (value.StartsWith("wwwroot/", StringComparison.OrdinalIgnoreCase)) value = value.Substring("wwwroot/".Length);
+            else
+            {
+                var webRootIndex = value.IndexOf("wwwroot/", StringComparison.OrdinalIgnoreCase);
+                if (webRootIndex >= 0) value = value.Substring(webRootIndex + "wwwroot/".Length);
+                else if (value.Length > 2 && value[1] == ':')
+                {
+                    var uploadsIndex = value.IndexOf("uploads/", StringComparison.OrdinalIgnoreCase);
+                    if (uploadsIndex >= 0) value = value.Substring(uploadsIndex);
+                }
+            }
+            if (value.Length == 0) return null;
+            if (!value.Contains("/")) value = "Uploads/" + value;
+            var normalized = "/" + value.TrimStart('/');
+
+            var context = HttpContext.Current;
+            if (context != null)
+            {
+                var physical = TryMapPath(context, normalized);
+                if (physical != null && System.IO.File.Exists(physical)) return normalized;
+
+                var uploadFallback = "/Uploads/" + System.IO.Path.GetFileName(value);
+                physical = TryMapPath(context, uploadFallback);
+                if (physical != null && System.IO.File.Exists(physical)) return uploadFallback;
+                return null;
+            }
+
+            return VirtualPathUtility.ToAbsolute("~" + normalized);
+        }
+
+        private static string TryMapPath(HttpContext context, string virtualPath)
+        {
+            try { return context.Server.MapPath("~" + virtualPath); }
+            catch (HttpException) { return null; }
+            catch (ArgumentException) { return null; }
         }
 
         public static string FormatLocation(ItemLocationDocument location)

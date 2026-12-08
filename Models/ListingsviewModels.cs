@@ -34,6 +34,7 @@ namespace UniShare.Models
         public string CategoryLabel { get; set; }   // small text above the title, e.g. "Electronics & Gadgets"
         public string CategoryBadge { get; set; }   // badge on the image, e.g. "Electronics"
         public string ImageUrl { get; set; }
+        public List<string> ImageUrls { get; set; } = new List<string>();
         public string Condition { get; set; }       // e.g. "Like New"
         public decimal Price { get; set; }
         public int PerHours { get; set; } = 4;

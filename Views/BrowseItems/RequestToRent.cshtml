@@ -3,6 +3,7 @@
 @{
     ViewBag.Title = "Request to Rent";
     var image = Model.Gallery.Count > 0 ? Model.Gallery[0].ImageUrl : null;
+    var galleryImageUrls = Model.Gallery.Select(x => x.ImageUrl).ToList();
     var today = DateTime.Today;
 }
 @section Styles {
@@ -900,7 +901,7 @@
         <div class="rental-item-left">
             @if (!string.IsNullOrWhiteSpace(image))
             {
-                <img src="@image" alt="@Model.Name">
+                <img src="@image" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(galleryImageUrls)))" onerror="unishareImageError(this)" alt="@Model.Name">
             }
             else
             {

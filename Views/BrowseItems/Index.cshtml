@@ -186,7 +186,7 @@
 
             var CONDITIONS = ["Like New", "Good", "Fair", "Heavy Use"];
 
-            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.HourlyRate, 0), rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl })));
+            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.HourlyRate, 0), rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl, imgs = i.ImageUrls })));
 
             /* ===================== STATE ===================== */
             var initialCategory = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Request.QueryString["category"] ?? ""));
@@ -427,7 +427,7 @@
                 return '<div class="' + colClass + '">' +
                     '<article class="item-card">' +
                     '<div class="item-media">' +
-                    (i.img ? '<img src="' + esc(i.img) + '" alt="' + esc(i.name) + '" loading="lazy">' : '<div class="item-photo-empty" role="img" aria-label="No photo uploaded"><i class="bi bi-camera"></i><span>No photo uploaded</span></div>') +
+                    (i.img ? '<img src="' + esc(i.img) + '" data-photo-candidates="' + esc(JSON.stringify(i.imgs || [])) + '" onerror="unishareImageError(this)" alt="' + esc(i.name) + '" loading="lazy">' : '<div class="item-photo-empty" role="img" aria-label="No photo uploaded"><i class="bi bi-camera"></i><span>No photo uploaded</span></div>') +
                     '<span class="cond-pill">Condition: ' + esc(i.condition) + '</span>' +
                     (i.available ? '' : '<span class="rented-pill">Rented</span>') +
                     '</div>' +

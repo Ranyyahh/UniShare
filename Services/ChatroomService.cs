@@ -141,7 +141,7 @@ namespace UniShare.Services
                     ItemName = item == null ? "Rental item" : item.Name,
                     LastMessage = lastMessage, Time = RelativeTime(lastAt), Unread = unread,
                     ItemId = item == null ? "" : item.Id.ToString(),
-                    ItemImage = item == null || item.Photos == null || item.Photos.Count == 0 ? "" : MarketplaceService.ToImageUrl(item.Photos[0]),
+                    ItemImage = MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
                     ItemUrl = item == null ? "" : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.Id),
                     ItemPrice = item == null ? "" : FormatPrice(item),
                     RentalUrl = VirtualPathUtility.ToAbsolute("~/BorrowedItems")
@@ -195,9 +195,7 @@ namespace UniShare.Services
                 Initials = person == null ? "ST" : Initials(person),
                 ItemName = item == null ? "Rental item" : item.Name,
                 ItemId = item == null ? "" : item.Id.ToString(),
-                ItemImage = item == null || item.Photos == null || item.Photos.Count == 0
-                    ? ""
-                    : MarketplaceService.ToImageUrl(item.Photos[0]),
+                ItemImage = MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
                 ItemUrl = item == null
                     ? ""
                     : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.Id),

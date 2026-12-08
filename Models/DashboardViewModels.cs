@@ -44,6 +44,7 @@ namespace UniShare.Models
         public string ConditionBadgeClasses { get; set; } = "bg-slate-100 text-slate-700";
         public decimal PricePerHour { get; set; }
         public string ImageUrl { get; set; }
+        public List<string> ImageUrls { get; set; } = new List<string>();
         public string OwnerName { get; set; }
         public string OwnerCourse { get; set; }
     }

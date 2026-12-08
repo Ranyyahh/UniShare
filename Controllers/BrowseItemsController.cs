@@ -33,7 +33,8 @@ namespace UniShare.Controllers
                 var hourly = (decimal)RentalPricing.GetHourlyRate(details);
                 UserDocument owner;
                 var rating = ratingMap.ContainsKey(item.OwnerId) ? ratingMap[item.OwnerId] : null;
-                var photo = item.Photos != null && item.Photos.Count > 0 ? MarketplaceService.ToImageUrl(item.Photos[0]) : null;
+                var photos = MarketplaceService.GetListingImageUrls(item);
+                var photo = photos.FirstOrDefault();
                 return new ItemViewModel
                 {
                     ItemId = item.Id.ToString(),
@@ -43,6 +44,7 @@ namespace UniShare.Controllers
                     Condition = ToConditionLabel(item.Condition),
                     Campus = location.Campus,
                     ImageUrl = photo,
+                    ImageUrls = photos,
                     Availability = available ? "Available" : item.AvailabilityStatus,
                     IsAvailable = available,
                     HourlyRate = hourly,

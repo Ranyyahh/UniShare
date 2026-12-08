@@ -4,12 +4,22 @@
     Func<string, string> categoryIcon = name =>
     {
         var n = (name ?? "").ToLowerInvariant();
-        if (n.Contains("electronic")) { return "laptop"; }
-        if (n.Contains("book")) { return "book-open"; }
+        if (n.Contains("electronic") || n.Contains("calculator") || n.Contains("laptop") || n.Contains("phone") || n.Contains("gadget")) { return "laptop"; }
+        if (n.Contains("book") || n.Contains("textbook") || n.Contains("learning")) { return "book-open"; }
         if (n.Contains("suppl")) { return "pen-tool"; }
-        if (n.Contains("cloth") || n.Contains("uniform")) { return "shirt"; }
-        if (n.Contains("sport")) { return "dumbbell"; }
+        if (n.Contains("cloth") || n.Contains("uniform") || n.Contains("shirt") || n.Contains("wear")) { return "shirt"; }
+        if (n.Contains("sport") || n.Contains("recreation") || n.Contains("ball")) { return "dumbbell"; }
         return "package";
+    };
+    Func<string, string> categoryTint = name =>
+    {
+        var icon = categoryIcon(name);
+        if (icon == "laptop") { return "bg-sky-500/10 ring-sky-400/20 text-sky-300"; }
+        if (icon == "book-open") { return "bg-amber-500/10 ring-amber-400/20 text-amber-300"; }
+        if (icon == "pen-tool") { return "bg-emerald-500/10 ring-emerald-400/20 text-emerald-300"; }
+        if (icon == "shirt") { return "bg-rose-500/10 ring-rose-400/20 text-rose-300"; }
+        if (icon == "dumbbell") { return "bg-violet-500/10 ring-violet-400/20 text-violet-300"; }
+        return "bg-indigo-500/10 ring-indigo-400/20 text-indigo-300";
     };
 }
 
@@ -216,12 +226,12 @@
                         <div class="relative aspect-[16/10] w-full bg-[#1e293b] overflow-hidden border-b border-white/[0.07]">
                             @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
                             {
-                                <img src="@Url.Content(item.ImageUrl)" alt="@item.Name" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+                                <img src="@Url.Content(item.ImageUrl)" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(item.ImageUrls)))" onerror="unishareImageError(this)" alt="@item.Name" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                             }
                             else
                             {
                                 <div class="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-500 bg-[radial-gradient(circle_at_50%_35%,rgba(99,102,241,0.18),rgba(15,23,42,0.95)_70%)]">
-                                    <div class="w-11 h-11 rounded-xl bg-white/[0.04] ring-1 ring-inset ring-white/10 flex items-center justify-center"><i data-lucide="package" class="w-5 h-5 text-slate-400"></i></div>
+                                    <div class="w-11 h-11 rounded-xl bg-white/[0.04] ring-1 ring-inset ring-white/10 flex items-center justify-center"><i data-lucide="@(categoryIcon(item.Name + " " + item.Subtitle))" class="w-5 h-5 text-slate-400"></i></div>
                                     <span class="text-[11px] font-medium text-slate-500">No photo provided</span>
                                 </div>
                             }
@@ -261,11 +271,11 @@
                         <div class="flex items-start gap-3.5">
                             @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
                             {
-                                <img src="@Url.Content(item.ImageUrl)" alt="@item.Name" class="w-14 h-14 rounded-xl object-cover shrink-0 bg-[#1e293b] ring-1 ring-white/10" />
+                                <img src="@Url.Content(item.ImageUrl)" data-photo-candidates="@Html.Raw(System.Web.HttpUtility.HtmlAttributeEncode(System.Web.Helpers.Json.Encode(item.ImageUrls)))" onerror="unishareImageError(this)" alt="@item.Name" class="w-14 h-14 rounded-xl object-cover shrink-0 bg-[#1e293b] ring-1 ring-white/10" />
                             }
                             else
                             {
-                                <div class="w-14 h-14 rounded-xl shrink-0 bg-indigo-500/10 ring-1 ring-inset ring-indigo-400/20 flex items-center justify-center text-indigo-300"><i data-lucide="package" class="w-5 h-5"></i></div>
+                                <div class="w-14 h-14 rounded-xl shrink-0 ring-1 ring-inset flex items-center justify-center @(categoryTint(item.Name + " " + item.Subtitle))"><i data-lucide="@(categoryIcon(item.Name + " " + item.Subtitle))" class="w-5 h-5"></i></div>
                             }
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-center justify-between gap-2">
