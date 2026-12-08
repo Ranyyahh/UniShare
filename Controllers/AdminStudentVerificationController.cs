@@ -246,7 +246,7 @@ namespace UniShare.Controllers
 
                 var userResult = MongoDatabase.Users.UpdateOne(x => x.Id == application.UserId && x.Role == "STUDENT",
                     Builders<UserDocument>.Update.Set(x => x.VerificationStatus, decision)
-                        .Set(x => x.Status, decision == "APPROVED" ? "ACTIVE" : "PENDING")
+                        .Set(x => x.Status, decision == "APPROVED" ? "ACTIVE" : "REJECTED")
                         .Set(x => x.UpdatedAt, now));
                 if (userResult.MatchedCount != 1)
                 {

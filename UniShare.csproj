@@ -249,7 +249,6 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Content\admin-accountability.css" />
-    <Content Include="Content\admin-dashboard.css" />
     <Content Include="Content\admin-item-booking.css" />
     <Content Include="Content\admin-student-verification.css" />
     <Content Include="Content\bootstrap-theme.css" />
@@ -286,7 +285,6 @@
     <Content Include="fonts\glyphicons-halflings-regular.svg" />
     <Content Include="Global.asax" />
     <Content Include="mongocrypt.dll" />
-    <Content Include="Scripts\admin-dashboard.js" />
     <Content Include="Scripts\admin-reports-analytics.js" />
     <Content Include="Scripts\admin-item-booking.js" />
     <Content Include="Scripts\admin-student-verification.js" />
@@ -297,8 +295,6 @@
     <Content Include="Scripts\Design.md" />
     <Content Include="Content\fonts\InterVariable.ttf" />
     <Content Include="Content\fonts\PlusJakartaSans-Variable.ttf" />
-    <Content Include="Scripts\auth-forms.js" />
-    <Content Include="Scripts\availability.js" />
     <Content Include="Scripts\MyRentals.js" />
     <Content Include="Scripts\rental-request.js" />
     <Content Include="Scripts\jquery-3.5.0.js" />
@@ -320,15 +316,11 @@
     <Content Include="Views\Account\Login.cshtml" />
     <Content Include="Views\Account\AdminSettings.cshtml" />
     <Content Include="Views\Account\Register.cshtml" />
+    <Content Include="Views\Account\PendingApproval.cshtml" />
     <Content Include="Views\Account\Restricted.cshtml" />
     <Content Include="Views\Account\Settings.cshtml" />
     <Content Include="Views\Verification\Status.cshtml" />
     <Content Include="Views\Verification\Apply.cshtml" />
-    <Content Include="Views\Admin\DisputeReports.cshtml" />
-    <Content Include="Views\Admin\Index.cshtml" />
-    <Content Include="Views\Admin\ItemListings.cshtml" />
-    <Content Include="Views\Admin\ReportsAndAnalytics.cshtml" />
-    <Content Include="Views\Admin\StudentVerification.cshtml" />
     <Content Include="Views\BrowseItems\Index.cshtml" />
     <Content Include="Views\BrowseItems\ItemDetails.cshtml" />
     <Content Include="Views\BrowseItems\OwnerProfile.cshtml" />
@@ -341,8 +333,6 @@
     <Content Include="Views\Home\Contact.cshtml" />
     <Content Include="Views\Home\Index.cshtml" />
     <Content Include="Views\Homepage\Index.cshtml" />
-    <Content Include="Views\Homepage\_HomepageLayout.cshtml" />
-    <Content Include="Views\Home\Register.cshtml" />
     <Content Include="Views\Messages\Index.cshtml" />
     <Content Include="Views\MyListings\CreateListing.cshtml" />
     <Content Include="Views\MyListings\Created.cshtml" />
@@ -361,13 +351,9 @@
     <Content Include="Views\Notifications\Index.cshtml" />
     <Content Include="Views\SalesReport\Index.cshtml" />
     <Content Include="Views\Shared\Error.cshtml" />
-    <Content Include="Views\Shared\_Footer.cshtml" />
-    <Content Include="Views\Shared\_Header.cshtml" />
     <Content Include="Views\Shared\_AdminSidebar.cshtml" />
     <Content Include="Views\Shared\_Layout.cshtml" />
     <Content Include="Views\Shared\_AuthLayout.cshtml" />
-    <Content Include="Views\Shared\_AvailabilityModal.cshtml" />
-    <Content Include="Views\Index.cshtml" />
     <Content Include="Views\AdminDashboard\Index.cshtml" />
     <Content Include="Views\AdminItemBooking\Index.cshtml" />
     <Content Include="Views\AdminStudentVerification\Index.cshtml" />

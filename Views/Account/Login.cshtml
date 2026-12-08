@@ -11,14 +11,9 @@
     
     <div class="form-heading"><h1 id="page-title">Welcome back</h1></div>
     
-    @if (Request.QueryString["registered"] == "true")
+    @if (!String.IsNullOrWhiteSpace(ViewBag.AccountStatusMessage as string))
     {
-        <div class="auth-notice" role="status">
-            <div>
-                <strong>Account created successfully!</strong>
-                <small>Sign in below to check your student verification status.</small>
-            </div>
-        </div>
+        <div class="auth-alert error" role="alert">@ViewBag.AccountStatusMessage</div>
     }
 
     @using (Html.BeginForm("Login", "Account", new { ReturnUrl = ViewBag.ReturnUrl }, FormMethod.Post, new { @class = "auth-form login-form" }))

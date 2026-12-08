@@ -1,0 +1,16 @@
+@{
+    ViewBag.Title = "Account Under Review";
+    Layout = "~/Views/Shared/_AuthLayout.cshtml";
+}
+
+<main class="auth-card pending-approval-card" aria-labelledby="page-title">
+    <div class="pending-approval-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-2h2v2Zm0-4h-2V7h2v6Z" /></svg>
+    </div>
+    <span class="portal-badge"><span class="status-dot"></span> PENDING APPROVAL</span>
+    <h1 id="page-title">Your Account is Under Review</h1>
+    <p class="pending-approval-message">Your account has been successfully created and is currently being reviewed by the administrator. You will be able to access UniShare once your account has been approved.</p>
+    <div class="pending-approval-status" role="status"><span class="pending-status-dot"></span><strong>Pending Approval</strong></div>
+    <p class="pending-approval-thanks">Thank you for registering! Please wait for the administrator to verify your student information and uploaded documents.</p>
+    <a class="primary-button pending-login-button" href="@Url.Action("Login", "Account")">Return to Login</a>
+</main>

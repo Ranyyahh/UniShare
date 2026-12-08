@@ -38,14 +38,13 @@ namespace UniShare.Models
     {
         [Required(ErrorMessage = "Required"), StringLength(60)] public string FirstName { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(60)] public string LastName { get; set; }
-        [Required(ErrorMessage = "Required"), StringLength(40, MinimumLength = 3, ErrorMessage = "Min 3 chars")] public string Username { get; set; }
         [Required(ErrorMessage = "Required"), EmailAddress(ErrorMessage = "Invalid email"), StringLength(180)] public string SchoolEmail { get; set; }
-        [Required(ErrorMessage = "Required"), StringLength(100, MinimumLength = 8, ErrorMessage = "Min 8 chars"), DataType(DataType.Password)] public string Password { get; set; }
+        [Required(ErrorMessage = "Required"), StringLength(100, MinimumLength = 6, ErrorMessage = "Password must be at least 6 characters"), DataType(DataType.Password)] public string Password { get; set; }
         [Required(ErrorMessage = "Required"), Compare("Password", ErrorMessage = "Passwords don't match"), DataType(DataType.Password), Display(Name = "Confirm password")] public string ConfirmPassword { get; set; }
-        [Required(ErrorMessage = "Required"), StringLength(10)] public string Birthdate { get; set; }
-        [Required(ErrorMessage = "Required"), StringLength(30)] public string Phone { get; set; }
+        [Required(ErrorMessage = "Select your birthdate"), DataType(DataType.Date)] public DateTime? Birthdate { get; set; }
+        [Required(ErrorMessage = "Required"), RegularExpression(@"^\d{11}$", ErrorMessage = "Enter exactly 11 digits"), StringLength(11, MinimumLength = 11, ErrorMessage = "Enter exactly 11 digits")] public string Phone { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(40)] public string Section { get; set; }
-        [Required(ErrorMessage = "Required"), StringLength(40)] public string StudentIdNumber { get; set; }
+        [Required(ErrorMessage = "Required"), RegularExpression(@"^\d{2}-\d{4}$", ErrorMessage = "Use the format 00-0000"), StringLength(7, MinimumLength = 7, ErrorMessage = "Use the format 00-0000")] public string StudentIdNumber { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(80)] public string Program { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(40)] public string YearLevel { get; set; }
         [Required(ErrorMessage = "Document required")]

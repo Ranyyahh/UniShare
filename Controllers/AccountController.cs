@@ -15,7 +15,17 @@ namespace UniShare.Controllers
 {
     public class AccountController : Controller
     {
-        [HttpGet] public ActionResult Login(string returnUrl) { ViewBag.ReturnUrl = returnUrl; return View(); }
+        [HttpGet] public ActionResult Login(string returnUrl, string status)
+        {
+            ViewBag.ReturnUrl = returnUrl;
+            ViewBag.AccountStatusMessage = status == "pending" ? "Your account is still under administrator review." :
+                status == "rejected" ? "Your registration was not approved. Please contact UniShare administration for assistance." :
+                status == "deactivated" ? "This account has been deactivated. Please contact UniShare administration for assistance." : null;
+            return View();
+        }
+
+        [AllowAnonymous, HttpGet]
+        public ActionResult Pending() { return View("PendingApproval"); }
 
         [AllowAnonymous, HttpGet]
         public ActionResult Restricted() { return View(); }
@@ -62,9 +72,19 @@ namespace UniShare.Controllers
                     AdminAccountabilityService.IsUserRestricted(user.Id);
                     user = MongoDatabase.Users.Find(x => x.Id == user.Id).FirstOrDefault();
                 }
-                if (user == null || (user.Status != "ACTIVE" && user.Status != "PENDING") || String.IsNullOrEmpty(user.PasswordHash) || !PasswordHasher.Verify(model.Password, user.PasswordHash))
+                if (user == null || String.IsNullOrEmpty(user.PasswordHash) || !PasswordHasher.Verify(model.Password, user.PasswordHash))
                 {
                     ModelState.AddModelError("", "The email/username or password is incorrect.");
+                    return View(model);
+                }
+                var accountStatus = (user.Status ?? "").Trim().ToUpperInvariant();
+                if (accountStatus == "PENDING") return RedirectToAction("Pending");
+                if (accountStatus == "REJECTED") return RedirectToAction("Login", new { status = "rejected" });
+                if (accountStatus == "DEACTIVATED" || accountStatus == "INACTIVE" || accountStatus == "DISABLED")
+                    return RedirectToAction("Login", new { status = "deactivated" });
+                if (accountStatus != "ACTIVE")
+                {
+                    ModelState.AddModelError("", "This account cannot sign in. Please contact UniShare administration.");
                     return View(model);
                 }
                 Session["UserStatus"] = user.Status;
@@ -95,10 +115,16 @@ namespace UniShare.Controllers
             if (!email.EndsWith("@unishare.qcu.edu.ph") && !email.EndsWith("@qcu.edu.ph"))
                 ModelState.AddModelError("SchoolEmail", "Must be @qcu.edu.ph email");
 
-            var dateFormats = new[] { "dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "MM/dd/yyyy", "M/d/yyyy", "dd-MM-yyyy" };
-            DateTime birthdate;
-            if (!DateTime.TryParseExact((model.Birthdate ?? "").Trim(), dateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out birthdate) || birthdate.Date >= DateTime.Today)
-                ModelState.AddModelError("Birthdate", "Use dd/mm/yyyy");
+            var birthdate = model.Birthdate.HasValue ? model.Birthdate.Value.Date : DateTime.MinValue;
+            if (birthdate == DateTime.MinValue || birthdate > DateTime.Today)
+                ModelState.AddModelError("Birthdate", "Select a valid birthdate. Future dates are not allowed.");
+            if (!Regex.IsMatch(model.Phone ?? "", @"^[0-9]{11}$"))
+                ModelState.AddModelError("Phone", "Enter exactly 11 digits.");
+            if (!Regex.IsMatch(model.StudentIdNumber ?? "", @"^[0-9]{2}-[0-9]{4}$"))
+                ModelState.AddModelError("StudentIdNumber", "Use the format 00-0000.");
+            var allowedYearLevels = new[] { "1st Year", "2nd Year", "3rd Year", "4th Year", "Irregular" };
+            if (!allowedYearLevels.Contains(model.YearLevel))
+                ModelState.AddModelError("YearLevel", "Choose a valid year level.");
             ValidateDocument(model.StudentDocument, "StudentDocument");
             if (!ModelState.IsValid) return View(model);
 
@@ -123,7 +149,7 @@ namespace UniShare.Controllers
                 documentPath = SaveDocument(model.StudentDocument, userId, "student-doc");
                 MongoDatabase.Users.InsertOne(new UserDocument
                 {
-                    Id = userId, SchoolEmail = email, Username = model.Username.Trim(),
+                    Id = userId, SchoolEmail = email,
                     FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(), Birthdate = birthdate,
                     Phone = model.Phone.Trim(), Section = model.Section.Trim(), StudentIdNumber = model.StudentIdNumber.Trim(),
                     Program = model.Program.Trim(), YearLevel = model.YearLevel,
@@ -139,7 +165,7 @@ namespace UniShare.Controllers
                     SchoolIdPath = documentPath, RegistrationFormPath = documentPath, SubmittedDocument = documentPath,
                     Status = "PENDING", SubmittedAt = now
                 });
-                return RedirectToAction("Login", new { registered = true });
+                return RedirectToAction("Pending");
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is IOException)
             {

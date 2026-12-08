@@ -18,13 +18,23 @@ namespace UniShare.Services
             if (!ObjectId.TryParse(principal.Identity.Name, out userId)) return;
             try
             {
-                if (!AdminAccountabilityService.IsUserRestricted(userId))
+                if (AdminAccountabilityService.IsUserRestricted(userId))
                 {
-                    AccountController.RefreshUserSession(filterContext.HttpContext.Session, principal.Identity.Name);
+                    FormsAuthentication.SignOut();
+                    filterContext.Result = new RedirectToRouteResult(new RouteValueDictionary(new { controller = "Account", action = "Restricted" }));
                     return;
                 }
-                FormsAuthentication.SignOut();
-                filterContext.Result = new RedirectToRouteResult(new RouteValueDictionary(new { controller = "Account", action = "Restricted" }));
+                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                if (user == null) { FormsAuthentication.SignOut(); filterContext.Result = new HttpUnauthorizedResult(); return; }
+                var status = (user.Status ?? "").Trim().ToUpperInvariant();
+                if (status != "ACTIVE")
+                {
+                    FormsAuthentication.SignOut();
+                    var loginStatus = status == "PENDING" ? "pending" : status == "REJECTED" ? "rejected" : "deactivated";
+                    filterContext.Result = new RedirectToRouteResult(new RouteValueDictionary(new { controller = "Account", action = "Login", status = loginStatus }));
+                    return;
+                }
+                AccountController.RefreshUserSession(filterContext.HttpContext.Session, principal.Identity.Name);
             }
             catch (MongoException)
             {

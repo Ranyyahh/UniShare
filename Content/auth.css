@@ -461,6 +461,61 @@ body.auth-page {
     font: 700 24px var(--font-display);
 }
 
+.verification-card {
+    width: min(100%, 520px);
+    padding: 36px 40px 32px;
+}
+
+.pending-approval-card {
+    width: min(100%, 560px);
+    padding: 42px 44px 38px;
+    text-align: center;
+}
+
+.pending-approval-icon {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 18px;
+    border-radius: 20px;
+    color: #b45309;
+    background: #fef3c7;
+}
+
+.pending-approval-icon svg { width: 32px; height: 32px; fill: currentColor; }
+.pending-approval-card .portal-badge { margin-bottom: 18px; }
+.pending-approval-card h1 { margin: 0; font: 800 24px/1.3 var(--font-display); letter-spacing: -.4px; }
+.pending-approval-message { margin: 14px 0 20px; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.pending-approval-status { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 13px 16px; border: 1px solid #fcd34d; border-radius: 12px; color: #92400e; background: #fffbeb; }
+.pending-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; }
+.pending-approval-thanks { margin: 18px 0 22px; color: #475569; font-size: 13.5px; line-height: 1.65; }
+.pending-login-button { text-align: center; text-decoration: none; }
+
+.verification-status h1 {
+    text-align: center;
+}
+
+.verification-intro {
+    margin: 10px 0 22px;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+    text-align: center;
+}
+
+.verification-status .portal-badge { margin-bottom: 18px; }
+.verification-status .status-panel { margin: 0 0 18px; }
+.verification-status .status-panel p { margin: 8px 0 0; line-height: 1.6; }
+.verification-status .status-link { margin-top: 2px; text-align: center; }
+.verification-status .status-date { margin: 16px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
+.verification-footer { margin-top: 16px; }
+
+@media (max-width: 640px) {
+    .verification-card { padding: 28px 22px 24px; }
+    .pending-approval-card { padding: 30px 22px 26px; }
+}
+
 .status-panel {
     margin: 16px 0;
     padding: 18px;
