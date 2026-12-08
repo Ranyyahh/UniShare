@@ -1002,7 +1002,7 @@ namespace UniShare.Services
         {
             submittedAt = DateTime.UtcNow;
             var trimmed = (statement ?? "").Trim();
-            if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length > 1000) return false;
+            if (String.IsNullOrWhiteSpace(trimmed) || trimmed.Length > 1000) return false;
 
             ObjectId id;
             if (!ObjectId.TryParse(recordId, out id)) return false;

@@ -103,7 +103,8 @@ $(document).ready(function () {
         var btn = this;
         var decision = $(btn).attr("data-dm-decision") || "";
         if (decision === "RESOLVED") {
-            var ruling = ($("#dmAdjudicationInput").val() || "").trim();
+            var ruling = $("#dmAdjudicationInput").val() || "";
+            ruling = ruling.trim();
             if (!ruling) {
                 e.preventDefault();
                 if (window.UniShareUI && window.UniShareUI.toast) {
