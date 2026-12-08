@@ -1,0 +1,82 @@
+<div class="auth-logo-showcase" data-logo-showcase>
+    <div class="logo-stage">
+        <!-- Deep ambient chromatic aura -->
+        <div class="logo-aura logo-aura--cyan"></div>
+        <div class="logo-aura logo-aura--violet"></div>
+        <div class="logo-aura logo-aura--magenta"></div>
+
+        <!-- Precision orbital rings -->
+        <div class="logo-orbit logo-orbit--outer">
+            <span class="orbit-node orbit-node--cyan"></span>
+            <span class="orbit-node orbit-node--magenta"></span>
+        </div>
+        <div class="logo-orbit logo-orbit--conic"></div>
+        <div class="logo-orbit logo-orbit--inner"></div>
+
+        <!-- Elevated 3D Emblem Pedestal -->
+        <div class="logo-pedestal" data-logo-tilt>
+            <div class="logo-rim-glow"></div>
+            <div class="logo-emblem-frame">
+                <img class="logo-emblem-img"
+                     src="@Url.Content("~/Content/images/unishare-logo-mark.png")"
+                     alt="UniShare Logo"
+                     width="220"
+                     height="220" />
+                <div class="logo-specular-sweep"></div>
+            </div>
+            <div class="logo-floor-shadow"></div>
+        </div>
+    </div>
+
+    <!-- Editorial Brand Lockup -->
+    <div class="logo-lockup">
+        <div class="logo-wordmark">
+            Uni<span>Share</span>
+        </div>
+        <div class="logo-divider"></div>
+        <p class="logo-eyebrow">QUEZON CITY UNIVERSITY &middot; CAMPUS EXCHANGE</p>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var stage = document.querySelector('[data-logo-showcase]');
+        var pedestal = document.querySelector('[data-logo-tilt]');
+        if (!stage || !pedestal) return;
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        var rafId = null;
+        var targetX = 0;
+        var targetY = 0;
+        var currentX = 0;
+        var currentY = 0;
+
+        function animateTilt() {
+            currentX += (targetX - currentX) * 0.08;
+            currentY += (targetY - currentY) * 0.08;
+            pedestal.style.setProperty('--tilt-x', currentX.toFixed(2) + 'deg');
+            pedestal.style.setProperty('--tilt-y', currentY.toFixed(2) + 'deg');
+
+            if (Math.abs(targetX - currentX) > 0.02 || Math.abs(targetY - currentY) > 0.02) {
+                rafId = window.requestAnimationFrame(animateTilt);
+            } else {
+                rafId = null;
+            }
+        }
+
+        stage.addEventListener('mousemove', function (e) {
+            var rect = stage.getBoundingClientRect();
+            var nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            var ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+            targetY = nx * 9;
+            targetX = -ny * 9;
+            if (!rafId) rafId = window.requestAnimationFrame(animateTilt);
+        });
+
+        stage.addEventListener('mouseleave', function () {
+            targetX = 0;
+            targetY = 0;
+            if (!rafId) rafId = window.requestAnimationFrame(animateTilt);
+        });
+    })();
+</script>

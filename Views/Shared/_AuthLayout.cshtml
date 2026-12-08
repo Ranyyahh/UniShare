@@ -14,6 +14,7 @@
     @if (showAnimatedAuthVisual)
     {
         <link rel="stylesheet" href="@Url.Content("~/Content/css/hero-visual.css")" />
+        <link rel="stylesheet" href="@(Url.Content("~/Content/css/auth-logo-showcase.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/css/auth-logo-showcase.css")).Ticks)" />
     }
     <link rel="stylesheet" href="@(Url.Content("~/Content/auth.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/auth.css")).Ticks)" />
     <link rel="stylesheet" href="@(Url.Content("~/Content/ui-system.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/ui-system.css")).Ticks)" />
@@ -28,7 +29,7 @@
         @if (showAnimatedAuthVisual)
         {
             <aside class="auth-visual" aria-hidden="true">
-                @Html.Partial("_HeroVisual")
+                @Html.Partial("_AuthLogoShowcase")
             </aside>
         }
         @RenderBody()

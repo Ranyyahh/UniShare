@@ -263,9 +263,11 @@
     <Content Include="Content\bootstrap.css" />
     <Content Include="Content\bootstrap.min.css" />
     <Content Include="Content\css\glyphicons.css" />
+    <Content Include="Content\css\auth-logo-showcase.css" />
     <Content Include="Content\css\hero-visual.css" />
     <Content Include="Content\css\homepage.css" />
     <Content Include="Content\engineering-mechanics-statics.jpg" />
+    <Content Include="Content\images\unishare-logo-mark.png" />
     <Content Include="Content\images\unishare-logo-text.svg" />
     <Content Include="Content\images\unishare-logo.svg" />
     <Content Include="Content\Site.css" />
@@ -371,6 +373,7 @@
     <Content Include="Views\Shared\_AdminSidebar.cshtml" />
     <Content Include="Views\Shared\_Layout.cshtml" />
     <Content Include="Views\Shared\_AuthLayout.cshtml" />
+    <Content Include="Views\Shared\_AuthLogoShowcase.cshtml" />
     <Content Include="Views\Shared\_HeroVisual.cshtml" />
     <Content Include="Views\AdminDashboard\Index.cshtml" />
     <Content Include="Views\AdminItemBooking\Index.cshtml" />

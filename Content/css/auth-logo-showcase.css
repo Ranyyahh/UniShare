@@ -1,0 +1,392 @@
+/* Luxury Animated Logo Showcase for Login & Sign Up */
+.auth-logo-showcase {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    padding: 28px 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    user-select: none;
+    perspective: 1100px;
+}
+
+.logo-stage {
+    position: relative;
+    width: clamp(300px, 34vw, 430px);
+    height: clamp(300px, 34vw, 430px);
+    display: grid;
+    place-items: center;
+}
+
+/* Multi-layered Chromatic Ambient Aura */
+.logo-aura {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    filter: blur(56px);
+    will-change: transform, opacity;
+}
+
+.logo-aura--cyan {
+    width: 62%;
+    height: 62%;
+    top: 10%;
+    left: 6%;
+    background: radial-gradient(circle, rgba(56, 189, 248, 0.34) 0%, transparent 70%);
+    animation: auraDriftCyan 8s ease-in-out infinite alternate;
+}
+
+.logo-aura--violet {
+    width: 72%;
+    height: 72%;
+    background: radial-gradient(circle, rgba(99, 102, 241, 0.32) 0%, transparent 68%);
+    animation: auraPulse 6s ease-in-out infinite;
+}
+
+.logo-aura--magenta {
+    width: 60%;
+    height: 60%;
+    right: 6%;
+    bottom: 10%;
+    background: radial-gradient(circle, rgba(236, 72, 153, 0.30) 0%, transparent 70%);
+    animation: auraDriftMagenta 9s ease-in-out infinite alternate;
+}
+
+/* Precision Orbital Rings */
+.logo-orbit {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+}
+
+.logo-orbit--outer {
+    width: 94%;
+    height: 94%;
+    border: 1px dashed rgba(148, 163, 184, 0.22);
+    animation: orbitSpin 44s linear infinite;
+}
+
+.logo-orbit--conic {
+    width: 80%;
+    height: 80%;
+    padding: 1.5px;
+    background: conic-gradient(
+        from 0deg,
+        rgba(56, 189, 248, 0.72) 0deg,
+        rgba(99, 102, 241, 0.45) 75deg,
+        transparent 150deg,
+        transparent 230deg,
+        rgba(236, 72, 153, 0.65) 305deg,
+        rgba(56, 189, 248, 0.72) 360deg
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    opacity: 0.78;
+    animation: orbitSpinReverse 18s linear infinite;
+}
+
+.logo-orbit--inner {
+    width: 66%;
+    height: 66%;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow:
+        inset 0 0 36px rgba(99, 102, 241, 0.12),
+        0 0 36px rgba(56, 189, 248, 0.08);
+    animation: innerBreath 5.5s ease-in-out infinite;
+}
+
+/* Orbiting luminous accent nodes */
+.orbit-node {
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.orbit-node--cyan {
+    top: -4.5px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #38bdf8;
+    box-shadow: 0 0 14px 3px rgba(56, 189, 248, 0.75);
+}
+
+.orbit-node--magenta {
+    bottom: -4.5px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #ec4899;
+    box-shadow: 0 0 14px 3px rgba(236, 72, 153, 0.75);
+}
+
+/* 3D Elevated Pedestal */
+.logo-pedestal {
+    --tilt-x: 0deg;
+    --tilt-y: 0deg;
+    position: relative;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    transform-style: preserve-3d;
+    transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+    transition: transform 0.2s ease-out;
+    animation: luxuryLevitate 6.5s ease-in-out infinite;
+}
+
+.logo-rim-glow {
+    position: absolute;
+    inset: -12px;
+    border-radius: 56px;
+    background: conic-gradient(
+        from 140deg,
+        rgba(56, 189, 248, 0.45),
+        rgba(99, 102, 241, 0.25),
+        rgba(236, 72, 153, 0.45),
+        rgba(56, 189, 248, 0.45)
+    );
+    filter: blur(22px);
+    opacity: 0.6;
+    animation: rimBreath 5s ease-in-out infinite;
+    z-index: -1;
+}
+
+.logo-emblem-frame {
+    position: relative;
+    width: clamp(188px, 21vw, 242px);
+    height: clamp(188px, 21vw, 242px);
+    border-radius: 24.5%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: #131c2e;
+    box-shadow:
+        0 30px 65px -12px rgba(2, 6, 23, 0.9),
+        0 12px 28px -8px rgba(79, 70, 229, 0.35),
+        0 0 0 1px rgba(255, 255, 255, 0.14),
+        inset 0 1px 1px rgba(255, 255, 255, 0.22);
+    transition: box-shadow 0.35s ease, transform 0.35s ease;
+}
+
+.auth-logo-showcase:hover .logo-emblem-frame {
+    box-shadow:
+        0 36px 75px -10px rgba(2, 6, 23, 0.95),
+        0 18px 42px -6px rgba(99, 102, 241, 0.48),
+        0 0 0 1px rgba(199, 210, 254, 0.28),
+        inset 0 1px 2px rgba(255, 255, 255, 0.35);
+}
+
+.logo-emblem-img {
+    width: 117.4%;
+    height: 117.4%;
+    object-fit: contain;
+    display: block;
+    filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.35));
+    transform: translateZ(20px);
+}
+
+/* Specular Light Sweep */
+.logo-specular-sweep {
+    position: absolute;
+    inset: -30%;
+    background: linear-gradient(
+        112deg,
+        transparent 35%,
+        rgba(255, 255, 255, 0.06) 44%,
+        rgba(255, 255, 255, 0.26) 50%,
+        rgba(255, 255, 255, 0.06) 56%,
+        transparent 65%
+    );
+    transform: translateX(-115%) rotate(8deg);
+    animation: specularSweep 5.5s cubic-bezier(0.25, 0.8, 0.25, 1) infinite;
+    pointer-events: none;
+}
+
+/* Grounded Contact Shadow */
+.logo-floor-shadow {
+    position: absolute;
+    bottom: -44px;
+    width: 68%;
+    height: 22px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(2, 6, 23, 0.85) 0%, transparent 72%);
+    filter: blur(8px);
+    animation: shadowBreath 6.5s ease-in-out infinite;
+    pointer-events: none;
+}
+
+/* Editorial Brand Lockup */
+.logo-lockup {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+}
+
+.logo-wordmark {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: clamp(32px, 3.2vw, 42px);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: #f8fafc;
+    text-shadow: 0 8px 28px rgba(15, 23, 42, 0.65);
+}
+
+.logo-wordmark span {
+    background: linear-gradient(120deg, #38bdf8 0%, #818cf8 52%, #ec4899 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: gradientShimmer 7s ease-in-out infinite;
+}
+
+.logo-divider {
+    width: 72px;
+    height: 1.5px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.65), rgba(236, 72, 153, 0.65), transparent);
+}
+
+.logo-eyebrow {
+    margin: 0;
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    color: #94a3b8;
+}
+
+/* Keyframes */
+@keyframes luxuryLevitate {
+    0%, 100% {
+        transform: translateY(0px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+    }
+    50% {
+        transform: translateY(-13px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+    }
+}
+
+@keyframes shadowBreath {
+    0%, 100% {
+        transform: scale(1);
+        opacity: 0.85;
+    }
+    50% {
+        transform: scale(0.84);
+        opacity: 0.45;
+    }
+}
+
+@keyframes orbitSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes orbitSpinReverse {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+}
+
+@keyframes innerBreath {
+    0%, 100% {
+        transform: scale(1);
+        opacity: 0.7;
+    }
+    50% {
+        transform: scale(1.035);
+        opacity: 1;
+    }
+}
+
+@keyframes rimBreath {
+    0%, 100% {
+        opacity: 0.5;
+        transform: scale(0.98);
+    }
+    50% {
+        opacity: 0.82;
+        transform: scale(1.03);
+    }
+}
+
+@keyframes specularSweep {
+    0%, 45% {
+        transform: translateX(-115%) rotate(8deg);
+    }
+    72%, 100% {
+        transform: translateX(125%) rotate(8deg);
+    }
+}
+
+@keyframes auraDriftCyan {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(16px, 12px) scale(1.1); }
+}
+
+@keyframes auraDriftMagenta {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(-16px, -12px) scale(1.12); }
+}
+
+@keyframes auraPulse {
+    0%, 100% { opacity: 0.72; transform: scale(0.96); }
+    50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes gradientShimmer {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+}
+
+/* Responsive adjustments */
+@media (max-width: 1024px) {
+    .auth-logo-showcase {
+        padding: 12px 10px 24px;
+        gap: 20px;
+    }
+
+    .logo-stage {
+        width: 280px;
+        height: 280px;
+    }
+
+    .logo-emblem-frame {
+        width: 172px;
+        height: 172px;
+    }
+}
+
+@media (max-width: 640px) {
+    .logo-stage {
+        width: 240px;
+        height: 240px;
+    }
+
+    .logo-emblem-frame {
+        width: 150px;
+        height: 150px;
+    }
+
+    .logo-eyebrow {
+        font-size: 10px;
+        letter-spacing: 0.18em;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .logo-aura,
+    .logo-orbit,
+    .logo-pedestal,
+    .logo-rim-glow,
+    .logo-specular-sweep,
+    .logo-floor-shadow,
+    .logo-wordmark span {
+        animation: none !important;
+    }
+}

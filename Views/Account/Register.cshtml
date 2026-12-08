@@ -58,7 +58,7 @@
                     @Html.ValidationMessageFor(x => x.Phone, "", new { @class = "field-error" })
                 </div>
                 <div class="input-wrap">
-                    @Html.TextBoxFor(x => x.Phone, new { type = "tel", autocomplete = "tel", placeholder = "09123456789", inputmode = "numeric", pattern = @"\d{11}", maxlength = "11", minlength = "11", required = "required", title = "Enter exactly 11 digits" })
+                    @Html.TextBoxFor(x => x.Phone, new { type = "tel", autocomplete = "tel", placeholder = "+639123456789", inputmode = "numeric", pattern = @"\+63\d{10}", maxlength = "13", minlength = "13", required = "required", title = "Enter +63 followed by 10 digits (e.g. +639123456789)" })
                 </div>
             </div>
         </div>
@@ -79,7 +79,17 @@
                     @Html.ValidationMessageFor(x => x.Program, "", new { @class = "field-error" })
                 </div>
                 <div class="input-wrap">
-                    @Html.TextBoxFor(x => x.Program, new { placeholder = "e.g. BSIT, BSCS, BSA", required = "required" })
+                    @Html.DropDownListFor(x => x.Program, new[] {
+                        new SelectListItem { Text = "Choose program / course", Value = "" },
+                        new SelectListItem { Text = "BSA", Value = "BSA" },
+                        new SelectListItem { Text = "BSIT", Value = "BSIT" },
+                        new SelectListItem { Text = "BSECE", Value = "BSECE" },
+                        new SelectListItem { Text = "BSIE", Value = "BSIE" },
+                        new SelectListItem { Text = "BSCpE", Value = "BSCpE" },
+                        new SelectListItem { Text = "BSIS", Value = "BSIS" },
+                        new SelectListItem { Text = "BECEd", Value = "BECEd" },
+                        new SelectListItem { Text = "BSEntrep", Value = "BSEntrep" }
+                    }, new { required = "required" })
                 </div>
             </div>
         </div>
@@ -107,7 +117,7 @@
                     @Html.ValidationMessageFor(x => x.Section, "", new { @class = "field-error" })
                 </div>
                 <div class="input-wrap">
-                    @Html.TextBoxFor(x => x.Section, new { placeholder = "e.g. SBIT-3D, BSIT-3C", required = "required" })
+                    @Html.TextBoxFor(x => x.Section, new { placeholder = "SBIT-3D", pattern = @"[A-Za-z]{2,8}-\d[A-Za-z]", maxlength = "11", required = "required", title = "Use the format SBIT-3D" })
                 </div>
             </div>
         </div>
@@ -176,8 +186,73 @@
             var fileNameSpan = document.querySelector('[data-file-name]');
             var phoneInput = document.getElementById('Phone');
             if (phoneInput) {
+                var normalizePhone = function (raw) {
+                    if (!raw || raw === '+' || raw === '+6') {
+                        return '+63';
+                    }
+                    var digits;
+                    if (raw.indexOf('+63') === 0) {
+                        digits = raw.slice(3).replace(/[^0-9]/g, '');
+                        if (digits.charAt(0) === '0' && digits.length > 10) {
+                            digits = digits.slice(1);
+                        }
+                        return '+63' + digits.slice(0, 10);
+                    }
+                    if (raw.indexOf('63') === 0) {
+                        digits = raw.slice(2).replace(/[^0-9]/g, '');
+                        return '+63' + digits.slice(0, 10);
+                    }
+                    if (raw.charAt(0) === '0') {
+                        digits = raw.slice(1).replace(/[^0-9]/g, '');
+                        return '+63' + digits.slice(0, 10);
+                    }
+                    digits = raw.replace(/[^0-9]/g, '');
+                    return '+63' + digits.slice(0, 10);
+                };
+
+                phoneInput.value = normalizePhone(phoneInput.value);
+
+                phoneInput.addEventListener('keydown', function (e) {
+                    var start = this.selectionStart || 0;
+                    var end = this.selectionEnd || 0;
+                    if (e.key === 'Backspace' && start <= 3 && end <= 3) {
+                        e.preventDefault();
+                    } else if (e.key === 'Delete' && start < 3 && start === end) {
+                        e.preventDefault();
+                    }
+                });
+
+                phoneInput.addEventListener('focus', function () {
+                    if (!this.value || this.value.indexOf('+63') !== 0) {
+                        this.value = normalizePhone(this.value);
+                    }
+                    var val = this.value;
+                    if ((this.selectionStart || 0) < 3 && this.selectionStart === this.selectionEnd) {
+                        setTimeout(function () {
+                            phoneInput.setSelectionRange(val.length, val.length);
+                        }, 0);
+                    }
+                });
+
                 phoneInput.addEventListener('input', function () {
-                    this.value = this.value.replace(/[^0-9]/g, '').slice(0, 11);
+                    this.value = normalizePhone(this.value);
+                });
+            }
+            var sectionInput = document.getElementById('Section');
+            if (sectionInput) {
+                sectionInput.addEventListener('input', function () {
+                    var clean = this.value.toUpperCase().replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/^[^A-Z]+/, '');
+                    var match = clean.match(/^([A-Z]{2,8})(-?)([0-9])([A-Z]?)/);
+                    if (match) {
+                        this.value = match[1] + '-' + match[3] + match[4];
+                    } else {
+                        var prefixMatch = clean.match(/^([A-Z]{1,8})(-?)/);
+                        if (prefixMatch) {
+                            this.value = prefixMatch[1].length >= 2 ? prefixMatch[1] + prefixMatch[2] : prefixMatch[1];
+                        } else {
+                            this.value = '';
+                        }
+                    }
                 });
             }
             var studentIdInput = document.getElementById('StudentIdNumber');

@@ -106,7 +106,7 @@ namespace UniShare.Controllers
             }
         }
 
-        [HttpGet] public ActionResult Register() { return View(new RegisterViewModel()); }
+        [HttpGet] public ActionResult Register() { return View(new RegisterViewModel { Phone = "+63" }); }
 
         [HttpPost, ValidateAntiForgeryToken]
         public ActionResult Register(RegisterViewModel model)
@@ -118,13 +118,20 @@ namespace UniShare.Controllers
             var birthdate = model.Birthdate.HasValue ? model.Birthdate.Value.Date : DateTime.MinValue;
             if (birthdate == DateTime.MinValue || birthdate > DateTime.Today)
                 ModelState.AddModelError("Birthdate", "Select a valid birthdate. Future dates are not allowed.");
-            if (!Regex.IsMatch(model.Phone ?? "", @"^[0-9]{11}$"))
-                ModelState.AddModelError("Phone", "Enter exactly 11 digits.");
+            var phone = (model.Phone ?? "").Trim();
+            if (!Regex.IsMatch(phone, @"^\+63[0-9]{10}$"))
+                ModelState.AddModelError("Phone", "Enter +63 followed by 10 digits.");
             if (!Regex.IsMatch(model.StudentIdNumber ?? "", @"^[0-9]{2}-[0-9]{4}$"))
                 ModelState.AddModelError("StudentIdNumber", "Use the format 00-0000.");
+            var allowedPrograms = new[] { "BSA", "BSIT", "BSECE", "BSIE", "BSCpE", "BSIS", "BECEd", "BSEntrep" };
+            if (!allowedPrograms.Contains(model.Program))
+                ModelState.AddModelError("Program", "Choose a valid program / course.");
             var allowedYearLevels = new[] { "1st Year", "2nd Year", "3rd Year", "4th Year", "Irregular" };
             if (!allowedYearLevels.Contains(model.YearLevel))
                 ModelState.AddModelError("YearLevel", "Choose a valid year level.");
+            var section = (model.Section ?? "").Trim().ToUpperInvariant();
+            if (!Regex.IsMatch(section, @"^[A-Z]{2,8}-[0-9][A-Z]$"))
+                ModelState.AddModelError("Section", "Use the format SBIT-3D.");
             ValidateDocument(model.StudentDocument, "StudentDocument");
             if (!ModelState.IsValid) return View(model);
 
@@ -151,7 +158,7 @@ namespace UniShare.Controllers
                 {
                     Id = userId, SchoolEmail = email,
                     FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(), Birthdate = birthdate,
-                    Phone = model.Phone.Trim(), Section = model.Section.Trim(), StudentIdNumber = model.StudentIdNumber.Trim(),
+                    Phone = phone, Section = section, StudentIdNumber = model.StudentIdNumber.Trim(),
                     Program = model.Program.Trim(), YearLevel = model.YearLevel,
                     SchoolIdPhoto = documentPath, RegistrationForm = documentPath,
                     Role = "STUDENT", Status = "PENDING", PasswordHash = PasswordHasher.Hash(model.Password),

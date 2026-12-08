@@ -51,8 +51,8 @@ namespace UniShare.Models
         [Required(ErrorMessage = "Required"), StringLength(100, MinimumLength = 6, ErrorMessage = "Password must be at least 6 characters"), DataType(DataType.Password)] public string Password { get; set; }
         [Required(ErrorMessage = "Required"), Compare("Password", ErrorMessage = "Passwords don't match"), DataType(DataType.Password), Display(Name = "Confirm password")] public string ConfirmPassword { get; set; }
         [Required(ErrorMessage = "Select your birthdate"), DataType(DataType.Date)] public DateTime? Birthdate { get; set; }
-        [Required(ErrorMessage = "Required"), RegularExpression(@"^\d{11}$", ErrorMessage = "Enter exactly 11 digits"), StringLength(11, MinimumLength = 11, ErrorMessage = "Enter exactly 11 digits")] public string Phone { get; set; }
-        [Required(ErrorMessage = "Required"), StringLength(40)] public string Section { get; set; }
+        [Required(ErrorMessage = "Required"), RegularExpression(@"^\+63\d{10}$", ErrorMessage = "Enter +63 followed by 10 digits"), StringLength(13, MinimumLength = 13, ErrorMessage = "Enter +63 followed by 10 digits")] public string Phone { get; set; }
+        [Required(ErrorMessage = "Required"), RegularExpression(@"^[A-Za-z]{2,8}-\d[A-Za-z]$", ErrorMessage = "Use the format SBIT-3D"), StringLength(20)] public string Section { get; set; }
         [Required(ErrorMessage = "Required"), RegularExpression(@"^\d{2}-\d{4}$", ErrorMessage = "Use the format 00-0000"), StringLength(7, MinimumLength = 7, ErrorMessage = "Use the format 00-0000")] public string StudentIdNumber { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(80)] public string Program { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(40)] public string YearLevel { get; set; }
