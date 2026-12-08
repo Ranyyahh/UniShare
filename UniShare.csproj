@@ -250,6 +250,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Content\admin-accountability.css" />
+    <Content Include="Content\admin-noshow.css" />
     <Content Include="Content\admin-dashboard.css" />
     <Content Include="Content\admin-item-booking.css" />
     <Content Include="Content\admin-student-verification.css" />
@@ -291,6 +292,7 @@
     <Content Include="Global.asax" />
     <Content Include="mongocrypt.dll" />
     <Content Include="Scripts\admin-dashboard.js" />
+    <Content Include="Scripts\admin-noshow.js" />
     <Content Include="Scripts\admin-reports-analytics.js" />
     <Content Include="Scripts\admin-item-booking.js" />
     <Content Include="Scripts\admin-student-verification.js" />

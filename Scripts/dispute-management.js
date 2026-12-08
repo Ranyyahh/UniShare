@@ -1,48 +1,40 @@
 /* ==========================================================================
-   UniShare - Dispute Management Script (Full-Width Table & Centered Modal)
+   UniShare - Dispute Management Script (Tabs, Priority Filter, Copy Ref & Drawer)
    ========================================================================== */
 
 $(document).ready(function () {
     var isAjaxLoading = false;
 
-    // Helper: Close Modal Function
     function closeModal() {
-        $("#modalOverlay").fadeOut(200);
-        $("#modalContent").fadeOut(200, function () {
+        $("#modalOverlay").fadeOut(180);
+        $("#modalContent").fadeOut(180, function () {
             $(this).empty();
         });
         $(".clickable-row").removeClass("selected");
+        document.body.style.overflow = "";
         isAjaxLoading = false;
     }
 
-    // 1. Row Click Event: Opens Centered Modal Form with Blur Overlay
-    $(document).on("click", ".clickable-row", function (e) {
-        // Prevent concurrent or duplicate AJAX requests
-        if (isAjaxLoading) {
-            return;
-        }
-
-        var $row = $(this);
+    function openDrawerForRow($row) {
+        if (isAjaxLoading || !$row || !$row.length) return;
         var disputeId = $row.data("id");
+        if (!disputeId) return;
 
         $(".clickable-row").removeClass("selected");
         $row.addClass("selected");
-
         isAjaxLoading = true;
+        document.body.style.overflow = "hidden";
 
-        // Show loading state inside the centered modal container
         $("#modalContent").html(
             '<div class="modal-loading">' +
             '    <div class="loading-spinner"></div>' +
-            '    <p class="loading-text">Loading dispute dossier...</p>' +
+            '    <p class="loading-text">Loading case adjudication dossier...</p>' +
             '</div>'
         );
 
-        // Display modal overlay with blur and content container
-        $("#modalOverlay").fadeIn(200);
-        $("#modalContent").fadeIn(200);
+        $("#modalOverlay").fadeIn(180);
+        $("#modalContent").fadeIn(180);
 
-        // Fetch dossier details via AJAX
         $.ajax({
             url: '/DisputeManagement/GetDisputeDetails',
             type: 'GET',
@@ -54,16 +46,70 @@ $(document).ready(function () {
             error: function () {
                 $("#modalContent").html(
                     '<div class="modal-error">' +
-                    '    <p class="error-text">Failed to load incident details. Please try again.</p>' +
-                    '    <button type="button" class="btn btn-default" id="btnCloseModal">Close</button>' +
+                    '    <p style="margin:0 0 12px;font-weight:600;">Failed to load dispute dossier. Please try again.</p>' +
+                    '    <button type="button" class="dm-btn dm-btn--secondary" id="btnCloseModal">Close</button>' +
                     '</div>'
                 );
                 isAjaxLoading = false;
             }
         });
+    }
+
+    // 1. Row Click & Review Case Button
+    $(document).on("click", ".clickable-row", function (e) {
+        if ($(e.target).closest(".dm-copy-chip").length) return;
+        openDrawerForRow($(this));
     });
 
-    // 2. Close Modal Events (Close Button, Overlay Click, and ESC Key)
+    // 2. Click-to-Copy Short Dispute Ref
+    $(document).on("click", ".dm-copy-chip", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $chip = $(this);
+        var refText = $chip.attr("data-copy-id") || "";
+        if (!refText) return;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(refText).catch(function () { });
+        }
+        var $label = $chip.find("span").first();
+        var orig = $label.text();
+        $chip.addClass("is-copied");
+        $label.text("Copied!");
+        setTimeout(function () {
+            $chip.removeClass("is-copied");
+            $label.text(orig);
+        }, 1300);
+    });
+
+    // 3. Drawer Outcome Quick Chips & Restriction Toggle
+    $(document).on("click", ".dm-outcome-chip", function () {
+        var $chip = $(this);
+        var outcomeText = $chip.attr("data-dm-outcome") || "";
+        $(".dm-outcome-chip").removeClass("is-selected");
+        $chip.addClass("is-selected");
+
+        var $notes = $("#adminDisputeNotes");
+        if ($notes.length && outcomeText) {
+            var current = ($notes.val() || "").replace(/^\[Adjudication:[^\]]*\]\s*/i, "");
+            $notes.val("[Adjudication: " + outcomeText + "]" + (current ? "\n" + current : ""));
+            $notes.focus();
+        }
+    });
+
+    $(document).on("click", "#btnToggleRestrictBox", function () {
+        var $box = $("#dmRestrictBox");
+        if ($box.length) {
+            $box.slideToggle(160);
+        }
+    });
+
+    $(document).on("change", "#dmRestrictType", function () {
+        var isTemp = $(this).val() === "TEMPORARY_SUSPENSION";
+        $("#dmRestrictDays").prop("required", isTemp);
+    });
+
+    // 4. Close Drawer Events
     $(document).on("click", "#btnCloseModal", function (e) {
         e.preventDefault();
         closeModal();
@@ -75,28 +121,39 @@ $(document).ready(function () {
     });
 
     $(document).on("keydown", function (e) {
-        if (e.key === "Escape" || e.keyCode === 27) {
-            if ($("#modalOverlay").is(":visible")) {
-                closeModal();
-            }
+        if ((e.key === "Escape" || e.keyCode === 27) && $("#modalOverlay").is(":visible")) {
+            closeModal();
         }
     });
 
-    // 3. Filtering: Real-Time Search Bar & Status Dropdown Filter
+    // 5. Filter Table + Sync Status Tabs
+    function syncActiveTab(statusVal) {
+        var normalized = (statusVal || "").toLowerCase();
+        if (normalized === "info requested") normalized = "under review";
+        $("[data-dm-tab]").each(function () {
+            var tabVal = ($(this).attr("data-dm-tab") || "").toLowerCase();
+            $(this).toggleClass("is-active", tabVal === normalized);
+        });
+    }
+
     function filterTable() {
         var keyword = ($("#searchBox").val() || "").toString().toLowerCase().trim();
         var selectedStatus = ($("#statusFilter").val() || "").toString().toLowerCase().trim();
+        var selectedPriority = ($("#priorityFilter").val() || "").toString().toLowerCase().trim();
         var matchCount = 0;
 
         $(".clickable-row").each(function () {
             var $row = $(this);
             var rowKeywords = ($row.data("keywords") || "").toString().toLowerCase();
             var rowStatus = ($row.data("status") || "").toString().toLowerCase();
+            var rowPriority = ($row.data("priority") || "").toString().toLowerCase();
 
             var matchesKeyword = !keyword || rowKeywords.indexOf(keyword) !== -1;
-            var matchesStatus = !selectedStatus || rowStatus === selectedStatus;
+            var matchesStatus = !selectedStatus || rowStatus === selectedStatus ||
+                (selectedStatus === "under review" && (rowStatus === "under review" || rowStatus === "info requested"));
+            var matchesPriority = !selectedPriority || rowPriority === selectedPriority;
 
-            if (matchesKeyword && matchesStatus) {
+            if (matchesKeyword && matchesStatus && matchesPriority) {
                 $row.show();
                 matchCount++;
             } else {
@@ -104,19 +161,35 @@ $(document).ready(function () {
             }
         });
 
+        $("#dmNoMatchesRow").toggle($(".clickable-row").length > 0 && matchCount === 0);
+
         var $recordBadge = $("#recordCount");
         if ($recordBadge.length) {
             $recordBadge.text(matchCount + (matchCount === 1 ? " Record" : " Records"));
         }
     }
 
+    $(document).on("click", "[data-dm-tab], [data-dm-tab-target]", function () {
+        var target = $(this).attr("data-dm-tab");
+        if (target === undefined) target = $(this).attr("data-dm-tab-target") || "";
+        $("#statusFilter").val(target);
+        syncActiveTab(target);
+        filterTable();
+    });
+
     $("#searchBox").on("keyup input", filterTable);
-    $("#statusFilter").on("change", filterTable);
+    $("#statusFilter").on("change", function () {
+        syncActiveTab($(this).val());
+        filterTable();
+    });
+    $("#priorityFilter").on("change", filterTable);
 
     $("#btnReset").on("click", function (e) {
         e.preventDefault();
         $("#searchBox").val("");
         $("#statusFilter").val("");
+        $("#priorityFilter").val("");
+        syncActiveTab("");
         filterTable();
     });
 });

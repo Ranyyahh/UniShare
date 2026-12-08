@@ -1,123 +1,408 @@
 ﻿@model UniShare.Models.DisputeViewModel
+@using System
+@using System.Collections.Generic
+@using MongoDB.Bson
+@using MongoDB.Driver
+@using UniShare.Services
 @{
     Layout = null;
     var details = Model;
 
-    string pClass = details.Priority == "Urgent" ? "badge-urgent" : (details.Priority == "High" ? "badge-high" : "badge-medium");
-    string sClass = details.Status == "Open" ? "badge-open" : (details.Status == "Under Review" ? "badge-review" : "badge-resolved");
+    string pClass = details.Priority == "Urgent" ? "dm-pill--urgent"
+        : (details.Priority == "High" ? "dm-pill--high"
+        : (details.Priority == "Low" ? "dm-pill--low" : "dm-pill--medium"));
+
+    string sClass = details.Status == "Open" ? "dm-pill--open"
+        : (details.Status == "Resolved" ? "dm-pill--resolved" : "dm-pill--review");
+
+    string shortRef = !String.IsNullOrWhiteSpace(details.Id) && details.Id.Length >= 20
+        ? "#DSP-" + details.Id.Substring(details.Id.Length - 5).ToUpperInvariant()
+        : "#" + (details.DisputeId ?? "DSP").ToUpperInvariant();
+
+    string shortBooking = !String.IsNullOrWhiteSpace(details.BookingId) && details.BookingId.Length >= 20
+        ? "#BKG-" + details.BookingId.Substring(details.BookingId.Length - 5).ToUpperInvariant()
+        : "#" + (details.BookingId ?? "BKG").ToUpperInvariant();
+
+    // Read-only enrichment from Dispute, Booking, and Item records
+    string respondentStatement = null;
+    string handoverLocation = "Not specified";
+    string rentalWindow = "Not specified";
+    string conditionBefore = "Good";
+    string conditionAfter = "Not recorded";
+    string conditionNotes = null;
+    decimal rentalFee = 0m;
+    decimal securityDeposit = 0m;
+    bool hasConfirmedPayment = true;
+    string reporterUserOid = "";
+    string respondentUserOid = "";
+    var handoverPhotos = new List<string>();
+
+    try
+    {
+        ObjectId disputeOid;
+        BsonDocument disputeDoc = ObjectId.TryParse(details.Id, out disputeOid)
+            ? MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeOid)).FirstOrDefault()
+            : null;
+
+        if (disputeDoc != null)
+        {
+            foreach (var key in new[] { "respondentStatement", "counterStatement", "respondentReply", "response" })
+            {
+                if (disputeDoc.Contains(key) && disputeDoc[key].IsString && !String.IsNullOrWhiteSpace(disputeDoc[key].AsString))
+                {
+                    respondentStatement = disputeDoc[key].AsString;
+                    break;
+                }
+            }
+            if (disputeDoc.Contains("reporterId") && disputeDoc["reporterId"].IsObjectId) { reporterUserOid = disputeDoc["reporterId"].AsObjectId.ToString(); }
+            if (disputeDoc.Contains("respondentId") && disputeDoc["respondentId"].IsObjectId) { respondentUserOid = disputeDoc["respondentId"].AsObjectId.ToString(); }
+        }
+
+        BsonDocument bookingDoc = null;
+        if (disputeDoc != null && disputeDoc.Contains("bookingId") && disputeDoc["bookingId"].IsObjectId)
+        {
+            bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeDoc["bookingId"].AsObjectId)).FirstOrDefault();
+        }
+        else if (!String.IsNullOrWhiteSpace(details.BookingId))
+        {
+            ObjectId bkOid;
+            bookingDoc = ObjectId.TryParse(details.BookingId, out bkOid)
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bkOid)).FirstOrDefault()
+                : MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("requestId", details.BookingId)).FirstOrDefault();
+        }
+
+        if (bookingDoc != null)
+        {
+            hasConfirmedPayment = PaymentFeeService.HasConfirmedPayment(bookingDoc);
+            foreach (var k in new[] { "estimatedFee", "rentalFee", "totalFee", "totalAmount" })
+            {
+                if (bookingDoc.Contains(k) && bookingDoc[k].IsNumeric)
+                {
+                    rentalFee = Convert.ToDecimal(bookingDoc[k].ToDouble());
+                    break;
+                }
+            }
+            if (bookingDoc.Contains("securityDeposit") && bookingDoc["securityDeposit"].IsNumeric) { securityDeposit = Convert.ToDecimal(bookingDoc["securityDeposit"].ToDouble()); }
+
+            if (bookingDoc.Contains("handoverLocation") && bookingDoc["handoverLocation"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["handoverLocation"].AsString)) { handoverLocation = bookingDoc["handoverLocation"].AsString; }
+
+            if (bookingDoc.Contains("ownerReturnCondition") && bookingDoc["ownerReturnCondition"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["ownerReturnCondition"].AsString)) { conditionAfter = bookingDoc["ownerReturnCondition"].AsString; }
+
+            if (bookingDoc.Contains("ownerReturnConditionNotes") && bookingDoc["ownerReturnConditionNotes"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["ownerReturnConditionNotes"].AsString)) { conditionNotes = bookingDoc["ownerReturnConditionNotes"].AsString; }
+
+            DateTime startDt = DateTime.MinValue;
+            DateTime endDt = DateTime.MinValue;
+            if (bookingDoc.Contains("startDate") && bookingDoc["startDate"].IsValidDateTime) { startDt = bookingDoc["startDate"].ToUniversalTime().ToLocalTime(); }
+            else if (bookingDoc.Contains("handoverDate") && bookingDoc["handoverDate"].IsValidDateTime) { startDt = bookingDoc["handoverDate"].ToUniversalTime().ToLocalTime(); }
+
+            if (bookingDoc.Contains("endDate") && bookingDoc["endDate"].IsValidDateTime) { endDt = bookingDoc["endDate"].ToUniversalTime().ToLocalTime(); }
+            else if (bookingDoc.Contains("dueDate") && bookingDoc["dueDate"].IsValidDateTime) { endDt = bookingDoc["dueDate"].ToUniversalTime().ToLocalTime(); }
+
+            if (startDt != DateTime.MinValue && endDt != DateTime.MinValue)
+            {
+                rentalWindow = startDt.ToString("MMM d") + " – " + endDt.ToString("MMM d, yyyy");
+            }
+            else if (startDt != DateTime.MinValue)
+            {
+                rentalWindow = startDt.ToString("MMM d, yyyy h:mm tt");
+            }
+
+            foreach (var pField in new[] { "handoverPhotos", "returnPhotos" })
+            {
+                if (bookingDoc.Contains(pField) && bookingDoc[pField].IsBsonArray)
+                {
+                    foreach (var v in bookingDoc[pField].AsBsonArray)
+                    {
+                        if (v.IsString && !String.IsNullOrWhiteSpace(v.AsString))
+                        {
+                            handoverPhotos.Add(MarketplaceService.ToImageUrl(v.AsString));
+                        }
+                    }
+                }
+            }
+
+            if (bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
+            {
+                var itemDoc = MongoDatabase.Items.Find(x => x.Id == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
+                if (itemDoc != null)
+                {
+                    if (!String.IsNullOrWhiteSpace(itemDoc.Condition)) { conditionBefore = itemDoc.Condition; }
+                    if (securityDeposit == 0m && itemDoc.RentalDetails != null) { securityDeposit = Convert.ToDecimal(itemDoc.RentalDetails.SecurityDeposit); }
+                    if (handoverLocation == "Not specified" && itemDoc.Location != null && !String.IsNullOrWhiteSpace(itemDoc.Location.HandoverLocation))
+                    {
+                        handoverLocation = itemDoc.Location.HandoverLocation;
+                    }
+                }
+            }
+
+            if (String.IsNullOrEmpty(reporterUserOid) || String.IsNullOrEmpty(respondentUserOid))
+            {
+                var ownerOid = bookingDoc.Contains("ownerId") && bookingDoc["ownerId"].IsObjectId ? bookingDoc["ownerId"].AsObjectId.ToString() : "";
+                var borrowerOid = bookingDoc.Contains("borrowerId") && bookingDoc["borrowerId"].IsObjectId ? bookingDoc["borrowerId"].AsObjectId.ToString()
+                    : (bookingDoc.Contains("renterId") && bookingDoc["renterId"].IsObjectId ? bookingDoc["renterId"].AsObjectId.ToString() : "");
+                bool reporterIsOwner = String.Equals(details.ReporterRole, "OWNER", StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(details.ReporterRole, "LENDER", StringComparison.OrdinalIgnoreCase);
+                if (String.IsNullOrEmpty(reporterUserOid)) { reporterUserOid = reporterIsOwner ? ownerOid : borrowerOid; }
+                if (String.IsNullOrEmpty(respondentUserOid)) { respondentUserOid = reporterIsOwner ? borrowerOid : ownerOid; }
+            }
+        }
+    }
+    catch
+    {
+        // Keep drawer rendering resilient
+    }
+    var totalAtStake = rentalFee + securityDeposit;
 }
 
-<div class="modal-form-wrapper">
-    <!-- Top Bar with Title, Badges, and Close Button -->
-    <div class="modal-header-bar">
-        <div class="modal-title-group">
-            <h3 class="modal-dispute-id">@details.DisputeId</h3>
-            <span class="badge @pClass">@details.Priority</span>
-            <span class="badge @sClass">@details.Status</span>
+<div class="dm-drawer__shell">
+    @* Sticky Drawer Header *@
+    <header class="dm-drawer__head">
+        <div class="dm-drawer__title-wrap">
+            <div class="dm-drawer__badges">
+                <button type="button" class="dm-copy-chip" data-copy-id="@shortRef" title="Copy dispute ID (@details.Id)">
+                    <span>@shortRef</span>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+                </button>
+                <span class="dm-pill @pClass">@details.Priority</span>
+                <span class="dm-pill @sClass">@details.Status</span>
+                <span class="dm-category-pill">@(!String.IsNullOrWhiteSpace(details.Category) ? details.Category.Replace("_", " ") : "Rental Dispute")</span>
+            </div>
+            <h2 class="dm-drawer__title">@details.ItemName</h2>
+            <p class="dm-drawer__sub">Booking Ref @shortBooking &bull; Filed @details.DateReported</p>
         </div>
-        <button type="button" id="btnCloseModal" class="btn-close-modal" title="Close Modal">&times;</button>
-    </div>
+        <button type="button" id="btnCloseModal" class="dm-drawer__close" aria-label="Close Case Drawer">&times;</button>
+    </header>
 
-    <div class="modal-body-scroll">
-        <!-- Item in Custody -->
-        <div class="modal-section">
-            <label class="form-section-title">Item in Custody</label>
-            <div class="modal-item-card">
-                @if (!String.IsNullOrWhiteSpace(details.ItemImageUrl))
+    <div class="dm-drawer__body">
+        @* 1. Booking & Financial Snapshot *@
+        <section class="dm-section-card">
+            <h3 class="dm-section-label">Booking &amp; Financial Snapshot</h3>
+            <div class="dm-snapshot-item">
+                <div class="dm-item-thumb" style="width:54px;height:54px;flex-basis:54px;">
+                    @if (!String.IsNullOrWhiteSpace(details.ItemImageUrl))
+                    {
+                        <img src="@Url.Content(details.ItemImageUrl)" alt="@details.ItemName" />
+                    }
+                    else
+                    {
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+                    }
+                </div>
+                <div class="dm-snapshot-grid" style="flex:1;">
+                    <div class="dm-stat-mini">
+                        <span class="dm-stat-mini__label">Rental Window</span>
+                        <span class="dm-stat-mini__val">@rentalWindow</span>
+                    </div>
+                    <div class="dm-stat-mini">
+                        <span class="dm-stat-mini__label">Handover Location</span>
+                        <span class="dm-stat-mini__val">@handoverLocation</span>
+                    </div>
+                    <div class="dm-stat-mini">
+                        <span class="dm-stat-mini__label">Condition (Pre / Return)</span>
+                        <span class="dm-stat-mini__val">@conditionBefore &rarr; @conditionAfter</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="dm-finance-bar">
+                <div class="dm-finance-pair">
+                    <span>Rental Fee</span>
+                    <strong>&#8369;@rentalFee.ToString("N2")</strong>
+                </div>
+                <div class="dm-finance-pair">
+                    <span>Security Deposit</span>
+                    <strong>&#8369;@securityDeposit.ToString("N2")</strong>
+                </div>
+                <div class="dm-finance-pair">
+                    <span>Total at Stake</span>
+                    <strong style="color:#60A5FA;">&#8369;@totalAtStake.ToString("N2")</strong>
+                </div>
+                <div class="dm-finance-pair">
+                    <span>Payment Receipt</span>
+                    <strong>@(hasConfirmedPayment ? "Confirmed" : "Unconfirmed")</strong>
+                </div>
+            </div>
+        </section>
+
+        @* 2. Side-by-Side Party Statements & Evidence *@
+        <section class="dm-section-card">
+            <h3 class="dm-section-label">Side-by-Side Statements &amp; Evidence</h3>
+            <div class="dm-parties-split">
+                @* Left: Reporter *@
+                <div class="dm-party-panel dm-party-panel--reporter">
+                    <div class="dm-party-panel__head">
+                        <div>
+                            <span class="dm-role-tag dm-role-tag--reporter">Reporter (@details.ReporterRole)</span>
+                            <h4 class="dm-party-panel__name" style="margin-top:6px;">@details.ReporterName</h4>
+                        </div>
+                        <span class="dm-party-panel__id">@details.ReporterId</span>
+                    </div>
+                    <div class="dm-statement-box">
+                        @(!String.IsNullOrWhiteSpace(details.IncidentStatement) ? details.IncidentStatement : "No written statement submitted.")
+                    </div>
+                    <div>
+                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Uploaded Dispute Evidence</span>
+                        @if (details.EvidenceUrls != null && details.EvidenceUrls.Count > 0)
+                        {
+                            <div class="dm-evidence-grid">
+                                @foreach (var ev in details.EvidenceUrls)
+                                {
+                                    <a class="dm-evidence-thumb" href="@Url.Content(ev)" target="_blank" rel="noopener">
+                                        <img src="@Url.Content(ev)" alt="Reporter dispute evidence" />
+                                    </a>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="dm-evidence-empty">No dispute evidence photos uploaded.</p>
+                        }
+                    </div>
+                </div>
+
+                @* Right: Respondent *@
+                <div class="dm-party-panel dm-party-panel--respondent">
+                    <div class="dm-party-panel__head">
+                        <div>
+                            <span class="dm-role-tag dm-role-tag--respondent">Respondent (@details.RespondentRole)</span>
+                            <h4 class="dm-party-panel__name" style="margin-top:6px;">@details.RespondentName</h4>
+                        </div>
+                        <span class="dm-party-panel__id">@details.RespondentId</span>
+                    </div>
+                    <div class="dm-statement-box @(String.IsNullOrWhiteSpace(respondentStatement) && String.IsNullOrWhiteSpace(conditionNotes) ? "dm-statement-box--muted" : "")">
+                        @if (!String.IsNullOrWhiteSpace(respondentStatement))
+                        {
+                            @respondentStatement
+                        }
+                        else if (!String.IsNullOrWhiteSpace(conditionNotes))
+                        {
+                            @("Return Inspection Notes: " + conditionNotes)
+                        }
+                        else
+                        {
+                            @("No respondent counter-statement submitted yet. Click 'Request Info' below to prompt a formal reply.")
+                        }
+                    </div>
+                    <div>
+                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Handover / Return Photos</span>
+                        @if (handoverPhotos.Count > 0)
+                        {
+                            <div class="dm-evidence-grid">
+                                @foreach (var photo in handoverPhotos)
+                                {
+                                    <a class="dm-evidence-thumb" href="@Url.Content(photo)" target="_blank" rel="noopener">
+                                        <img src="@Url.Content(photo)" alt="Handover condition photo" />
+                                    </a>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="dm-evidence-empty">No handover or return condition photos recorded.</p>
+                        }
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        @* 3. Admin Resolution & Adjudication Controls *@
+        <section class="dm-section-card">
+            <h3 class="dm-section-label">Admin Resolution &amp; Adjudication</h3>
+
+            @if (!hasConfirmedPayment && details.Status != "Resolved")
+            {
+                <div class="dm-payment-warn">
+                    Payment receipt on the underlying booking is not confirmed yet. You can mark the case <strong>Under Review</strong> or <strong>Request Info</strong>, while final settlement (<strong>Resolved</strong>) requires confirmed payment receipt.
+                </div>
+            }
+
+            @using (Html.BeginForm("UpdateDispute", "DisputeManagement", FormMethod.Post, new { id = "dmResolutionForm" }))
+            {
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@details.Id" />
+
+                if (details.Status != "Resolved")
                 {
-                    <img class="modal-item-img-placeholder" src="@details.ItemImageUrl" alt="@details.ItemName" style="object-fit:cover" />
+                    <div style="margin-bottom:12px;">
+                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Quick Resolution Ruling (applies tag to adjudication notes)</span>
+                        <div class="dm-outcome-chips">
+                            <button type="button" class="dm-outcome-chip" data-dm-outcome="Favor Lender — Release payout / uphold damage claim">Favor Lender</button>
+                            <button type="button" class="dm-outcome-chip" data-dm-outcome="Favor Borrower / Refund — Waive penalty & issue refund">Favor Borrower / Refund</button>
+                            <button type="button" class="dm-outcome-chip" data-dm-outcome="Split / Mutual Accord — Partial settlement agreed by both parties">Split / Mutual Accord</button>
+                        </div>
+                    </div>
+                }
+
+                <div style="margin-bottom:12px;">
+                    <label class="dm-stat-mini__label" for="adminDisputeNotes" style="margin-bottom:6px;">Internal Admin Notes &amp; Resolution Rationale</label>
+                    <textarea id="adminDisputeNotes" name="notes" class="dm-textarea" maxlength="1500" placeholder="Document findings, evidence assessment, and settlement instructions...">@details.AdminNotes</textarea>
+                </div>
+
+                <div class="dm-actions-grid">
+                    @if (details.Status != "Resolved")
+                    {
+                        <button type="submit" name="decision" value="UNDER_REVIEW" class="dm-btn dm-btn--secondary">Mark Under Review</button>
+                        <button type="submit" name="decision" value="INFO_REQUESTED" class="dm-btn dm-btn--primary">Request Info</button>
+                        <button type="submit" name="decision" value="RESOLVED" class="dm-btn dm-btn--emerald" onclick="return confirm('Finalize this resolution and close the dispute?');">Resolve Case</button>
+                        <button type="button" class="dm-btn dm-btn--rose" id="btnToggleRestrictBox">Issue Warning / Restriction</button>
+                    }
+                    else
+                    {
+                        <span class="dm-pill dm-pill--resolved">Case Closed &amp; Resolved (@details.DateReported)</span>
+                        <button type="button" class="dm-btn dm-btn--rose" id="btnToggleRestrictBox" style="margin-left:auto;">Issue Follow-Up Warning</button>
+                    }
+                </div>
+            }
+
+            @* Inline Warning / Account Restriction Form targeting AccountRestrictionController.Create *@
+            <div id="dmRestrictBox" class="dm-restrict-box" style="display:none; margin-top:10px;">
+                <span class="dm-section-label" style="color:#FDA4AF;">Accountability Action (Warning / Suspension / Ban)</span>
+                @if (!String.IsNullOrEmpty(reporterUserOid) || !String.IsNullOrEmpty(respondentUserOid))
+                {
+                    using (Html.BeginForm("Create", "AccountRestriction", FormMethod.Post))
+                    {
+                        @Html.AntiForgeryToken()
+                        <div class="dm-restrict-row">
+                            <div>
+                                <label class="dm-stat-mini__label" for="dmRestrictUser" style="margin-bottom:4px;">Target Student</label>
+                                <select id="dmRestrictUser" name="userId" class="dm-select" style="width:100%;" required>
+                                    @if (!String.IsNullOrEmpty(respondentUserOid))
+                                    {
+                                        <option value="@respondentUserOid">@details.RespondentName (@details.RespondentRole)</option>
+                                    }
+                                    @if (!String.IsNullOrEmpty(reporterUserOid))
+                                    {
+                                        <option value="@reporterUserOid">@details.ReporterName (@details.ReporterRole)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div>
+                                <label class="dm-stat-mini__label" for="dmRestrictType" style="margin-bottom:4px;">Action Type</label>
+                                <select id="dmRestrictType" name="type" class="dm-select" style="width:100%;" required>
+                                    <option value="WARNING">Formal Warning</option>
+                                    <option value="TEMPORARY_SUSPENSION">Temporary Suspension</option>
+                                    <option value="PERMANENT_BAN">Permanent Ban</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="dm-stat-mini__label" for="dmRestrictDays" style="margin-bottom:4px;">Days (if suspended)</label>
+                                <input id="dmRestrictDays" type="number" name="days" class="dm-search-input" style="padding-left:12px;" min="1" max="365" placeholder="e.g. 7" />
+                            </div>
+                        </div>
+                        <div style="margin-top:8px;">
+                            <label class="dm-stat-mini__label" for="dmRestrictReason" style="margin-bottom:4px;">Reason</label>
+                            <textarea id="dmRestrictReason" name="reason" class="dm-textarea" style="min-height:64px;" maxlength="1000" required placeholder="State the policy violation and dispute reference @shortRef..."></textarea>
+                        </div>
+                        <div style="margin-top:8px; display:flex; justify-content:flex-end; gap:8px;">
+                            <button type="submit" class="dm-btn dm-btn--rose" onclick="return confirm('Record this account restriction?');">Submit Account Action</button>
+                        </div>
+                    }
                 }
                 else
                 {
-                    <div class="modal-item-img-placeholder" aria-label="No item photo uploaded" style="font-size:9px;text-align:center;padding:4px">No item photo</div>
+                    <p class="dm-evidence-empty">Student ObjectIds unavailable on this legacy record. <a href="@Url.Action("Index", "UserManagement")" style="color:#93C5FD;">Open User Management &rarr;</a></p>
                 }
-                <div class="modal-item-fields">
-                    <div class="form-group form-group-compact">
-                        <label class="form-field-label">Item Name</label>
-                        <div class="form-input-display form-input-highlight">@details.ItemName</div>
-                    </div>
-                    <div class="modal-item-subfields">
-                        <div class="form-group form-group-compact">
-                            <label class="form-field-label">Booking Reference</label>
-                            <div class="form-input-display form-code">@details.BookingId</div>
-                        </div>
-                    </div>
-                </div>
             </div>
-        </div>
-
-        <!-- Parties Involved (Two Columns for Reporter and Respondent) -->
-        <div class="modal-section">
-            <label class="form-section-title">Parties Involved</label>
-            <div class="parties-form-grid">
-                <div class="party-form-box party-form-reporter">
-                    <div class="party-role-tag role-reporter">REPORTER (@details.ReporterRole)</div>
-                    <div class="form-group form-group-compact">
-                        <label class="form-field-label">Full Name</label>
-                        <div class="form-input-display">@details.ReporterName</div>
-                    </div>
-                    <div class="form-group form-group-compact">
-                        <label class="form-field-label">Student ID</label>
-                        <div class="form-input-display form-code">@details.ReporterId</div>
-                    </div>
-                </div>
-
-                <div class="party-form-box party-form-respondent">
-                    <div class="party-role-tag role-respondent">RESPONDENT (@details.RespondentRole)</div>
-                    <div class="form-group form-group-compact">
-                        <label class="form-field-label">Full Name</label>
-                        <div class="form-input-display">@details.RespondentName</div>
-                    </div>
-                    <div class="form-group form-group-compact">
-                        <label class="form-field-label">Student ID</label>
-                        <div class="form-input-display form-code">@details.RespondentId</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Incident Statement (Styled Form Read-Only Input) -->
-        <div class="modal-section">
-            <div class="form-group form-group-compact">
-                <label class="form-section-title">Incident Statement</label>
-                <textarea class="form-control form-textarea" readonly rows="4">@details.IncidentStatement</textarea>
-            </div>
-        </div>
-
-        <!-- Evidence persisted with this report -->
-        <div class="modal-section">
-            <label class="form-section-title">Supporting evidence</label>
-            <div class="photo-evidence-container">
-                @if (details.EvidenceUrls != null && details.EvidenceUrls.Count > 0)
-                {
-                    foreach (var evidence in details.EvidenceUrls)
-                    {
-                        <a href="@Url.Content(evidence)" target="_blank" rel="noopener"><img src="@Url.Content(evidence)" alt="Dispute evidence image" style="max-width:180px;max-height:140px;object-fit:cover;border-radius:8px;margin:4px;" /></a>
-                    }
-                }
-                else { <p class="text-muted">No supporting images were submitted.</p> }
-            </div>
-        </div>
-
-        @using (Html.BeginForm("UpdateDispute", "DisputeManagement", FormMethod.Post))
-        {
-            @Html.AntiForgeryToken()
-            <input type="hidden" name="id" value="@details.Id" />
-            <div class="modal-section" style="margin-bottom: 8px;">
-                <div class="form-group form-group-compact" style="margin-bottom: 0;">
-                    <label class="form-section-title" for="adminDisputeNotes">Admin notes</label>
-                    <textarea id="adminDisputeNotes" name="notes" class="form-control form-textarea admin-remarks-textarea" maxlength="1500" rows="3">@details.AdminNotes</textarea>
-                </div>
-            </div>
-            <div class="modal-actions-bar">
-                @if (details.Status != "Resolved")
-                {
-                    <button type="submit" name="decision" value="UNDER_REVIEW" class="btn btn-request-info">Mark under review</button>
-                    <button type="submit" name="decision" value="INFO_REQUESTED" class="btn btn-request-info">Request information</button>
-                    <button type="submit" name="decision" value="RESOLVED" class="btn btn-resolve" onclick="return confirm('Resolve this dispute and complete the affected rental?');">Resolve</button>
-                }
-                else { <span class="text-muted">Resolved @details.DateReported</span> }
-            </div>
-        }
+        </section>
     </div>
 </div>

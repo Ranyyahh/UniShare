@@ -1,51 +1,502 @@
 @model System.Collections.Generic.IList<UniShare.Models.NoShowIncidentViewModel>
-@{ ViewBag.Title = "No-Show Reports"; ViewBag.ShowAdminSidebar = true; }
-@section Styles {
-    <link rel="stylesheet" href="@(Url.Content("~/Content/admin-accountability.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/admin-accountability.css")).Ticks)" /> }
-<main class="aa-page">
-    <header class="aa-page-head"><div><h1>No-show reports</h1><p>Review reports from the owner or borrower. Confirmed incidents cancel the booking; the first confirmed incident creates a warning for the reported student.</p></div></header>
-    @if (TempData["Success"] != null)
-    {<div class="aa-alert">@TempData["Success"]</div>}
-    @if (TempData["Error"] != null)
-    {<div class="aa-alert aa-alert--error">@TempData["Error"]</div>}
-    @if (ViewBag.DatabaseUnavailable == true)
-    {<div class="aa-alert aa-alert--error">No-show reports are unavailable. Check the database connection.</div>}
-    <section class="aa-panel">
-        <div class="aa-panel__head"><div><h2>Incident queue</h2><p>@Model.Count reports across all statuses</p></div></div>
-        <div class="aa-table-wrap">
-            <table class="aa-table">
-                <thead><tr><th>Booking</th><th>Reported by</th><th>Reported student</th><th>Reason</th><th>Status</th><th>Reported</th><th>Admin review</th></tr></thead>
-                <tbody>
-                    @if (Model.Count == 0)
-                    {
-                        <tr><td colspan="7" class="aa-empty">No no-show reports have been filed.</td></tr>
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using System.Web.Helpers
+@using MongoDB.Bson
+@using MongoDB.Driver
+@using UniShare.Services
+@{
+    ViewBag.Title = "No-Show Reports";
+    ViewBag.ShowAdminSidebar = true;
+
+    Func<string, string> assetVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+
+    var incidents = Model ?? new List<UniShare.Models.NoShowIncidentViewModel>();
+    var totalCount = incidents.Count;
+    var pendingCount = incidents.Count(x => String.Equals(x.Status, "PENDING", StringComparison.OrdinalIgnoreCase));
+    var confirmedCount = incidents.Count(x => String.Equals(x.Status, "CONFIRMED", StringComparison.OrdinalIgnoreCase));
+    var declinedCount = incidents.Count(x => String.Equals(x.Status, "REJECTED", StringComparison.OrdinalIgnoreCase) || String.Equals(x.Status, "DECLINED", StringComparison.OrdinalIgnoreCase));
 }
-                    @foreach (var item in Model)
+
+@functions {
+    public class NoShowEnrichedMeta
+    {
+        public string ItemTitle;
+        public string ItemImageUrl;
+        public string ShortBookingRef;
+        public string CampusLocation;
+        public string RentalFeeText;
+        public string ScheduledText;
+        public string GraceDeltaText;
+        public string ReporterName;
+        public string ReporterRoleLabel;
+        public string SubjectName;
+        public string SubjectRoleKey;
+        public string SubjectRoleLabel;
+        public int PriorStrikes;
+        public string HistoryJson;
+        public string EvidenceJson;
+    }
+
+    public static string InitialsFor(string name)
+    {
+        if (String.IsNullOrWhiteSpace(name)) { return "ST"; }
+        var parts = name.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 1) { return parts[0].Substring(0, Math.Min(2, parts[0].Length)).ToUpperInvariant(); }
+        return (parts[0].Substring(0, 1) + parts[parts.Length - 1].Substring(0, 1)).ToUpperInvariant();
+    }
+
+    public static NoShowEnrichedMeta EnrichIncident(UniShare.Models.NoShowIncidentViewModel item)
+    {
+        var meta = new NoShowEnrichedMeta
+        {
+            ItemTitle = !String.IsNullOrWhiteSpace(item.ItemName) && item.ItemName != "Rental item" ? item.ItemName : "Rental Item",
+            ItemImageUrl = null,
+            ShortBookingRef = !String.IsNullOrWhiteSpace(item.RequestId) ? "#" + item.RequestId.Trim().TrimStart('#').ToUpperInvariant() : "#BKG-00000",
+            CampusLocation = "QCU Campus Handover",
+            RentalFeeText = "—",
+            ScheduledText = "Not recorded",
+            GraceDeltaText = "Pending timing check",
+            ReporterName = !String.IsNullOrWhiteSpace(item.ReporterName) ? item.ReporterName : "Student",
+            ReporterRoleLabel = String.Equals(item.ReporterRole, "OWNER", StringComparison.OrdinalIgnoreCase) ? "Lender" : "Borrower",
+            SubjectName = !String.IsNullOrWhiteSpace(item.SubjectName) ? item.SubjectName : "Student",
+            SubjectRoleKey = String.Equals(item.ReporterRole, "OWNER", StringComparison.OrdinalIgnoreCase) ? "BORROWER" : "LENDER",
+            SubjectRoleLabel = String.Equals(item.ReporterRole, "OWNER", StringComparison.OrdinalIgnoreCase) ? "Borrower" : "Lender",
+            PriorStrikes = 0,
+            HistoryJson = "[]",
+            EvidenceJson = "[]"
+        };
+
+        try
+        {
+            ObjectId incOid;
+            BsonDocument incDoc = ObjectId.TryParse(item.Id, out incOid)
+                ? MongoDatabase.NoShowIncidents.Find(Builders<BsonDocument>.Filter.Eq("_id", incOid)).FirstOrDefault()
+                : null;
+
+            ObjectId? bookingOid = null;
+            if (incDoc != null && incDoc.Contains("bookingId") && incDoc["bookingId"].IsObjectId)
+            {
+                bookingOid = incDoc["bookingId"].AsObjectId;
+            }
+            else
+            {
+                ObjectId parsedBk;
+                if (ObjectId.TryParse(item.BookingId, out parsedBk)) { bookingOid = parsedBk; }
+            }
+
+            if (String.IsNullOrWhiteSpace(item.RequestId) && bookingOid.HasValue)
+            {
+                var hex = bookingOid.Value.ToString();
+                if (hex.Length >= 5) { meta.ShortBookingRef = "#BKG-" + hex.Substring(hex.Length - 5).ToUpperInvariant(); }
+            }
+
+            BsonDocument bookingDoc = null;
+            if (bookingOid.HasValue)
+            {
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingOid.Value)).FirstOrDefault();
+            }
+            else if (!String.IsNullOrWhiteSpace(item.RequestId))
+            {
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("requestId", item.RequestId)).FirstOrDefault();
+            }
+
+            if (bookingDoc != null)
+            {
+                if (meta.ItemTitle == "Rental Item" && bookingDoc.Contains("itemName") && bookingDoc["itemName"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["itemName"].AsString))
+                {
+                    meta.ItemTitle = bookingDoc["itemName"].AsString;
+                }
+
+                if (bookingDoc.Contains("handoverLocation") && bookingDoc["handoverLocation"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["handoverLocation"].AsString))
+                {
+                    meta.CampusLocation = bookingDoc["handoverLocation"].AsString;
+                }
+
+                foreach (var feeKey in new[] { "estimatedFee", "rentalFee", "totalFee", "totalAmount" })
+                {
+                    if (bookingDoc.Contains(feeKey) && bookingDoc[feeKey].IsNumeric)
+                    {
+                        meta.RentalFeeText = "₱" + Convert.ToDecimal(bookingDoc[feeKey].ToDouble()).ToString("N2");
+                        break;
+                    }
+                }
+
+                DateTime schedUtc = DateTime.MinValue;
+                if (bookingDoc.Contains("handoverDate") && bookingDoc["handoverDate"].IsValidDateTime) { schedUtc = bookingDoc["handoverDate"].ToUniversalTime(); }
+                else if (bookingDoc.Contains("handoverAt") && bookingDoc["handoverAt"].IsValidDateTime) { schedUtc = bookingDoc["handoverAt"].ToUniversalTime(); }
+                else if (bookingDoc.Contains("startDate") && bookingDoc["startDate"].IsValidDateTime) { schedUtc = bookingDoc["startDate"].ToUniversalTime(); }
+
+                if (schedUtc != DateTime.MinValue)
+                {
+                    meta.ScheduledText = schedUtc.ToLocalTime().ToString("MMM d, yyyy h:mm tt");
+                    var reportedUtc = item.ReportedAt.ToUniversalTime();
+                    var diff = reportedUtc - schedUtc;
+                    if (diff.TotalMinutes >= 0)
+                    {
+                        int mins = (int)Math.Round(diff.TotalMinutes);
+                        meta.GraceDeltaText = mins >= 60 ? (mins / 60) + "h " + (mins % 60) + "m after handover" : mins + "m after handover";
+                    }
+                    else
+                    {
+                        meta.GraceDeltaText = Math.Abs((int)Math.Round(diff.TotalMinutes)) + "m before handover";
+                    }
+                }
+
+                if (bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
+                {
+                    var itemDoc = MongoDatabase.Items.Find(x => x.Id == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
+                    if (itemDoc != null)
+                    {
+                        if (meta.ItemTitle == "Rental Item" && !String.IsNullOrWhiteSpace(itemDoc.Name)) { meta.ItemTitle = itemDoc.Name; }
+                        if (itemDoc.Photos != null && itemDoc.Photos.Count > 0) { meta.ItemImageUrl = MarketplaceService.ToImageUrl(itemDoc.Photos[0]); }
+                        if (meta.CampusLocation == "QCU Campus Handover" && itemDoc.Location != null && !String.IsNullOrWhiteSpace(itemDoc.Location.HandoverLocation))
+                        {
+                            meta.CampusLocation = itemDoc.Location.HandoverLocation;
+                        }
+                    }
+                }
+
+                // Resolve real names if ToNoShow hit "Student" fallback
+                ObjectId? subjectOid = (incDoc != null && incDoc.Contains("subjectUserId") && incDoc["subjectUserId"].IsObjectId)
+                    ? incDoc["subjectUserId"].AsObjectId
+                    : (ObjectId?)null;
+
+                if (!subjectOid.HasValue)
+                {
+                    bool reporterIsOwner = String.Equals(item.ReporterRole, "OWNER", StringComparison.OrdinalIgnoreCase);
+                    if (reporterIsOwner && bookingDoc.Contains("borrowerId") && bookingDoc["borrowerId"].IsObjectId) { subjectOid = bookingDoc["borrowerId"].AsObjectId; }
+                    else if (!reporterIsOwner && bookingDoc.Contains("ownerId") && bookingDoc["ownerId"].IsObjectId) { subjectOid = bookingDoc["ownerId"].AsObjectId; }
+                }
+
+                if (subjectOid.HasValue)
+                {
+                    if (meta.SubjectName == "Student")
+                    {
+                        var subjUser = MongoDatabase.Users.Find(x => x.Id == subjectOid.Value).FirstOrDefault();
+                        if (subjUser != null)
+                        {
+                            var full = String.Join(" ", new[] { subjUser.FirstName, subjUser.LastName }.Where(s => !String.IsNullOrWhiteSpace(s))).Trim();
+                            if (!String.IsNullOrWhiteSpace(full)) { meta.SubjectName = full; }
+                            else if (!String.IsNullOrWhiteSpace(subjUser.Username)) { meta.SubjectName = subjUser.Username; }
+                            else if (!String.IsNullOrWhiteSpace(subjUser.SchoolEmail)) { meta.SubjectName = subjUser.SchoolEmail; }
+                        }
+                    }
+
+                    var pastConfirmed = (int)MongoDatabase.NoShowIncidents.CountDocuments(
+                        Builders<BsonDocument>.Filter.Eq("subjectUserId", subjectOid.Value) &
+                        Builders<BsonDocument>.Filter.Eq("status", "CONFIRMED") &
+                        Builders<BsonDocument>.Filter.Ne("_id", incOid));
+
+                    var restrictions = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("userId", subjectOid.Value))
+                        .SortByDescending(x => x["createdAt"]).Limit(6).ToList();
+
+                    meta.PriorStrikes = Math.Max(pastConfirmed, restrictions.Count);
+
+                    var histItems = restrictions.Select(r => new
+                    {
+                        type = (r.Contains("type") && r["type"].IsString ? r["type"].AsString : "WARNING").Replace("_", " "),
+                        reason = r.Contains("reason") && r["reason"].IsString ? r["reason"].AsString : "Recorded account action",
+                        date = r.Contains("createdAt") && r["createdAt"].IsValidDateTime ? r["createdAt"].ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy") : "—"
+                    }).ToList();
+
+                    meta.HistoryJson = Json.Encode(histItems);
+                }
+            }
+
+            if (incDoc != null && incDoc.Contains("evidenceUrls") && incDoc["evidenceUrls"].IsBsonArray)
+            {
+                var urls = new List<string>();
+                foreach (var v in incDoc["evidenceUrls"].AsBsonArray)
+                {
+                    if (v.IsString && !String.IsNullOrWhiteSpace(v.AsString))
+                    {
+                        urls.Add(MarketplaceService.ToImageUrl(v.AsString));
+                    }
+                }
+                meta.EvidenceJson = Json.Encode(urls);
+            }
+        }
+        catch
+        {
+            // Keep view rendering resilient
+        }
+
+        return meta;
+    }
+}
+
+@section Styles {
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-accountability.css")" />
+    <link rel="stylesheet" href="@assetVer("~/Content/admin-noshow.css")" />
+}
+
+<div class="ns-page" id="nsPageRoot" data-review-url="@Url.Action("Review", "NoShowReports")">
+    <form id="nsAntiForgeryTemplate" hidden>@Html.AntiForgeryToken()</form>
+
+    @if (TempData["Success"] != null) { <div class="aa-alert">@TempData["Success"]</div> }
+    @if (TempData["Error"] != null) { <div class="aa-alert aa-alert--error">@TempData["Error"]</div> }
+    @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">No-show reports are unavailable. Check the database connection.</div> }
+
+    <header class="ns-header">
+        <div>
+            <p class="ns-header__eyebrow">Trust &amp; Safety Operations</p>
+            <h1 class="ns-header__title">No-Show Reports</h1>
+            <p class="ns-header__sub">Review missed handover reports from student lenders or borrowers. Confirming an incident cancels the booking and logs a warning or strike on the reported student.</p>
+        </div>
+    </header>
+
+    @* 1. Full-Width 4-Card Executive KPI Row *@
+    <section class="ns-kpi-grid" aria-label="No-show report metrics">
+        <button type="button" class="ns-kpi-card ns-kpi-card--blue" data-ns-kpi-filter="">
+            <div class="ns-kpi-card__top">
+                <span class="ns-kpi-card__label">Total Reports</span>
+                <span class="ns-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
+                </span>
+            </div>
+            <p class="ns-kpi-card__value">@totalCount</p>
+            <span class="ns-kpi-card__desc">Monitored handover incidents</span>
+        </button>
+
+        <button type="button" class="ns-kpi-card ns-kpi-card--amber" data-ns-kpi-filter="PENDING">
+            <div class="ns-kpi-card__top">
+                <span class="ns-kpi-card__label">Pending Review</span>
+                <span class="ns-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+                </span>
+            </div>
+            <p class="ns-kpi-card__value">@pendingCount</p>
+            <span class="ns-kpi-card__desc">Awaiting adjudication</span>
+        </button>
+
+        <button type="button" class="ns-kpi-card ns-kpi-card--rose" data-ns-kpi-filter="CONFIRMED">
+            <div class="ns-kpi-card__top">
+                <span class="ns-kpi-card__label">Confirmed No-Shows</span>
+                <span class="ns-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" /></svg>
+                </span>
+            </div>
+            <p class="ns-kpi-card__value">@confirmedCount</p>
+            <span class="ns-kpi-card__desc">Bookings cancelled &amp; strikes logged</span>
+        </button>
+
+        <button type="button" class="ns-kpi-card ns-kpi-card--slate" data-ns-kpi-filter="REJECTED">
+            <div class="ns-kpi-card__top">
+                <span class="ns-kpi-card__label">Declined / Dismissed</span>
+                <span class="ns-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
+                </span>
+            </div>
+            <p class="ns-kpi-card__value">@declinedCount</p>
+            <span class="ns-kpi-card__desc">Cleared reports</span>
+        </button>
+    </section>
+
+    @* 2. Status Filter Tabs & Single-Row Search Bar *@
+    <section class="ns-controls-card" aria-label="No-show queue filters">
+        <div class="ns-tabs-row">
+            <div class="ns-status-tabs" role="tablist" aria-label="Incident status tabs">
+                <button type="button" role="tab" class="ns-status-tab is-active" data-ns-tab="">
+                    <span>All</span>
+                    <span class="ns-status-tab__count">@totalCount</span>
+                </button>
+                <button type="button" role="tab" class="ns-status-tab" data-ns-tab="PENDING">
+                    <span>Pending</span>
+                    <span class="ns-status-tab__count">@pendingCount</span>
+                </button>
+                <button type="button" role="tab" class="ns-status-tab" data-ns-tab="CONFIRMED">
+                    <span>Confirmed</span>
+                    <span class="ns-status-tab__count">@confirmedCount</span>
+                </button>
+                <button type="button" role="tab" class="ns-status-tab" data-ns-tab="REJECTED">
+                    <span>Declined</span>
+                    <span class="ns-status-tab__count">@declinedCount</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="ns-filter-row">
+            <div class="ns-search-wrap">
+                <span class="ns-search-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+                </span>
+                <input type="text" id="nsSearchInput" class="ns-search-input" placeholder="Search by student name, item title, booking ID, or reason..." autocomplete="off" />
+            </div>
+
+            <select id="nsRoleFilter" class="ns-select" aria-label="Filter by no-show role">
+                <option value="">All Roles</option>
+                <option value="BORROWER">Borrower No-Show</option>
+                <option value="LENDER">Lender No-Show</option>
+            </select>
+
+            <button type="button" id="nsResetBtn" class="ns-btn-reset">Reset</button>
+        </div>
+    </section>
+
+    @* 3. Enriched Incident Queue Table *@
+    <section class="ns-table-card" aria-label="Incident queue">
+        <div class="ns-table-card__head">
+            <div class="ns-table-card__title">
+                <span>Incident Queue</span>
+                <span class="ns-record-pill" id="nsRecordCount">@totalCount @(totalCount == 1 ? "Report" : "Reports")</span>
+            </div>
+            <span class="ns-table-card__meta">Handover Compliance</span>
+        </div>
+
+        <div class="ns-table-scroll">
+            <table class="ns-table" id="nsQueueTable">
+                <thead>
+                    <tr>
+                        <th>Booking &amp; Item</th>
+                        <th>Reported By</th>
+                        <th>Reported Student (Subject)</th>
+                        <th>Reason &amp; Evidence</th>
+                        <th>Status</th>
+                        <th>Reported</th>
+                        <th class="ns-col-right">Admin Review</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (incidents.Count == 0)
                     {
                         <tr>
-                            <td><span class="aa-cell-title">@item.ItemName</span><span class="aa-cell-sub">@item.RequestId</span></td>
-                            <td>@item.ReporterName<span class="aa-cell-sub">@item.ReporterRole</span></td>
-                            <td>@item.SubjectName</td>
-                            <td class="aa-wrap">@item.Reason</td>
-                            <td><span class="aa-status aa-status--@item.Status.ToLowerInvariant()">@item.Status</span></td>
-                            <td>@item.ReportedAt.ToString("MMM d, yyyy h:mm tt")</td>
-                            <td>
-                                @if (item.CanReview)
-                                {
-                                    using (Html.BeginForm("Review", "NoShowReports", FormMethod.Post, new { @class = "aa-inline-form" }))
-                                    {
-                                        @Html.AntiForgeryToken()<input type="hidden" name="id" value="@item.Id" />
-                                        <textarea class="aa-textarea" name="notes" maxlength="1000" placeholder="Review note"></textarea>
-                                        <div class="aa-actions"><button class="aa-button aa-button--success" type="submit" name="confirm" value="true">Confirm &amp; cancel</button><button class="aa-button aa-button--quiet" type="submit" name="confirm" value="false">Decline</button></div>
-                                    }
-                                }
-                                else
-                                { <span class="aa-cell-sub">@(String.IsNullOrWhiteSpace(item.AdminNotes) ? "Reviewed" : item.AdminNotes)</span>}
-                            </td>
+                            <td colspan="7" class="aa-empty">No no-show reports have been filed yet.</td>
                         </tr>
                     }
+                    else
+                    {
+                        foreach (var item in incidents)
+                        {
+                            var meta = EnrichIncident(item);
+                            var statusUpper = (item.Status ?? "PENDING").ToUpperInvariant();
+                            var pillClass = statusUpper == "CONFIRMED" ? "ns-pill--confirmed"
+                                : (statusUpper == "REJECTED" || statusUpper == "DECLINED" ? "ns-pill--rejected" : "ns-pill--pending");
+                            var statusDisplay = statusUpper == "REJECTED" ? "DECLINED" : statusUpper;
+
+                            var strikeBadgeClass = meta.PriorStrikes == 0 ? "ns-strike-pill--clean"
+                                : (meta.PriorStrikes == 1 ? "ns-strike-pill--warn" : "ns-strike-pill--danger");
+                            var strikeLabel = meta.PriorStrikes == 0 ? "0 prior warnings"
+                                : (meta.PriorStrikes == 1 ? "1st warning — next triggers restriction" : meta.PriorStrikes + " prior strikes");
+
+                            <tr class="ns-row"
+                                data-id="@item.Id"
+                                data-status="@statusUpper"
+                                data-subject-role="@meta.SubjectRoleKey"
+                                data-keywords="@meta.ShortBookingRef @meta.ItemTitle @meta.ReporterName @meta.SubjectName @item.Reason @meta.CampusLocation"
+                                data-item="@meta.ItemTitle"
+                                data-bkg-ref="@meta.ShortBookingRef"
+                                data-location="@meta.CampusLocation"
+                                data-fee="@meta.RentalFeeText"
+                                data-scheduled="@meta.ScheduledText"
+                                data-reported-at="@item.ReportedAt.ToString("MMM d, yyyy h:mm tt")"
+                                data-grace="@meta.GraceDeltaText"
+                                data-reporter="@meta.ReporterName"
+                                data-reporter-role-label="@meta.ReporterRoleLabel"
+                                data-subject="@meta.SubjectName"
+                                data-subject-role-label="@meta.SubjectRoleLabel"
+                                data-reason="@item.Reason"
+                                data-admin-notes="@item.AdminNotes"
+                                data-strikes="@meta.PriorStrikes"
+                                data-history="@meta.HistoryJson"
+                                data-evidence="@meta.EvidenceJson"
+                                data-can-review="@(item.CanReview ? "true" : "false")">
+
+                                <td>
+                                    <div class="ns-booking-cell">
+                                        <div class="ns-thumb">
+                                            @if (!String.IsNullOrWhiteSpace(meta.ItemImageUrl))
+                                            {
+                                                <img src="@Url.Content(meta.ItemImageUrl)" alt="@meta.ItemTitle" />
+                                            }
+                                            else
+                                            {
+                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>
+                                            }
+                                        </div>
+                                        <div class="ns-booking-meta">
+                                            <span class="ns-item-name">@meta.ItemTitle</span>
+                                            <div class="ns-booking-sub">
+                                                <button type="button" class="ns-bkg-chip" data-copy="@meta.ShortBookingRef" title="Click to copy booking reference">@meta.ShortBookingRef</button>
+                                                <span class="ns-fee-tag">@meta.RentalFeeText</span>
+                                            </div>
+                                            <span class="ns-booking-sub">@meta.ScheduledText &middot; @meta.CampusLocation</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="ns-person-cell">
+                                        <div class="ns-avatar">@InitialsFor(meta.ReporterName)</div>
+                                        <div class="ns-person-info">
+                                            <span class="ns-person-name">@meta.ReporterName</span>
+                                            <span class="ns-role-pill @(meta.ReporterRoleLabel == "Lender" ? "ns-role-pill--lender" : "ns-role-pill--borrower")">@meta.ReporterRoleLabel</span>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="ns-person-cell">
+                                        <div class="ns-avatar">@InitialsFor(meta.SubjectName)</div>
+                                        <div class="ns-person-info">
+                                            <span class="ns-person-name">@meta.SubjectName</span>
+                                            <div class="ns-role-row">
+                                                <span class="ns-role-pill @(meta.SubjectRoleLabel == "Lender" ? "ns-role-pill--lender" : "ns-role-pill--borrower")">@meta.SubjectRoleLabel</span>
+                                                <span class="ns-strike-pill @strikeBadgeClass">@strikeLabel</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <div class="ns-reason-cell">
+                                        <span class="ns-reason-text" title="@item.Reason">@(!String.IsNullOrWhiteSpace(item.Reason) ? item.Reason : "No reason details provided.")</span>
+                                        <button type="button" class="ns-proof-link" data-ns-open-drawer>View Proof &amp; Timeline</button>
+                                    </div>
+                                </td>
+
+                                <td>
+                                    <span class="ns-pill @pillClass">@statusDisplay</span>
+                                </td>
+
+                                <td>
+                                    <span style="display:block;color:#F8FAFC;font-weight:600;">@item.ReportedAt.ToString("MMM d, yyyy")</span>
+                                    <span style="display:block;color:#94A3B8;font-size:11.5px;">@item.ReportedAt.ToString("h:mm tt")</span>
+                                </td>
+
+                                <td class="ns-col-right">
+                                    <div class="ns-row-actions">
+                                        @if (item.CanReview)
+                                        {
+                                            <button type="button" class="ns-btn-review" data-ns-open-drawer>Review &amp; Decide &rarr;</button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="ns-btn-review ns-btn-review--quiet" data-ns-open-drawer>View Decision</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="nsNoMatchesRow" style="display:none;">
+                        <td colspan="7" class="aa-empty">No reports match your active search or filters.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
     </section>
-</main>
+
+    @* Slide-Over Adjudication Drawer Mount *@
+    <div id="nsDrawerOverlay" class="ns-drawer-overlay" style="display:none;"></div>
+    <aside id="nsDrawerPanel" class="ns-drawer-panel" role="dialog" aria-modal="true" aria-label="No-Show Adjudication Drawer" style="display:none;"></aside>
+</div>
+
+@section Scripts {
+    <script src="@assetVer("~/Scripts/admin-noshow.js")"></script>
+}
