@@ -11,7 +11,7 @@ namespace UniShare.Services
     /// <summary>Booking persistence and state transitions for the MongoDB-backed MVC app.</summary>
     public static class BookingService
     {
-        private static readonly int[] PermittedDurationHours = { 1, 2, 3, 4, 6, 8, 12, 24 };
+        private static readonly int[] PermittedDurationHours = { -3, 1, 2, 3, 4, 6, 8, 12, 24 };
         private static readonly string[] NonBlockingStatuses = { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED" };
         private static readonly string[] AcceptedStatuses = { "ACCEPTED", "ACTIVE", "ONGOING", "OVERDUE" };
         private static readonly string[] CandidateHandoverSlots = Enumerable.Range(9, 16)
@@ -45,7 +45,7 @@ namespace UniShare.Services
                 throw new BookingException("This item is not available for rental.");
             if (!GetHandoverSlots(item).Any(x => string.Equals(x, handoverTime.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new BookingException("Choose one of the handover times in the owner's schedule.");
-            var end = start.AddHours(durationHours);
+            var end = RentalPricing.AddDuration(start, durationHours);
             var rate = RentalPricing.GetHourlyRate(item.RentalDetails);
             if (!IsWithinListingSchedule(item, start, end))
                 throw new BookingException("Choose a day and handover time within the owner's availability schedule.");
@@ -60,7 +60,7 @@ namespace UniShare.Services
             var doc = new BsonDocument {
                 { "_id", ObjectId.GenerateNewId() }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
                 { "itemId", item.Id }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
-                { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours + " hours" },
+                { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours == -3 ? "3 mins" : durationHours + " hours" },
                 { "estimatedFee", RentalPricing.CalculateRentalFee(rate, durationHours) }, { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 30 },
                 { "createdAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
             };
@@ -144,7 +144,7 @@ namespace UniShare.Services
                 if (!DateTime.TryParseExact(slot, new[] { "hh:mm tt", "h:mm tt" }, System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out var time)) continue;
                 var start = DateTime.SpecifyKind(date.Date.Add(time.TimeOfDay), DateTimeKind.Local);
-                var end = start.AddHours(durationHours);
+                var end = RentalPricing.AddDuration(start, durationHours);
                 if (start <= DateTime.Now || item == null || !ownerActive ||
                     !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
                     !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ||
@@ -214,7 +214,7 @@ namespace UniShare.Services
                 booking = MongoDatabase.Bookings.Find(ownerFilter).FirstOrDefault();
                 if (booking == null || IsExpired(booking, DateTime.UtcNow)) { ExpirePending(); return false; }
                 var start = Date(booking, "startDate", Date(booking, "handoverDate", DateTime.MinValue));
-                var end = Date(booking, "endDate", start.AddHours(Number(booking, "durationHours", 1)));
+                var end = Date(booking, "endDate", RentalPricing.AddDuration(start, Number(booking, "durationHours", 1)));
                 if (accept && (start <= DateTime.UtcNow || !PermittedDurationHours.Contains(Number(booking, "durationHours", 0)) ||
                     !IsWithinListingSchedule(ownedItem, start, end))) return false;
                 if (accept && HasAcceptedConflict(itemId.AsObjectId, start, end, bookingId)) return false;
@@ -290,7 +290,7 @@ namespace UniShare.Services
         private static bool Overlaps(BsonDocument booking, DateTime start, DateTime end)
         {
             var otherStart = Date(booking, "startDate", Date(booking, "handoverDate", DateTime.MinValue)).ToLocalTime();
-            var otherEnd = Date(booking, "endDate", otherStart.AddHours(Number(booking, "durationHours", 1))).ToLocalTime();
+            var otherEnd = Date(booking, "endDate", RentalPricing.AddDuration(otherStart, Number(booking, "durationHours", 1))).ToLocalTime();
             var localStart = start.Kind == DateTimeKind.Utc ? start.ToLocalTime() : start;
             var localEnd = end.Kind == DateTimeKind.Utc ? end.ToLocalTime() : end;
             return otherStart < localEnd && otherEnd > localStart;

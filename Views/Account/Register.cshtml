@@ -117,7 +117,7 @@
                     @Html.ValidationMessageFor(x => x.Section, "", new { @class = "field-error" })
                 </div>
                 <div class="input-wrap">
-                    @Html.TextBoxFor(x => x.Section, new { placeholder = "BSIT-1D", pattern = @"[A-Za-z]{2,8}-\d[A-Za-z]", maxlength = "11", required = "required", title = "Use the format BSIT-1D" })
+                    @Html.TextBoxFor(x => x.Section, new { placeholder = "BSIT-3D", pattern = @"(?:[A-Za-z]{2,8}-\d[A-Za-z]|[Ii][Rr][Rr][Ee][Gg])", maxlength = "11", required = "required", title = "Use the format BSIT-3D or IRREG" })
                 </div>
             </div>
         </div>
@@ -250,14 +250,35 @@
                 });
             }
             var programSelect = document.getElementById('Program');
+            var yearLevelSelect = document.getElementById('YearLevel');
             var sectionInput = document.getElementById('Section');
             if (sectionInput) {
-                var getCoursePrefix = function () {
-                    var course = programSelect ? (programSelect.value || '').trim().toUpperCase() : '';
-                    return course ? course + '-' : '';
+                var getYearCode = function () {
+                    var yl = yearLevelSelect ? (yearLevelSelect.value || '').trim() : '';
+                    if (yl === 'Irregular') return 'IRREG';
+                    var m = yl.match(/^([1-4])/);
+                    return m ? m[1] : '';
                 };
 
-                var formatSectionWithCourse = function (raw, prefix) {
+                var getSectionPrefix = function () {
+                    if (getYearCode() === 'IRREG') return 'IRREG';
+                    var course = programSelect ? (programSelect.value || '').trim().toUpperCase() : '';
+                    if (!course) return '';
+                    var yr = getYearCode();
+                    return course + '-' + yr;
+                };
+
+                var extractSectionLetter = function (raw) {
+                    var upper = (raw || '').toUpperCase();
+                    if (upper === 'IRREG') return '';
+                    var m = upper.match(/-[0-9]?([A-Z])$/);
+                    return m ? m[1] : '';
+                };
+
+                var formatSection = function (raw) {
+                    var prefix = getSectionPrefix();
+                    if (prefix === 'IRREG') return 'IRREG';
+
                     if (!prefix) {
                         var clean = (raw || '').toUpperCase().replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/^[^A-Z]+/, '');
                         var match = clean.match(/^([A-Z]{2,8})(-?)([0-9])([A-Z]?)/);
@@ -272,28 +293,51 @@
                     }
 
                     var upper = (raw || '').toUpperCase();
-                    var tail = upper.indexOf(prefix) === 0 ? upper.slice(prefix.length) : upper;
-                    var suffixMatch = tail.replace(/[^A-Z0-9]/g, '').match(/([0-9])([A-Z]?)/);
+                    var yr = getYearCode();
+                    if (yr) {
+                        var tail = upper.indexOf(prefix) === 0 ? upper.slice(prefix.length) : upper.replace(/^.*-/, '').replace(/^[0-9]/, '');
+                        var letterMatch = tail.replace(/[^A-Z]/g, '').match(/([A-Z])/);
+                        return prefix + (letterMatch ? letterMatch[1] : '');
+                    }
+
+                    var courseTail = upper.indexOf(prefix) === 0 ? upper.slice(prefix.length) : upper;
+                    var suffixMatch = courseTail.replace(/[^A-Z0-9]/g, '').match(/([0-9])([A-Z]?)/);
                     return prefix + (suffixMatch ? suffixMatch[1] + suffixMatch[2] : '');
                 };
 
-                if (programSelect) {
-                    if (programSelect.value) {
-                        sectionInput.value = formatSectionWithCourse(sectionInput.value, getCoursePrefix());
+                var syncSectionFromSelectors = function () {
+                    var prefix = getSectionPrefix();
+                    if (prefix === 'IRREG') {
+                        sectionInput.value = 'IRREG';
+                        return;
                     }
-                    programSelect.addEventListener('change', function () {
-                        var prefix = getCoursePrefix();
-                        if (!prefix) {
+                    if (!prefix) {
+                        if ((sectionInput.value || '').toUpperCase() === 'IRREG') {
                             sectionInput.value = '';
-                            return;
                         }
+                        return;
+                    }
+                    var yr = getYearCode();
+                    if (yr) {
+                        sectionInput.value = prefix + extractSectionLetter(sectionInput.value);
+                    } else {
                         var existingTail = (sectionInput.value || '').toUpperCase().match(/-([0-9][A-Z]?)$/);
                         sectionInput.value = prefix + (existingTail ? existingTail[1] : '');
-                    });
+                    }
+                };
+
+                if (programSelect) {
+                    programSelect.addEventListener('change', syncSectionFromSelectors);
+                }
+                if (yearLevelSelect) {
+                    yearLevelSelect.addEventListener('change', syncSectionFromSelectors);
+                }
+                if ((programSelect && programSelect.value) || (yearLevelSelect && yearLevelSelect.value)) {
+                    sectionInput.value = formatSection(sectionInput.value);
                 }
 
                 sectionInput.addEventListener('keydown', function (e) {
-                    var prefix = getCoursePrefix();
+                    var prefix = getSectionPrefix();
                     if (!prefix) return;
                     var start = this.selectionStart || 0;
                     var end = this.selectionEnd || 0;
@@ -305,10 +349,10 @@
                 });
 
                 sectionInput.addEventListener('focus', function () {
-                    var prefix = getCoursePrefix();
+                    var prefix = getSectionPrefix();
                     if (!prefix) return;
                     if (this.value.toUpperCase().indexOf(prefix) !== 0) {
-                        this.value = formatSectionWithCourse(this.value, prefix);
+                        this.value = formatSection(this.value);
                     }
                     var val = this.value;
                     if ((this.selectionStart || 0) < prefix.length && this.selectionStart === this.selectionEnd) {
@@ -319,7 +363,7 @@
                 });
 
                 sectionInput.addEventListener('input', function () {
-                    this.value = formatSectionWithCourse(this.value, getCoursePrefix());
+                    this.value = formatSection(this.value);
                 });
             }
             var studentIdInput = document.getElementById('StudentIdNumber');

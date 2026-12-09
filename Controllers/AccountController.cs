@@ -210,8 +210,8 @@ namespace UniShare.Controllers
             if (!allowedYearLevels.Contains(model.YearLevel))
                 ModelState.AddModelError("YearLevel", "Choose a valid year level.");
             var section = (model.Section ?? "").Trim().ToUpperInvariant();
-            if (!Regex.IsMatch(section, @"^[A-Z]{2,8}-[0-9][A-Z]$"))
-                ModelState.AddModelError("Section", "Use the format SBIT-3D.");
+            if (section != "IRREG" && !Regex.IsMatch(section, @"^[A-Z]{2,8}-[0-9][A-Z]$"))
+                ModelState.AddModelError("Section", "Use the format BSIT-3D or IRREG.");
             ValidateDocument(model.SchoolIdDocument, "SchoolIdDocument");
             ValidateDocument(model.RegistrationFormDocument, "RegistrationFormDocument");
             if (!ModelState.IsValid) return View(model);
