@@ -213,6 +213,19 @@
 .bi-step__fee--grace { color: #6ee7b7 !important; }
 .bi-modal-actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid #243047; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 .bi-modal-actions .us-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.bi-dialog#bi-detail .bi-modal-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 10px;
+}
+.bi-dialog#bi-detail .bi-modal-actions .us-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 12px;
+    white-space: nowrap;
+}
 .bi-check { margin: 16px 0; padding: 10px 12px; display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 10px; background: rgba(2, 6, 23, .45); color: #cbd5e1; font-size: 13px; line-height: 1.45; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
 .bi-check:hover { border-color: rgba(129, 140, 248, .35); background: rgba(15, 23, 42, .85); }
 .bi-check input { margin: 0; flex-shrink: 0; accent-color: #6366f1; cursor: pointer; }
@@ -278,6 +291,7 @@
     .bi-step:nth-child(2n)::after { display: none; }
     .bi-modal-actions { justify-content: stretch; }
     .bi-modal-actions .us-btn { flex: 1 1 140px; }
+    .bi-dialog#bi-detail .bi-modal-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
