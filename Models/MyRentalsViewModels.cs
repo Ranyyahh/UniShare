@@ -18,6 +18,10 @@ namespace UniShare.Models
     public class RentalRecordDto
     {
         public string BookingObjectId { get; set; }
+        public string ConversationId { get; set; }
+        public string BorrowerId { get; set; }
+        public string OwnerId { get; set; }
+        public string ItemId { get; set; }
         public string RequestId { get; set; }
         public string ItemName { get; set; }
         public string BorrowerName { get; set; }

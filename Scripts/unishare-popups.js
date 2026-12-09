@@ -27,6 +27,7 @@
     }
 
     /* ------------------------------------------------------------ notifications */
+    var noteFilter = 'all';
     function unreadNotes() { return notes.filter(function (n) { return n.unread; }).length; }
 
     function updateBell() {
@@ -35,24 +36,103 @@
         var count = $('pm-notes-count');
         count.hidden = n === 0;
         count.textContent = n + ' new';
+        var allCount = $('pm-notes-count-all');
+        var unreadCountEl = $('pm-notes-count-unread');
+        if (allCount) allCount.textContent = notes.length;
+        if (unreadCountEl) unreadCountEl.textContent = n;
         $('pm-notes-readall').disabled = n === 0;
         [].slice.call(document.querySelectorAll('.notification-button')).forEach(function (button) {
             button.setAttribute('aria-label', n ? 'Notifications, ' + n + ' unread' : 'Notifications');
         });
     }
 
+    function getCategoryBadge(title, body) {
+        var hay = lower((title || '') + ' ' + (body || ''));
+        if (/\b(dispute|counter-statement|no-show|overdue|restrict|warning|rejected|declined)\b/.test(hay)) {
+            return '<span class="pm-note-badge pm-note-badge--alert" aria-hidden="true">' +
+                '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>' +
+                '</span>';
+        }
+        if (/\b(message|chat|replied|conversation)\b/.test(hay)) {
+            return '<span class="pm-note-badge pm-note-badge--message" aria-hidden="true">' +
+                '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
+                '</span>';
+        }
+        return '<span class="pm-note-badge pm-note-badge--rental" aria-hidden="true">' +
+            '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>' +
+            '</span>';
+    }
+
+    function formatNoteBody(rawBody) {
+        var text = String(rawBody === null || rawBody === undefined ? '' : rawBody);
+        var match = text.match(/^(.*?)(?:\s*Admin notes:\s*(?:\[([^\]]+)\]|(.+)))$/i);
+        if (!match) {
+            return '<p class="pm-note-body">' + esc(text) + '</p>';
+        }
+        var mainText = (match[1] || '').trim();
+        var adminNote = (match[2] || match[3] || '').trim();
+        return (mainText ? '<p class="pm-note-body">' + esc(mainText) + '</p>' : '') +
+            (adminNote ? '<div class="pm-admin-note"><strong>Admin notes:</strong> <span>' + esc(adminNote) + '</span></div>' : '');
+    }
+
     function renderNotes() {
         var list = $('pm-notes-list');
-        if (!notes.length) { list.innerHTML = '<li class="pm-empty">You have no notifications.</li>'; }
-        else {
-            list.innerHTML = notes.map(function (n) {
-                return '<li class="' + (n.unread ? 'is-unread' : '') + '" data-note="' + esc(n.id) + '" tabindex="0" data-url="' + esc(n.url || '/MyRentals/Index') + '">' +
-                       '<div><strong>' + esc(n.title) + '</strong><p>' + esc(n.body) + '</p></div>' +
-                       '<div class="pm-note-actions"><small>' + esc(n.time) + '</small>' +
-                       '<button type="button" class="pm-note-toggle" data-note-toggle="' + esc(n.id) + '" aria-label="' + (n.unread ? 'Mark notification as read' : 'Mark notification as unread') + '">' + (n.unread ? 'Mark read' : 'Mark unread') + '</button></div></li>';
+        var visibleNotes = noteFilter === 'unread'
+            ? notes.filter(function (n) { return n.unread; })
+            : notes;
+
+        if (!visibleNotes.length) {
+            var emptyTitle = noteFilter === 'unread' ? "You're all caught up" : 'No notifications yet';
+            var emptySub = noteFilter === 'unread'
+                ? 'No unread notifications remain.'
+                : 'Rental updates, messages, and alerts will appear here.';
+            list.innerHTML = '<li class="pm-empty-state">' +
+                '<span class="pm-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></span>' +
+                '<strong>' + esc(emptyTitle) + '</strong>' +
+                '<small>' + esc(emptySub) + '</small>' +
+                '</li>';
+        } else {
+            list.innerHTML = visibleNotes.map(function (n) {
+                var targetUrl = n.url || '/MyRentals/Index';
+                var checkBtn = n.unread
+                    ? '<button type="button" class="pm-note-check" data-note-toggle="' + esc(n.id) + '" title="Mark as read" aria-label="Mark notification as read">' +
+                      '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' +
+                      '</button>'
+                    : '';
+                return '<li class="pm-note-row ' + (n.unread ? 'is-unread' : 'is-read') + '" data-note="' + esc(n.id) + '" tabindex="0" data-url="' + esc(targetUrl) + '">' +
+                    getCategoryBadge(n.title, n.body) +
+                    '<div class="pm-note-content">' +
+                    '<div class="pm-note-head">' +
+                    '<div class="pm-note-title-wrap">' +
+                    (n.unread ? '<span class="pm-note-dot" aria-hidden="true"></span>' : '') +
+                    '<strong class="pm-note-title">' + esc(n.title) + '</strong>' +
+                    '</div>' +
+                    '<div class="pm-note-meta">' +
+                    '<time class="pm-note-time">' + esc(n.time) + '</time>' +
+                    checkBtn +
+                    '</div>' +
+                    '</div>' +
+                    formatNoteBody(n.body) +
+                    '</div>' +
+                    '</li>';
             }).join('');
         }
         updateBell();
+    }
+
+    var notesFilterBar = $('pm-notes-filters');
+    if (notesFilterBar) {
+        notesFilterBar.addEventListener('click', function (e) {
+            var tab = e.target && e.target.closest ? e.target.closest('[data-note-filter]') : null;
+            if (!tab) return;
+            noteFilter = tab.getAttribute('data-note-filter') || 'all';
+            [].slice.call(notesFilterBar.querySelectorAll('[data-note-filter]')).forEach(function (btn) {
+                var active = btn === tab;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            renderNotes();
+        });
     }
 
     function setNoteRead(id, isRead, onSuccess, onFailure) {

@@ -30,7 +30,14 @@ namespace UniShare.Controllers
             if (Request.IsAjaxRequest())
             {
                 Response.StatusCode = saved ? 200 : 409;
-                return Json(new { ok = saved, message = saved ? (accept ? "Rental request accepted." : "Rental request declined.") : message });
+                var conversationId = saved && accept ? ChatroomService.FindConversationIdForBooking(ownerId, bookingId) : "";
+                return Json(new
+                {
+                    ok = saved,
+                    success = saved,
+                    conversationId = conversationId,
+                    message = saved ? (accept ? "Rental request accepted." : "Rental request declined.") : message
+                });
             }
             TempData[saved ? "Success" : "Error"] = saved ? (accept ? "Rental request accepted." : "Rental request declined.") : message;
             return RedirectToAction("Index");

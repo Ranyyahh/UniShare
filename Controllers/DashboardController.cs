@@ -43,8 +43,9 @@ namespace UniShare.Controllers
                 Url = Url.Action("Index", "BrowseItems", new { category = group.Key })
             }).ToList();
 
-            var featured = ItemCategoryCatalog.Names.Select(name => documents.FirstOrDefault(item => ItemCategoryCatalog.Normalize(item.Category) == name)).Where(item => item != null).Take(4).Select(item => ToDashboardItem(item, ownerMap)).ToList();
-            var recent = documents.Take(4).Select(item => ToDashboardItem(item, ownerMap)).ToList();
+            var availabilityMap = BookingService.GetActiveBookingSnapshots(documents.Select(x => x.Id));
+            var featured = ItemCategoryCatalog.Names.Select(name => documents.FirstOrDefault(item => ItemCategoryCatalog.Normalize(item.Category) == name)).Where(item => item != null).Take(4).Select(item => ToDashboardItem(item, ownerMap, userId, availabilityMap)).ToList();
+            var recent = documents.Take(4).Select(item => ToDashboardItem(item, ownerMap, userId, availabilityMap)).ToList();
             var myListingCount = MongoDatabase.Items.CountDocuments(x => x.OwnerId == userId);
             var myRentals = BookingService.ForRenter(userId);
             var activeRentals = myRentals.Count(x => new[] { "ONGOING", "ACTIVE" }.Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
@@ -70,7 +71,7 @@ namespace UniShare.Controllers
             return View(vm);
         }
 
-        private static RentalItemViewModel ToDashboardItem(ItemDocument item, System.Collections.Generic.Dictionary<ObjectId, UserDocument> owners)
+        private static RentalItemViewModel ToDashboardItem(ItemDocument item, System.Collections.Generic.Dictionary<ObjectId, UserDocument> owners, ObjectId currentUserId, System.Collections.Generic.Dictionary<ObjectId, BookingService.ItemAvailabilitySnapshot> availabilityMap)
         {
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var pricePerHour = (decimal)RentalPricing.GetHourlyRate(details);
@@ -80,9 +81,16 @@ namespace UniShare.Controllers
                 : null;
             var ownerCourse = owner != null ? owner.Program : null;
             var imageUrls = MarketplaceService.GetListingImageUrls(item);
+            var snap = availabilityMap != null && availabilityMap.ContainsKey(item.Id)
+                ? availabilityMap[item.Id]
+                : new BookingService.ItemAvailabilitySnapshot();
+            var isCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || snap.IsCurrentlyRented;
             return new RentalItemViewModel
             {
                 Id = item.Id.ToString(),
+                IsOwner = currentUserId != ObjectId.Empty && item.OwnerId == currentUserId,
+                IsCurrentlyRented = isCurrentlyRented,
+                AvailableAfterLabel = snap.AvailableAfterLabel,
                 Name = item.Name,
                 Subtitle = item.Description,
                 Campus = item.Location == null ? "Campus not specified" : item.Location.Campus,

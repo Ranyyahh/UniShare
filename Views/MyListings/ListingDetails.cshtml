@@ -111,10 +111,20 @@
     </div>
 </main>
 
-<dialog class="listing-delete-dialog" id="delete-listing-dialog" aria-labelledby="delete-listing-title">
-    <div class="listing-delete-dialog__content">
-        <h2 id="delete-listing-title">Delete this listing?</h2>
-        <p>This permanently removes <strong>@Model.Title</strong> from your listings.</p>
+<dialog class="listing-delete-dialog" id="delete-listing-dialog" aria-labelledby="delete-listing-title" style="padding:0;width:min(460px,calc(100vw - 28px));">
+    <header class="us-mhead">
+        <div class="us-mhead__left">
+            <span class="us-mhead__icon us-mhead__icon--danger" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </span>
+            <div class="us-mhead__copy">
+                <span class="us-mhead__eyebrow">LISTING MANAGEMENT</span>
+                <h2 id="delete-listing-title" class="us-mhead__title">Delete this listing?</h2>
+                <p class="us-mhead__sub">This permanently removes <strong>@Model.Title</strong> from your listings.</p>
+            </div>
+        </div>
+    </header>
+    <div class="listing-delete-dialog__content" style="padding:18px 22px;">
         @if (Model.HasActiveRentalOrReservation)
         {
             <p class="listing-delete-dialog__blocked">This listing has an active rental or reservation and cannot be deleted right now.</p>
@@ -122,10 +132,10 @@
         <form method="post" action="@Url.Action("Delete", "MyListings")">
             @Html.AntiForgeryToken()
             <input type="hidden" name="id" value="@Model.Id" />
-            <div class="listing-delete-dialog__actions">
+            <footer class="listing-delete-dialog__actions us-mfoot" style="margin:16px -22px -18px;">
                 <button type="button" class="listing-delete-cancel" id="cancel-delete-listing">Cancel</button>
                 <button type="submit" class="listing-delete-confirm" @(Model.HasActiveRentalOrReservation ? "disabled" : "")>Delete Listing</button>
-            </div>
+            </footer>
         </form>
     </div>
 </dialog>

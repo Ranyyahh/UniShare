@@ -947,7 +947,8 @@
         id = "rental-form",
         data_availability_url = Url.Action("UnavailableHandoverSlots", "BrowseItems"),
         data_hourly_rate = Model.HourlyRate.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        data_available_days = string.Join(",", Model.AvailableDays ?? new System.Collections.Generic.List<string>())
+        data_available_days = string.Join(",", Model.AvailableDays ?? new System.Collections.Generic.List<string>()),
+        data_booked_windows = System.Web.Helpers.Json.Encode((Model.BookedWindows ?? new System.Collections.Generic.List<UniShare.Models.BookedWindowViewModel>()).Select(w => new { startDateTime = w.StartDateTime, endDateTime = w.EndDateTime }))
     }))
     {
         if (!ViewData.ModelState.IsValid)
@@ -971,6 +972,19 @@
                         </h2>
                     </div>
                     <p class="rental-section-sub">Choose a date on the owner's schedule, then select an available handover time. Booked time slots are automatically disabled and refreshed from current reservations.</p>
+
+                    @if (Model.BookedWindows != null && Model.BookedWindows.Count > 0)
+                    {
+                        <div style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:rgba(245,158,11,0.10);border:1px solid rgba(245,158,11,0.32);color:#fde68a;font-size:12.5px;">
+                            <strong style="display:block;margin-bottom:4px;"><i class="bi bi-calendar-x" aria-hidden="true"></i> Unavailable / Booked Slots</strong>
+                            <ul style="margin:0;padding-left:18px;color:#fef3c7;">
+                                @foreach (var slot in Model.BookedWindows)
+                                {
+                                    <li>@slot.StartLabel &ndash; @slot.EndLabel (@slot.StatusLabel)</li>
+                                }
+                            </ul>
+                        </div>
+                    }
 
                     <div class="rental-step-row">
                         <div class="rental-step">1. Rental Duration</div>
@@ -1116,5 +1130,15 @@
 </div>
 
 @section Scripts {
-    <script src="@Url.Content("~/Scripts/rental-request.js")"></script>
+    <script src="@(Url.Content("~/Scripts/rental-request.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Scripts/rental-request.js")).Ticks)"></script>
+    @if (TempData["BookingError"] != null)
+    {
+        <script>
+            document.addEventListener("DOMContentLoaded", function () {
+                if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === "function") {
+                    window.UniShareUI.toast.error(@Html.Raw(System.Web.Helpers.Json.Encode(TempData["BookingError"].ToString())));
+                }
+            });
+        </script>
+    }
 }

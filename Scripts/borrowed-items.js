@@ -203,6 +203,7 @@
             foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to approve this request</div>';
         } else if (isAwaiting(it)) {
             foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="handover" data-id="' + it.id + '">' + SVG_CHECK + ' Confirm Handover</button>' +
+                '<button type="button" class="us-btn us-btn--outline us-btn--block" style="margin-top:8px;" data-msg-lender="' + esc(it.lender) + '" data-msg-item="' + esc(it.name) + '" data-owner-id="' + esc(it.ownerId) + '" data-item-id="' + esc(it.itemId) + '" data-booking-id="' + esc(it.bookingId || '') + '" data-conversation-id="' + esc(it.conversationId || '') + '">' + SVG_MSG + ' Message Owner</button>' +
                 (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger us-btn--block" style="margin-top:8px;" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '');
         } else if (it.returnRequested) {
             foot = '<div class="bi-notice">' + SVG_RETURN + ' Return request sent to the lender</div>';
@@ -357,7 +358,7 @@
             '<div><strong>' + esc(it.lender) + '</strong><small>Lender &bull; ' + esc(it.program) + '</small></div>' +
             '<span style="font-size:12px; color:var(--text-secondary); font-weight:600; display:flex; align-items:center; gap:2px;">' + (it.ownerRating ? '<span style="color:#f59e0b; font-size:14px;">&#9733;</span> ' + ratingText(it.ownerRating) : 'New') + '</span>' +
             '</div></div>' +
-            '<button type="button" class="us-btn us-btn--outline us-btn--block" data-msg-lender="' + esc(it.lender) + '" data-msg-item="' + esc(it.name) + '" data-owner-id="' + esc(it.ownerId) + '" data-item-id="' + esc(it.itemId) + '" data-booking-id="' + esc(it.bookingId || '') + '">' + SVG_MSG + ' Message Lender</button></div>' +            '<div class="bi-about"><h4>About this item</h4><p>' + esc(it.about) + '</p></div></aside>' +
+            '<button type="button" class="us-btn us-btn--outline us-btn--block" data-msg-lender="' + esc(it.lender) + '" data-msg-item="' + esc(it.name) + '" data-owner-id="' + esc(it.ownerId) + '" data-item-id="' + esc(it.itemId) + '" data-booking-id="' + esc(it.bookingId || '') + '" data-conversation-id="' + esc(it.conversationId || '') + '">' + SVG_MSG + ' Message Owner</button></div>' + '<div class="bi-about"><h4>About this item</h4><p>' + esc(it.about) + '</p></div></aside>' +
             '<section class="bi-dialog__main">' + statusPill(it, true) + '<span class="bi-cat">' + esc(it.category) + '</span>' +
             '<h3 class="bi-dialog__name" style="display:flex; justify-content:space-between; align-items:flex-start;">' +
             '<span>' + esc(it.name) + '</span>' +
@@ -673,9 +674,9 @@
         5
     );
     var reportPhotoUploader = createBiPhotoUploader(
-        document.querySelector('#bi-report-form [name="evidenceFiles"]'),
-        null,
-        null,
+        $('bi-report-evidence') || document.querySelector('#bi-report-form [name="evidenceFiles"]'),
+        $('bi-report-dropzone'),
+        $('bi-report-previews'),
         5
     );
 
@@ -887,11 +888,14 @@
         var messageButton = e.target.closest('[data-msg-lender]');
         if (messageButton) {
             e.stopPropagation();
-            var params = new URLSearchParams({
-                userId: messageButton.getAttribute('data-owner-id') || '',
-                itemId: messageButton.getAttribute('data-item-id') || '',
-                bookingId: messageButton.getAttribute('data-booking-id') || ''
-            });
+            var convId = messageButton.getAttribute('data-conversation-id') || '';
+            var params = convId
+                ? new URLSearchParams({ conversationId: convId })
+                : new URLSearchParams({
+                    userId: messageButton.getAttribute('data-owner-id') || '',
+                    itemId: messageButton.getAttribute('data-item-id') || '',
+                    bookingId: messageButton.getAttribute('data-booking-id') || ''
+                });
 
             window.location.href = root.getAttribute('data-messages-url') + '?' + params.toString();
             return;

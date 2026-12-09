@@ -41,6 +41,7 @@ namespace UniShare.Models
     public class ItemViewModel
     {
         public string ItemId { get; set; }
+        public bool IsOwner { get; set; }
 
         public string ItemName { get; set; }
 
@@ -66,6 +67,8 @@ namespace UniShare.Models
         public double? Rating { get; set; }
         public int ReviewCount { get; set; }
         public bool IsAvailable { get; set; }
+        public bool IsCurrentlyRented { get; set; }
+        public string AvailableAfterLabel { get; set; }
         public int BookingCount { get; set; }
         public long CreatedAtTicks { get; set; }
     }

@@ -542,6 +542,9 @@
                 '</span>' +
                 '</td>' +
                 '<td class="td-action text-right">' +
+                (item.Status === 'Accepted'
+                    ? '<a class="my-rentals-btn-chat" data-open-chat="true" data-conversation-id="' + esc(item.ConversationId || '') + '" data-booking-id="' + esc(item.BookingObjectId || '') + '" data-user-id="' + esc(item.CanManageRequest ? (item.BorrowerId || '') : (item.OwnerId || '')) + '" data-item-id="' + esc(item.ItemId || '') + '" style="text-decoration:none;margin-right:6px;display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:0.85rem;font-weight:600;cursor:pointer;" href="' + esc(buildChatUrl(item)) + '">Open Chat</a>'
+                    : '') +
                 '<button type="button" class="my-rentals-btn-view" data-request-id="' + esc(item.RequestId) + '" aria-label="View details for ' + esc(item.RequestId) + '">' +
                 'View Details' +
                 '</button>' +
@@ -1088,13 +1091,21 @@
         elements.btnAcceptConfirm.disabled = true;
         postRentalAction('data-decide-url', rental.BookingObjectId, function (result) {
             elements.btnAcceptConfirm.disabled = false;
-            if (!result || !result.ok) {
+            if (!result || (!result.ok && !result.success)) {
                 if (window.UniShareUI && window.UniShareUI.toast) {
                     window.UniShareUI.toast.error(result && result.message ? result.message : 'The request could not be accepted.', 'Accept Failed');
                 }
                 return;
             }
-            window.location.reload();
+            rental.Status = 'Accepted';
+            rental.ConversationId = result.conversationId || rental.ConversationId || '';
+            endFlow(false);
+            updateSummaryCards();
+            applyAllFiltersAndPaginate();
+            openAcceptedModal(rental, flow.trigger);
+            if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.success === 'function') {
+                window.UniShareUI.toast.success(result.message || 'Rental request accepted.');
+            }
         }, { accept: 'true' });
     }
 
@@ -1356,6 +1367,58 @@
         if (elements.acceptedNoShowNotice) {
             elements.acceptedNoShowNotice.hidden = !rental.NoShowReported;
         }
+        var chatBtn = document.getElementById('btnAcceptedOpenChat');
+        if (chatBtn) {
+            chatBtn.href = buildChatUrl(rental);
+            chatBtn.setAttribute('data-conversation-id', rental.ConversationId || '');
+            chatBtn.setAttribute('data-booking-id', rental.BookingObjectId || '');
+            chatBtn.setAttribute('data-user-id', rental.CanManageRequest ? (rental.BorrowerId || '') : (rental.OwnerId || ''));
+            chatBtn.setAttribute('data-item-id', rental.ItemId || '');
+            chatBtn.textContent = rental.CanManageRequest ? 'Message Borrower' : 'Message Owner';
+        }
+    }
+
+    document.addEventListener('click', function (e) {
+        var chatTrigger = e.target && e.target.closest ? e.target.closest('[data-open-chat]') : null;
+        if (!chatTrigger) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        var convId = chatTrigger.getAttribute('data-conversation-id') || '';
+        var bookingId = chatTrigger.getAttribute('data-booking-id') || '';
+        var userId = chatTrigger.getAttribute('data-user-id') || '';
+        var itemId = chatTrigger.getAttribute('data-item-id') || '';
+        var targetUrl = chatTrigger.getAttribute('href') || '';
+        if (!targetUrl || targetUrl === '#') {
+            targetUrl = buildChatUrl({
+                ConversationId: convId,
+                BookingObjectId: bookingId,
+                BorrowerId: userId,
+                OwnerId: userId,
+                ItemId: itemId,
+                CanManageRequest: true
+            });
+        }
+        if (typeof endFlow === 'function') {
+            try { endFlow(false); } catch (err) { }
+        }
+        window.location.href = targetUrl;
+    });
+
+    function buildChatUrl(rental) {
+        var pageEl = document.querySelector('.my-rentals-page');
+        var baseUrl = (pageEl && pageEl.getAttribute('data-messages-url')) || '/Messages';
+        if (!rental) return baseUrl;
+        if (rental.ConversationId) {
+            return baseUrl + '?conversationId=' + encodeURIComponent(rental.ConversationId);
+        }
+        var otherUserId = rental.CanManageRequest ? (rental.BorrowerId || '') : (rental.OwnerId || '');
+        var params = new URLSearchParams({
+            userId: otherUserId,
+            itemId: rental.ItemId || '',
+            bookingId: rental.BookingObjectId || ''
+        });
+        return baseUrl + '?' + params.toString();
     }
 
     function openNoShowModal() {

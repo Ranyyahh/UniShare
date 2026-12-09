@@ -22,7 +22,8 @@ namespace UniShare.Services
         public static List<ItemDocument> GetApprovedItems()
         {
             AdminAccountabilityService.ExpireOverdueRestrictions();
-            var items = MongoDatabase.Items.Find(x => x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE")
+            var items = MongoDatabase.Items.Find(x => x.ApprovalStatus == "APPROVED" &&
+                    (x.AvailabilityStatus == "AVAILABLE" || x.AvailabilityStatus == "RENTED"))
                 .SortByDescending(x => x.CreatedAt).ToList();
             if (items.Count == 0) return items;
 
@@ -41,7 +42,8 @@ namespace UniShare.Services
         {
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId)) return null;
-            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE").FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED" &&
+                (x.AvailabilityStatus == "AVAILABLE" || x.AvailabilityStatus == "RENTED")).FirstOrDefault();
             return item != null && IsOwnerActive(item.OwnerId) ? item : null;
         }
 

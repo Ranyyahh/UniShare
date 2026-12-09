@@ -12,8 +12,8 @@ namespace UniShare.Services
     public static class BookingService
     {
         private static readonly int[] PermittedDurationHours = { -3, 1, 2, 3, 4, 6, 8, 12, 24 };
-        private static readonly string[] NonBlockingStatuses = { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED" };
-        private static readonly string[] AcceptedStatuses = { "ACCEPTED", "ACTIVE", "ONGOING", "OVERDUE" };
+        private static readonly string[] NonBlockingStatuses = { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED", "COMPLETED", "COMPLETE", "NO_SHOW" };
+        private static readonly string[] AcceptedStatuses = { "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "RETURNED", "DISPUTED" };
         private static readonly string[] CandidateHandoverSlots = Enumerable.Range(9, 16)
             .Select(hour => new DateTime(2000, 1, 1).AddHours(hour).ToString("hh:mm tt", CultureInfo.InvariantCulture)).ToArray();
 
@@ -35,12 +35,15 @@ namespace UniShare.Services
                 throw new BookingException("Your account is not active and cannot submit rental requests.");
 
             var rawItem = MongoDatabase.Items.Find(x => x.Id == parsedItemId).FirstOrDefault();
+            if (rawItem != null && rawItem.OwnerId == renterId)
+                throw new BookingException("You cannot rent or request your own listing.");
             if (rawItem != null && !MarketplaceService.IsOwnerActive(rawItem.OwnerId))
                 throw new BookingException("This item is not available for rental because the owner's account is not active.");
 
             var item = MarketplaceService.GetItem(itemId);
             if (item == null || item.OwnerId == renterId || !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ||
+                (!string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase)) ||
                 !MarketplaceService.IsOwnerActive(item.OwnerId))
                 throw new BookingException("This item is not available for rental.");
             if (!GetHandoverSlots(item).Any(x => string.Equals(x, handoverTime.Trim(), StringComparison.OrdinalIgnoreCase)))
@@ -55,7 +58,12 @@ namespace UniShare.Services
             AcquireItemLock(item.Id, lockToken);
             try
             {
-            if (HasAcceptedConflict(item.Id, start, end)) throw new BookingException("That schedule is already booked or temporarily reserved. Choose another date or time.");
+            var conflictEnd = GetConflictingBookingEndTime(item.Id, start, end);
+            if (conflictEnd.HasValue)
+            {
+                var afterText = conflictEnd.Value.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture);
+                throw new BookingException("This item is already booked during your selected schedule. Available after " + afterText + ".");
+            }
             var now = DateTime.UtcNow;
             var doc = new BsonDocument {
                 { "_id", ObjectId.GenerateNewId() }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
@@ -147,7 +155,8 @@ namespace UniShare.Services
                 var end = RentalPricing.AddDuration(start, durationHours);
                 if (start <= DateTime.Now || item == null || !ownerActive ||
                     !string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ||
+                    (!string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase)) ||
                     !IsWithinListingSchedule(item, start, end) ||
                     bookings.Any(x => BlocksAvailability(x, DateTime.UtcNow) && Overlaps(x, start, end))) unavailable.Add(slot);
             }
@@ -166,9 +175,18 @@ namespace UniShare.Services
                 !DateTime.TryParseExact(item.LatestReturnTime, new[] { "HH:mm", "H:mm", "hh:mm tt", "h:mm tt" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var latest))
                 return CandidateHandoverSlots.Take(12).ToList();
 
+            var earliestMinutes = 9 * 60;
+            if (!String.IsNullOrWhiteSpace(item.EarliestHandoverTime) &&
+                TryParseScheduleTime(item.EarliestHandoverTime, out var earliestTime))
+            {
+                earliestMinutes = (int)earliestTime.TotalMinutes;
+            }
+
             var latestMinutes = latest.TimeOfDay == TimeSpan.Zero ? 24 * 60 : (int)latest.TimeOfDay.TotalMinutes;
+            if (latestMinutes < earliestMinutes) return new List<string>();
+
             var result = new List<string>();
-            for (var minutes = 9 * 60; minutes <= latestMinutes; minutes += 60)
+            for (var minutes = earliestMinutes; minutes <= latestMinutes; minutes += 60)
             {
                 result.Add(minutes == 24 * 60
                     ? "12:00 AM"
@@ -225,6 +243,24 @@ namespace UniShare.Services
                 if (changed && !accept)
                     MongoDatabase.Payments.UpdateMany(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
                         Builders<BsonDocument>.Update.Set("voidedAt", now).Set("voidReason", "BOOKING_DECLINED").Set("updatedAt", now));
+                if (changed && accept)
+                {
+                    ObjectId borrowerObjectId = ObjectId.Empty;
+                    if (borrowerId.IsObjectId) borrowerObjectId = borrowerId.AsObjectId;
+                    else if (borrowerId.IsString) ObjectId.TryParse(borrowerId.AsString, out borrowerObjectId);
+
+                    if (borrowerObjectId != ObjectId.Empty)
+                    {
+                        var requestCode = booking.GetValue("requestId", booking.GetValue("transactionId", BsonNull.Value)).ToString();
+                        ChatroomService.EnsureAcceptedBookingConversation(
+                            bookingId,
+                            ownerId,
+                            borrowerObjectId,
+                            itemId.AsObjectId,
+                            ownedItem.Name,
+                            requestCode);
+                    }
+                }
                 if (changed)
                     AdminAccountabilityService.LogActivity(ownerId, accept ? "BOOKING_ACCEPTED" : "BOOKING_DECLINED", "BOOKING", bookingId,
                         new BsonDocument { { "reason", (reason ?? "").Trim() }, { "notes", (notes ?? "").Trim() } });
@@ -273,19 +309,90 @@ namespace UniShare.Services
             return true;
         }
 
+        public class ItemAvailabilitySnapshot
+        {
+            public bool IsCurrentlyRented { get; set; }
+            public string AvailableAfterLabel { get; set; }
+            public List<BookedWindowViewModel> BookedWindows { get; set; } = new List<BookedWindowViewModel>();
+        }
+
+        public static Dictionary<ObjectId, ItemAvailabilitySnapshot> GetActiveBookingSnapshots(IEnumerable<ObjectId> itemIds)
+        {
+            var ids = (itemIds ?? Enumerable.Empty<ObjectId>()).Where(x => x != ObjectId.Empty).Distinct().ToList();
+            var result = ids.ToDictionary(x => x, _ => new ItemAvailabilitySnapshot());
+            if (ids.Count == 0) return result;
+
+            var itemFilter = Builders<BsonDocument>.Filter.In("itemId", ids);
+            var statusFilter = Builders<BsonDocument>.Filter.In("status", AcceptedStatuses);
+            var docs = MongoDatabase.Bookings.Find(itemFilter & statusFilter).ToList();
+            var now = DateTime.UtcNow;
+
+            foreach (var doc in docs)
+            {
+                var itemVal = doc.GetValue("itemId", BsonNull.Value);
+                if (!itemVal.IsObjectId || !result.ContainsKey(itemVal.AsObjectId)) continue;
+                var snap = result[itemVal.AsObjectId];
+
+                var startUtc = Date(doc, "startDate", Date(doc, "handoverDate", DateTime.MinValue));
+                var endUtc = Date(doc, "endDate", RentalPricing.AddDuration(startUtc, Number(doc, "durationHours", 1)));
+                if (startUtc == DateTime.MinValue) continue;
+
+                var rawStatus = doc.GetValue("status", "").ToString().Trim().ToUpperInvariant();
+                var startLocal = startUtc.ToLocalTime();
+                var endLocal = endUtc.ToLocalTime();
+
+                snap.BookedWindows.Add(new BookedWindowViewModel
+                {
+                    StartDateTime = startLocal.ToString("o"),
+                    EndDateTime = endLocal.ToString("o"),
+                    StartLabel = startLocal.ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture),
+                    EndLabel = endLocal.ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture),
+                    StatusLabel = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(rawStatus.Replace('_', ' ').ToLowerInvariant())
+                });
+
+                var isOngoingNow = (startUtc <= now && endUtc >= now) ||
+                                   rawStatus == "ONGOING" || rawStatus == "ACTIVE" || rawStatus == "OVERDUE" ||
+                                   rawStatus == "RETURN_REQUESTED" || rawStatus == "RETURN PENDING" ||
+                                   rawStatus == "RETURNED" || rawStatus == "DISPUTED";
+                if (isOngoingNow)
+                {
+                    snap.IsCurrentlyRented = true;
+                    var endText = endLocal.ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture);
+                    if (string.IsNullOrWhiteSpace(snap.AvailableAfterLabel))
+                    {
+                        snap.AvailableAfterLabel = endText;
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private static DateTime? GetConflictingBookingEndTime(ObjectId itemId, DateTime start, DateTime end, ObjectId? except = null)
+        {
+            var f = (Builders<BsonDocument>.Filter.Eq("itemId", itemId) | Builders<BsonDocument>.Filter.Eq("itemId", itemId.ToString())) &
+                    Builders<BsonDocument>.Filter.In("status", AcceptedStatuses);
+            if (except.HasValue) f &= Builders<BsonDocument>.Filter.Ne("_id", except.Value);
+            var conflicts = MongoDatabase.Bookings.Find(f).ToList()
+                .Where(x => Overlaps(x, start, end))
+                .Select(x =>
+                {
+                    var s = Date(x, "startDate", Date(x, "handoverDate", DateTime.MinValue));
+                    return Date(x, "endDate", RentalPricing.AddDuration(s, Number(x, "durationHours", 1)));
+                })
+                .OrderByDescending(d => d)
+                .ToList();
+            return conflicts.Count > 0 ? (DateTime?)conflicts[0] : null;
+        }
+
         private static bool HasAcceptedConflict(ObjectId itemId, DateTime start, DateTime end, ObjectId? except = null)
         {
-            var f = Builders<BsonDocument>.Filter.Eq("itemId", itemId) & Builders<BsonDocument>.Filter.Nin("status", NonBlockingStatuses);
-            if (except.HasValue) f &= Builders<BsonDocument>.Filter.Ne("_id", except.Value);
-            var now = DateTime.UtcNow;
-            return MongoDatabase.Bookings.Find(f).ToList().Any(x => BlocksAvailability(x, now) && Overlaps(x, start, end));
+            return GetConflictingBookingEndTime(itemId, start, end, except).HasValue;
         }
         private static bool BlocksAvailability(BsonDocument booking, DateTime now)
         {
             var status = booking.GetValue("status", "").ToString().Trim().ToUpperInvariant();
-            if (NonBlockingStatuses.Contains(status)) return false;
-            if (AcceptedStatuses.Contains(status)) return true;
-            return (status == "PENDING" || status == "REQUESTED") && !IsExpired(booking, now);
+            return AcceptedStatuses.Contains(status);
         }
         private static bool Overlaps(BsonDocument booking, DateTime start, DateTime end)
         {

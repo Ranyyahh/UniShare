@@ -86,6 +86,17 @@
                     <button type="button" id="clear-all" class="clear-all">Clear All</button>
                 </div>
 
+                <!-- Availability -->
+                <div class="filter-group">
+                    <h3>Availability</h3>
+                    <div class="filter-row">
+                        <div class="form-check m-0">
+                            <input class="form-check-input" type="checkbox" id="available-now-only">
+                            <label class="form-check-label" for="available-now-only">Available Now Only</label>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Campus -->
                 <div class="filter-group">
                     <h3>Campus Handover</h3>
@@ -186,7 +197,8 @@
 
             var CONDITIONS = ["Like New", "Good", "Fair", "Heavy Use"];
 
-            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.HourlyRate, 0), rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl, imgs = i.ImageUrls })));
+            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, isOwner = i.IsOwner, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.HourlyRate, 0), rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, isCurrentlyRented = i.IsCurrentlyRented, availableAfter = i.AvailableAfterLabel, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl, imgs = i.ImageUrls })));
+            var MANAGE_URL = "@Url.Action("Details", "MyListings", new { id = "__ID__" })";
 
             /* ===================== STATE ===================== */
             var initialCategory = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(Request.QueryString["category"] ?? ""));
@@ -203,7 +215,7 @@
             };
 
             function defaultApplied() {
-                return { categories: [], campuses: [], conditions: [], min: PRICE_MIN, max: PRICE_MAX };
+                return { categories: [], campuses: [], conditions: [], min: PRICE_MIN, max: PRICE_MAX, availableOnly: false };
             }
 
             /* ===================== HELPERS ===================== */
@@ -256,6 +268,7 @@
                 if (skip !== "category" && a.categories.length && a.categories.indexOf(i.category) === -1) return false;
                 if (a.campuses.length && a.campuses.indexOf(i.campus) === -1) return false;
                 if (a.conditions.length && a.conditions.indexOf(i.condition) === -1) return false;
+                if (a.availableOnly && i.isCurrentlyRented) return false;
                 if (i.rate < a.min || i.rate > a.max) return false;
                 return true;
             }
@@ -276,6 +289,7 @@
                 a.categories.forEach(function (c) { chips.push({ label: "Category: " + categoryLabel(c), type: "categories", value: c }); });
                 a.campuses.forEach(function (c) { chips.push({ label: "Campus: " + campusLabel(c), type: "campuses", value: c }); });
                 a.conditions.forEach(function (c) { chips.push({ label: "Condition: " + c, type: "conditions", value: c }); });
+                if (a.availableOnly) chips.push({ label: "Available Now Only", type: "availableOnly" });
                 if (a.min > PRICE_MIN || a.max < PRICE_MAX) chips.push({ label: "Rate: ₱" + a.min + " – ₱" + a.max, type: "price" });
                 return chips;
             }
@@ -429,14 +443,20 @@
                     '<div class="item-media">' +
                     (i.img ? '<img src="' + esc(i.img) + '" data-photo-candidates="' + esc(JSON.stringify(i.imgs || [])) + '" onerror="unishareImageError(this)" alt="' + esc(i.name) + '" loading="lazy">' : '<div class="item-photo-empty" role="img" aria-label="No photo uploaded"><i class="bi bi-camera"></i><span>No photo uploaded</span></div>') +
                     '<span class="cond-pill">Condition: ' + esc(i.condition) + '</span>' +
-                    (i.available ? '' : '<span class="rented-pill">Rented</span>') +
+                    (i.isOwner ? '<span class="cond-pill" style="top:12px;right:12px;left:auto;background:rgba(245,158,11,0.22);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;">Your Listing</span>' : '') +
+                    (i.isCurrentlyRented
+                        ? '<span class="rented-pill" style="background:rgba(245,158,11,0.9);color:#0f172a;font-weight:700;">Currently Rented</span>'
+                        : '<span class="rented-pill" style="background:rgba(16,185,129,0.9);color:#06281e;font-weight:700;">Available Now</span>') +
                     '</div>' +
                     '<div class="item-body">' +
                     '<h3 class="item-title">' + esc(i.name) + '</h3>' +
                     '<div class="item-price">' + priceText(i) + '</div>' +
+                    (i.isCurrentlyRented && i.availableAfter ? '<div class="small text-warning mb-1">Available after ' + esc(i.availableAfter) + '</div>' : '') +
                     '<div class="item-campus"><i class="bi bi-geo-alt-fill"></i> ' + esc(i.campus) + ' Campus</div>' +
                     '<div class="item-rating">' + (i.rating == null ? '<span class="text-secondary">No owner ratings yet</span>' : '<i class="bi bi-star-fill"></i> <strong>' + Number(i.rating).toFixed(1) + '</strong> (' + i.reviews + ' reviews)') + '</div>' +
-                    '<a class="btn btn-soft view-details" href="' + DETAILS_URL.replace("__ID__", i.id) + '">View Details <i class="bi bi-arrow-right"></i></a>' +
+                    (i.isOwner
+                        ? '<a class="btn btn-soft view-details" href="' + MANAGE_URL.replace("__ID__", i.id) + '">Manage <i class="bi bi-arrow-right"></i></a>'
+                        : '<a class="btn btn-soft view-details" href="' + DETAILS_URL.replace("__ID__", i.id) + '">View Details <i class="bi bi-arrow-right"></i></a>') +
                     '</div></article></div>';
             }
 
@@ -558,9 +578,31 @@
                 render();
             });
 
-            $("apply-filters").addEventListener("click", applyFilters);
-            $("clear-filters").addEventListener("click", resetFilters);
-            $("clear-all").addEventListener("click", resetFilters);
+            $("apply-filters").addEventListener("click", function () {
+                var availChk = $("available-now-only");
+                if (availChk) state.applied.availableOnly = !!availChk.checked;
+                applyFilters();
+            });
+            var availNowToggle = $("available-now-only");
+            if (availNowToggle) {
+                availNowToggle.addEventListener("change", function () {
+                    state.applied.availableOnly = !!this.checked;
+                    state.page = 1;
+                    render();
+                });
+            }
+            $("clear-filters").addEventListener("click", function () {
+                var availChk = $("available-now-only");
+                if (availChk) availChk.checked = false;
+                state.applied.availableOnly = false;
+                resetFilters();
+            });
+            $("clear-all").addEventListener("click", function () {
+                var availChk = $("available-now-only");
+                if (availChk) availChk.checked = false;
+                state.applied.availableOnly = false;
+                resetFilters();
+            });
 
             $("empty-reset").addEventListener("click", function () {
                 $("search-input").value = "";
@@ -601,6 +643,7 @@
                 var chip = getChips()[parseInt(btn.getAttribute("data-chip"), 10)];
                 var a = state.applied;
                 if (chip.type === "price") { a.min = PRICE_MIN; a.max = PRICE_MAX; }
+                else if (chip.type === "availableOnly") { a.availableOnly = false; var chk = $("available-now-only"); if (chk) chk.checked = false; }
                 else { a[chip.type] = a[chip.type].filter(function (v) { return v !== chip.value; }); }
                 state.page = 1;
                 writeSidebar();

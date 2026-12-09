@@ -21,6 +21,37 @@
     var slotContainer = document.getElementById('time-slots');
     var submitButtons = document.querySelectorAll('#rental-form .submit-btn, [form="rental-form"].submit-btn');
 
+    var bookedWindows = [];
+    try {
+        bookedWindows = JSON.parse(form.dataset.bookedWindows || '[]').map(function (w) {
+            return { start: new Date(w.startDateTime), end: new Date(w.endDateTime) };
+        }).filter(function (w) { return !isNaN(w.start.getTime()) && !isNaN(w.end.getTime()); });
+    } catch (e) { bookedWindows = []; }
+
+    function parseSlotDateTime(date, slotText) {
+        var parts = String(slotText || '').match(/(\d+):(\d+)\s*(AM|PM)/i);
+        if (!parts || !date) return null;
+        var hours = Number(parts[1]) % 12;
+        if (parts[3].toUpperCase() === 'PM') hours += 12;
+        return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hours, Number(parts[2]), 0, 0);
+    }
+
+    function computeSlotEnd(slotStart, durationHours) {
+        if (!slotStart) return null;
+        var ms = durationHours === -3 ? 3 * 60000 : durationHours * 3600000;
+        return new Date(slotStart.getTime() + ms);
+    }
+
+    function isSlotLocallyUnavailable(date, slotText, durationHours) {
+        var slotStart = parseSlotDateTime(date, slotText);
+        if (!slotStart) return true;
+        if (slotStart <= new Date()) return true;
+        var slotEnd = computeSlotEnd(slotStart, durationHours);
+        return bookedWindows.some(function (w) {
+            return slotStart < w.end && slotEnd > w.start;
+        });
+    }
+
     function $(id) { return document.getElementById(id); }
     function pad(value) { return value < 10 ? '0' + value : String(value); }
     function dateKey(date) { return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()); }
@@ -185,7 +216,11 @@
             .then(function (data) {
                 if (callId !== requestNumber) return;
                 slots = data.handoverSlots || [];
-                unavailable = data.unavailableSlots || [];
+                var serverUnavailable = data.unavailableSlots || [];
+                var dur = selectedDuration();
+                unavailable = slots.filter(function (slot) {
+                    return serverUnavailable.indexOf(slot) >= 0 || isSlotLocallyUnavailable(selected, slot, dur);
+                });
                 isLoading = false;
                 if (slots.indexOf(selectedTime) < 0 || unavailable.indexOf(selectedTime) >= 0) selectedTime = slots.find(function (slot) { return unavailable.indexOf(slot) < 0; }) || '';
                 if (selectedTime) {

@@ -351,9 +351,20 @@ namespace UniShare.Controllers
                 rawPayStatus != "PAID" && rawPayStatus != "CONFIRMED" && rawPayStatus != "COMPLETED" &&
                 rawPayStatus != "VOIDED" && rawPayStatus != "REFUNDED" && rawPayStatus != "DISPUTED";
 
+            var bookingIdOid = booking.GetValue("_id", BsonNull.Value).IsObjectId
+                ? booking["_id"].AsObjectId
+                : ObjectId.Empty;
+            var conversationId = !viewerId.Equals(ObjectId.Empty) && bookingIdOid != ObjectId.Empty
+                ? ChatroomService.FindConversationIdForBooking(viewerId, bookingIdOid)
+                : "";
+
             return new RentalRecordDto
             {
                 BookingObjectId = booking.GetValue("_id", ObjectId.Empty).ToString(),
+                ConversationId = conversationId,
+                BorrowerId = borrowerValue.IsObjectId ? borrowerValue.AsObjectId.ToString() : borrowerValue.ToString(),
+                OwnerId = ownerValue.IsObjectId ? ownerValue.AsObjectId.ToString() : ownerValue.ToString(),
+                ItemId = itemValue.IsObjectId ? itemValue.AsObjectId.ToString() : itemValue.ToString(),
                 CanManageRequest = isOwnerViewer,
                 PaymentMethod = String.Equals(rawPayMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : rawPayMethod,
                 PaymentStatus = rawPayStatus,

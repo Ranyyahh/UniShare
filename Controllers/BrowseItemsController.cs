@@ -14,6 +14,11 @@ namespace UniShare.Controllers
         public ActionResult Index()
         {
             var documents = MarketplaceService.GetApprovedItems();
+            ObjectId currentUserId = ObjectId.Empty;
+            if (User != null && User.Identity != null && User.Identity.IsAuthenticated)
+            {
+                ObjectId.TryParse(User.Identity.Name, out currentUserId);
+            }
             var ownerIds = documents.Select(x => x.OwnerId).Distinct().ToList();
             var owners = ownerIds.Count == 0
                 ? new System.Collections.Generic.List<UserDocument>()
@@ -23,13 +28,17 @@ namespace UniShare.Controllers
             var ratingMap = ratingDocs.Where(x => x.GetValue("reviewedUserId", BsonNull.Value).IsObjectId && x.GetValue("rating", BsonNull.Value).IsNumeric)
                 .GroupBy(x => x["reviewedUserId"].AsObjectId).ToDictionary(g => g.Key, g => new { Average = g.Average(x => x["rating"].ToDouble()), Count = g.Count() });
             var bookingDocs = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+            var availabilityMap = BookingService.GetActiveBookingSnapshots(documents.Select(x => x.Id));
 
             var model = new BrowseItemsViewModel();
             model.Items = documents.Select(item =>
             {
                 var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
                 var location = item.Location ?? new ItemLocationDocument();
-                var available = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
+                var snap = availabilityMap.ContainsKey(item.Id) ? availabilityMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+                var isRentedStatus = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase);
+                var isCurrentlyRented = isRentedStatus || snap.IsCurrentlyRented;
+                var available = !isCurrentlyRented && string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
                 var hourly = (decimal)RentalPricing.GetHourlyRate(details);
                 UserDocument owner;
                 var rating = ratingMap.ContainsKey(item.OwnerId) ? ratingMap[item.OwnerId] : null;
@@ -38,6 +47,7 @@ namespace UniShare.Controllers
                 return new ItemViewModel
                 {
                     ItemId = item.Id.ToString(),
+                    IsOwner = currentUserId != ObjectId.Empty && item.OwnerId == currentUserId,
                     ItemName = item.Name,
                     Description = item.Description,
                     Category = ItemCategoryCatalog.Normalize(item.Category),
@@ -45,8 +55,10 @@ namespace UniShare.Controllers
                     Campus = location.Campus,
                     ImageUrl = photo,
                     ImageUrls = photos,
-                    Availability = available ? "Available" : item.AvailabilityStatus,
+                    Availability = available ? "Available" : "Currently Rented",
                     IsAvailable = available,
+                    IsCurrentlyRented = isCurrentlyRented,
+                    AvailableAfterLabel = snap.AvailableAfterLabel,
                     HourlyRate = hourly,
                     DailyRate = (decimal)(details.DailyRate > 0 ? details.DailyRate : details.PricePerDay),
                     OwnerName = ownerMap.TryGetValue(item.OwnerId, out owner) ? (owner.FirstName + " " + owner.LastName).Trim() : null,
@@ -66,11 +78,13 @@ namespace UniShare.Controllers
         {
             var authenticated = User != null && User.Identity != null && User.Identity.IsAuthenticated;
             var verified = false;
+            ObjectId currentUserId = ObjectId.Empty;
             if (authenticated)
             {
                 ObjectId userId;
                 if (ObjectId.TryParse(User.Identity.Name, out userId))
                 {
+                    currentUserId = userId;
                     var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
                     verified = user != null && user.VerificationStatus == "APPROVED";
                 }
@@ -80,7 +94,24 @@ namespace UniShare.Controllers
             var item = MarketplaceService.GetApprovedItemForDetails(id);
             if (item == null) return HttpNotFound();
             var owner = MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault();
-            return View(MarketplaceService.ToDetails(item, owner));
+            var vm = MarketplaceService.ToDetails(item, owner);
+            var snapMap = BookingService.GetActiveBookingSnapshots(new[] { item.Id });
+            var snap = snapMap.ContainsKey(item.Id) ? snapMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+            vm.IsCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || snap.IsCurrentlyRented;
+            vm.IsAvailable = !vm.IsCurrentlyRented && string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
+            vm.AvailableAfterLabel = snap.AvailableAfterLabel;
+            vm.BookedWindows = snap.BookedWindows;
+            vm.IsOwner = currentUserId != ObjectId.Empty && item.OwnerId == currentUserId;
+            if (vm.IsOwner)
+            {
+                var activeStatuses = new[] { "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "RETURNED", "DISPUTED" };
+                var lockFilter = (Builders<BsonDocument>.Filter.Eq("itemId", item.Id) | Builders<BsonDocument>.Filter.Eq("itemId", item.Id.ToString())) &
+                                 Builders<BsonDocument>.Filter.In("status", activeStatuses);
+                vm.IsEditLocked = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) ||
+                                  MongoDatabase.Bookings.Find(lockFilter).Limit(1).Any() ||
+                                  MongoDatabase.Rentals.Find(lockFilter).Limit(1).Any();
+            }
+            return View(vm);
         }
 
         public ActionResult Details(string id)
@@ -213,8 +244,18 @@ namespace UniShare.Controllers
         {
             var item = MarketplaceService.GetItem(id);
             if (item == null) return HttpNotFound();
+            ObjectId currentUserId;
+            if (ObjectId.TryParse(User.Identity.Name, out currentUserId) && item.OwnerId == currentUserId)
+            {
+                TempData["Error"] = "You cannot rent or request your own listing.";
+                return RedirectToAction("ItemDetails", new { id = id });
+            }
             var details = MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault());
-            if (!details.IsAvailable) return RedirectToAction("ItemDetails", new { id = id });
+            var snapMap = BookingService.GetActiveBookingSnapshots(new[] { item.Id });
+            var snap = snapMap.ContainsKey(item.Id) ? snapMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+            details.IsCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || snap.IsCurrentlyRented;
+            details.AvailableAfterLabel = snap.AvailableAfterLabel;
+            details.BookedWindows = snap.BookedWindows;
             return View(details);
         }
 
@@ -242,6 +283,18 @@ namespace UniShare.Controllers
         {
             ObjectId renterId;
             if (!ObjectId.TryParse(User.Identity.Name, out renterId)) return new HttpStatusCodeResult(401);
+            var targetItem = MarketplaceService.GetItem(id);
+            if (targetItem != null && targetItem.OwnerId == renterId)
+            {
+                const string selfRentMsg = "You cannot rent or request your own listing.";
+                if (Request.IsAjaxRequest())
+                {
+                    Response.StatusCode = 403;
+                    return Json(new { ok = false, message = selfRentMsg });
+                }
+                TempData["Error"] = selfRentMsg;
+                return RedirectToAction("ItemDetails", new { id = id });
+            }
             DateTime selectedDate;
             if (!DateTime.TryParseExact(handoverDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out selectedDate))
             {
@@ -257,10 +310,22 @@ namespace UniShare.Controllers
             }
             catch (BookingException ex)
             {
+                if (Request.IsAjaxRequest())
+                {
+                    Response.StatusCode = 409;
+                    return Json(new { ok = false, message = ex.Message });
+                }
                 ModelState.AddModelError("", ex.Message);
+                TempData["BookingError"] = ex.Message;
                 var item = MarketplaceService.GetItem(id);
                 if (item == null) return HttpNotFound();
-                return View(MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault()));
+                var errDetails = MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault());
+                var errSnapMap = BookingService.GetActiveBookingSnapshots(new[] { item.Id });
+                var errSnap = errSnapMap.ContainsKey(item.Id) ? errSnapMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+                errDetails.IsCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || errSnap.IsCurrentlyRented;
+                errDetails.AvailableAfterLabel = errSnap.AvailableAfterLabel;
+                errDetails.BookedWindows = errSnap.BookedWindows;
+                return View(errDetails);
             }
             catch (MongoException)
             {
@@ -294,7 +359,20 @@ namespace UniShare.Controllers
         {
             var item = MarketplaceService.GetItem(id);
             if (item == null) return HttpNotFound();
-            if (!string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase))
+            ObjectId currentUserId;
+            if (ObjectId.TryParse(User.Identity.Name, out currentUserId) && item.OwnerId == currentUserId)
+            {
+                const string selfRentMsg = "You cannot rent or request your own listing.";
+                if (Request.IsAjaxRequest())
+                {
+                    Response.StatusCode = 403;
+                    return Json(new { ok = false, message = selfRentMsg });
+                }
+                TempData["Error"] = selfRentMsg;
+                return RedirectToAction("ItemDetails", new { id = id });
+            }
+            if (!string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase))
                 return RedirectToAction("ItemDetails", new { id = id });
             return RedirectToAction("RequestToRent", new { id = id });
         }

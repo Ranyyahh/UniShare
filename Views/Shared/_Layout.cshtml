@@ -224,7 +224,14 @@
             </button>
         </header>
         <div class="pm-dialog__toolbar">
-            <p>Latest updates about your rentals and messages.</p>
+            <div class="pm-filter-tabs" id="pm-notes-filters" role="tablist" aria-label="Filter notifications">
+                <button type="button" role="tab" aria-selected="true" class="pm-filter-tab is-active" data-note-filter="all">
+                    All <span class="pm-filter-count" id="pm-notes-count-all">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="pm-filter-tab" data-note-filter="unread">
+                    Unread <span class="pm-filter-count" id="pm-notes-count-unread">0</span>
+                </button>
+            </div>
             @using (Html.BeginForm("SetRead", "Notifications", FormMethod.Post, new { id = "pm-note-state-form", hidden = "hidden" }))
             {
                 @Html.AntiForgeryToken()
@@ -236,6 +243,9 @@
             }
         </div>
         <ul class="pm-notes-list" id="pm-notes-list"></ul>
+        <footer class="pm-dialog__footer">
+            <span>Showing latest updates</span>
+        </footer>
     </dialog>
 
     <dialog class="pm-dialog pm-dialog--messages" id="pm-msgs" aria-labelledby="pm-msgs-title">
@@ -253,7 +263,7 @@
 
     @Scripts.Render("~/bundles/jquery")
     <script src="@Url.Content("~/Scripts/unishare-ui.js")"></script>
-    <script src="@Url.Content("~/Scripts/unishare-popups.js")"></script>
+    <script src="@cssVer("~/Scripts/unishare-popups.js")"></script>
     <script src="@Url.Content("~/Scripts/pending-restriction.js")"></script>
     @if (Request.IsAuthenticated)
     {

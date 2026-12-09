@@ -37,6 +37,9 @@ namespace UniShare.Models
     public class RentalItemViewModel
     {
         public string Id { get; set; }
+        public bool IsOwner { get; set; }
+        public bool IsCurrentlyRented { get; set; }
+        public string AvailableAfterLabel { get; set; }
         public string Name { get; set; }
         public string Subtitle { get; set; }
         public string Campus { get; set; }

@@ -46,13 +46,16 @@
 
             <div class="d-card lender-profile-card">
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h3 class="mb-0"><i class="bi bi-person"></i>Owner Profile</h3>
-                    @if (Model.Lender.IsVerified) { <span class="tag blue"><i class="bi bi-shield-check me-1"></i>Verified student</span> }
+                    <h3 class="mb-0"><i class="bi bi-person"></i>@(Model.IsOwner ? "Listed by" : "Owner Profile")</h3>
+                    <div class="d-flex align-items-center gap-2">
+                        @if (Model.IsOwner) { <span class="tag" style="background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.35);color:#fcd34d;">Owner</span> }
+                        @if (Model.Lender.IsVerified) { <span class="tag blue"><i class="bi bi-shield-check me-1"></i>Verified student</span> }
+                    </div>
                 </div>
                 <div class="d-flex align-items-center gap-3">
                     <div class="lender-av">@Model.Lender.Initials</div>
                     <div class="flex-grow-1 min-w-0">
-                        <div class="fw-bold">@Model.Lender.Name</div>
+                        <div class="fw-bold">@(Model.IsOwner ? "You (" + Model.Lender.Name + ")" : Model.Lender.Name)</div>
                         <div class="small text-secondary">@string.Join(" · ", new[] { Model.Lender.College, Model.Lender.Program }.Where(x => !string.IsNullOrWhiteSpace(x)))</div>
                         <div class="small mt-1">
                             @if (Model.Lender.Rating.HasValue) { <span><i class="bi bi-star-fill" style="color:#f5a524"></i> <strong>@Model.Lender.Rating.Value.ToString("0.0")</strong> (@Model.Lender.ReviewCount reviews)</span> }
@@ -62,7 +65,10 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top">
                     <a class="btn btn-outline-soft btn-sm" href="@Url.Action("OwnerProfile", "BrowseItems", new { id = Model.OwnerId })">View profile</a>
-                    <a id="d-msg" class="btn btn-outline-soft btn-sm" href="@Url.Action("Index", "Messages", new { userId = Model.OwnerId, itemId = Model.ItemId })"><i class="bi bi-chat-left-text me-1"></i>Message Owner</a>
+                    @if (!Model.IsOwner)
+                    {
+                        <a id="d-msg" class="btn btn-outline-soft btn-sm" href="@Url.Action("Index", "Messages", new { userId = Model.OwnerId, itemId = Model.ItemId })"><i class="bi bi-chat-left-text me-1"></i>Message Owner</a>
+                    }
                     <span class="small text-secondary align-self-center ms-auto">@Model.Lender.CompletedRentals completed rentals</span>
                 </div>
             </div>
@@ -72,9 +78,18 @@
         <div class="col-lg-6">
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <span class="tag blue">@Model.CategoryLabel</span>
-                <span class="tag green">
-                    <i class="bi bi-circle-fill me-1" style="font-size:.4rem;vertical-align:middle"></i>@(Model.IsAvailable ? "Available Now" : "Currently Rented")
-                </span>
+                @if (!Model.IsCurrentlyRented)
+                {
+                    <span class="tag green">
+                        <i class="bi bi-circle-fill me-1" style="font-size:.4rem;vertical-align:middle"></i>Available Now
+                    </span>
+                }
+                else
+                {
+                    <span class="tag" style="background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.38);color:#fcd34d;">
+                        <i class="bi bi-clock-history me-1"></i>Currently Rented@(!string.IsNullOrWhiteSpace(Model.AvailableAfterLabel) ? " · Available after " + Model.AvailableAfterLabel : "")
+                    </span>
+                }
                 <span class="tag">@Model.Condition</span>
                 @if (!string.IsNullOrWhiteSpace(Model.ListedText)) { <span class="ms-auto small text-secondary">Listed @Model.ListedText</span> }
             </div>
@@ -83,6 +98,16 @@
 
             <!-- Rate card -->
             <div class="d-card rate-card">
+                @if (Model.IsOwner)
+                {
+                    <div class="mb-3 p-3 rounded-3" style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);color:#fde68a;">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                            <strong class="small"><i class="bi bi-person-badge me-1"></i>Your Listing</strong>
+                            <span class="badge rounded-pill" style="background:rgba(245,158,11,0.22);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;font-size:0.68rem;letter-spacing:0.04em;">YOU OWN THIS ITEM</span>
+                        </div>
+                        <p class="mb-0 small" style="color:#fef3c7;">You are the owner of this item. You cannot rent or request your own listing.</p>
+                    </div>
+                }
                 <div class="rate-label">CAMPUS RENTAL RATE</div>
                 <div class="d-flex justify-content-between align-items-end">
                     <div><span class="rate-price">₱@Model.HourlyRate.ToString("0.##")</span> <span class="text-secondary">/ hr</span></div>
@@ -94,11 +119,57 @@
                         <i class="bi bi-circle-fill text-success me-2" style="font-size:.45rem;vertical-align:middle"></i><i class="bi bi-clock text-success me-2"></i><text>Handover window: </text><strong>@Model.AvailableHours</strong>
                     }
                 </div>
+                @if (!Model.IsOwner && Model.BookedWindows != null && Model.BookedWindows.Count > 0)
+                {
+                    <div class="mb-3 p-2.5 rounded-3" style="background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.28);color:#fde68a;">
+                        <div class="small fw-semibold mb-1"><i class="bi bi-calendar-x me-1"></i>Unavailable / Booked Slots</div>
+                        <ul class="list-unstyled mb-0 small" style="color:#fef3c7;">
+                            @foreach (var slot in Model.BookedWindows)
+                            {
+                                <li>@slot.StartLabel &ndash; @slot.EndLabel <span class="opacity-75">(@slot.StatusLabel)</span></li>
+                            }
+                        </ul>
+                    </div>
+                }
                 <div class="row g-2">
                     <div class="col-12">
-                        @if (ViewBag.IsStudentVerified == true)
+                        @if (Model.IsOwner)
                         {
-                            <a id="d-rent-form" class="btn btn-brand w-100 py-2 @(Model.IsAvailable ? "" : "disabled")" href="@(Model.IsAvailable ? Url.Action("RequestToRent", "BrowseItems", new { id = Model.ItemId }) : "#")" aria-disabled="@(!Model.IsAvailable)">Request to Rent <i class="bi bi-arrow-right ms-1"></i></a>
+                            <button type="button" id="d-rent-form" class="btn btn-brand w-100 py-2" disabled aria-disabled="true" style="opacity:0.5;cursor:not-allowed;pointer-events:none;">
+                                <i class="bi bi-lock-fill me-1"></i>Rent Item
+                            </button>
+                            <div class="small text-secondary text-center mt-1">Disabled — You cannot rent your own item</div>
+
+                            <div class="d-flex align-items-center gap-2 my-3">
+                                <hr class="flex-grow-1 m-0" style="border-color:rgba(255,255,255,0.12);" />
+                                <span class="small text-secondary fw-semibold">OR</span>
+                                <hr class="flex-grow-1 m-0" style="border-color:rgba(255,255,255,0.12);" />
+                            </div>
+
+                            <div class="d-grid gap-2">
+                                @if (Model.IsEditLocked)
+                                {
+                                    <button type="button" class="btn btn-outline-soft w-100 py-2" disabled aria-disabled="true" title="Locked while a rental or request is in progress." style="opacity:0.5;cursor:not-allowed;pointer-events:none;">
+                                        <i class="bi bi-lock me-1"></i>Edit Listing (Active Rental)
+                                    </button>
+                                }
+                                else
+                                {
+                                    <a class="btn btn-outline-soft w-100 py-2" href="@Url.Action("Edit", "MyListings", new { id = Model.ItemId })">
+                                        <i class="bi bi-pencil-square me-1"></i>Edit Listing
+                                    </a>
+                                }
+                                <a class="btn btn-outline-soft w-100 py-2" href="@Url.Action("ItemListings", "MyListings")">
+                                    <i class="bi bi-kanban me-1"></i>Manage in My Listings
+                                </a>
+                                <button type="button" id="d-share-listing" class="btn btn-outline-soft w-100 py-2">
+                                    <i class="bi bi-share me-1"></i>Share Listing
+                                </button>
+                            </div>
+                        }
+                        else if (ViewBag.IsStudentVerified == true)
+                        {
+                            <a id="d-rent-form" class="btn btn-brand w-100 py-2" href="@Url.Action("RequestToRent", "BrowseItems", new { id = Model.ItemId })">@(Model.IsCurrentlyRented ? "Schedule Future Rental" : "Request to Rent") <i class="bi bi-arrow-right ms-1"></i></a>
                         }
                         else if (ViewBag.IsAuthenticated == true)
                         {
@@ -246,5 +317,27 @@
             btn.addEventListener("click", function () { selectGalleryImage(index); });
         });
 
+        var shareListingBtn = document.getElementById("d-share-listing");
+        if (shareListingBtn) {
+            shareListingBtn.addEventListener("click", function () {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(window.location.href).then(function () {
+                        if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.success === "function") {
+                            window.UniShareUI.toast.success("Listing link copied to clipboard.");
+                        }
+                    });
+                }
+            });
+        }
     </script>
+    @if (TempData["Error"] != null)
+    {
+        <script>
+            document.addEventListener("DOMContentLoaded", function () {
+                if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === "function") {
+                    window.UniShareUI.toast.error(@Html.Raw(System.Web.Helpers.Json.Encode(TempData["Error"].ToString())));
+                }
+            });
+        </script>
+    }
 }

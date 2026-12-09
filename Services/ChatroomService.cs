@@ -114,6 +114,65 @@ namespace UniShare.Services
                     : found.GetValue("_id").AsObjectId;
             }
         }
+
+        public static ObjectId? EnsureAcceptedBookingConversation(
+            ObjectId bookingId,
+            ObjectId ownerId,
+            ObjectId borrowerId,
+            ObjectId itemId,
+            string itemName,
+            string requestCode)
+        {
+            var conversationId = StartOrFind(borrowerId, ownerId, itemId, bookingId);
+            if (!conversationId.HasValue) return null;
+
+            var hasMessages = MongoDatabase.Messages
+                .Find(Builders<BsonDocument>.Filter.Eq("conversationId", conversationId.Value))
+                .Limit(1)
+                .Any();
+
+            if (!hasMessages)
+            {
+                var now = DateTime.UtcNow;
+                var code = string.IsNullOrWhiteSpace(requestCode)
+                    ? "#UNI-" + bookingId.ToString().Substring(Math.Max(0, bookingId.ToString().Length - 6)).ToUpperInvariant()
+                    : requestCode.Trim();
+                var title = string.IsNullOrWhiteSpace(itemName) ? "your item" : itemName.Trim();
+                var starterText = $"Rental request {code} for {title} was accepted. Use this chat to coordinate pickup location and handover time.";
+
+                var message = new BsonDocument
+                {
+                    { "_id", ObjectId.GenerateNewId() },
+                    { "conversationId", conversationId.Value },
+                    { "senderId", ownerId },
+                    { "text", starterText },
+                    { "isSystemStarter", true },
+                    { "readBy", new BsonArray { ownerId } },
+                    { "createdAt", now }
+                };
+                MongoDatabase.Messages.InsertOne(message);
+                MongoDatabase.Conversations.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("_id", conversationId.Value),
+                    Builders<BsonDocument>.Update
+                        .Set("lastMessage", starterText)
+                        .Set("lastMessageAt", now)
+                        .Set("lastMessageBy", ownerId)
+                        .Set("updatedAt", now));
+            }
+
+            return conversationId;
+        }
+
+        public static string FindConversationIdForBooking(ObjectId userId, ObjectId bookingId)
+        {
+            EnsureIndexes();
+            if (userId == ObjectId.Empty || bookingId == ObjectId.Empty) return "";
+            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                         (Builders<BsonDocument>.Filter.Eq("participantA", userId) |
+                          Builders<BsonDocument>.Filter.Eq("participantB", userId));
+            var doc = MongoDatabase.Conversations.Find(filter).FirstOrDefault();
+            return doc == null ? "" : doc.GetValue("_id", BsonNull.Value).ToString();
+        }
         public static List<ChatConversationViewModel> GetConversations(ObjectId userId)
         {
             EnsureIndexes();
@@ -135,6 +194,26 @@ namespace UniShare.Services
                                    Builders<BsonDocument>.Filter.Ne("senderId", userId) &
                                    Builders<BsonDocument>.Filter.Not(Builders<BsonDocument>.Filter.AnyEq("readBy", userId));
                 var unread = MongoDatabase.Messages.Find(unreadFilter).Limit(1).Any();
+                var bookingVal = conversation.GetValue("bookingId", BsonNull.Value);
+                BsonDocument bookingDoc = null;
+                if (bookingVal.IsObjectId)
+                {
+                    bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingVal.AsObjectId)).FirstOrDefault();
+                }
+                var bookingCode = "";
+                var bookingStatus = "";
+                var isActiveRental = false;
+                if (bookingDoc != null)
+                {
+                    bookingCode = bookingDoc.GetValue("requestId", bookingDoc.GetValue("transactionId", BsonNull.Value)).ToString();
+                    if (string.IsNullOrWhiteSpace(bookingCode))
+                    {
+                        var rawBid = bookingVal.AsObjectId.ToString();
+                        bookingCode = "#REQ-" + rawBid.Substring(Math.Max(0, rawBid.Length - 6)).ToUpperInvariant();
+                    }
+                    bookingStatus = bookingDoc.GetValue("status", "").ToString().Trim().ToUpperInvariant();
+                    isActiveRental = new[] { "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "RETURNED", "DISPUTED" }.Contains(bookingStatus);
+                }
                 result.Add(new ChatConversationViewModel
                 {
                     Id = id.AsObjectId.ToString(), With = FullName(person), Initials = Initials(person),
@@ -144,7 +223,11 @@ namespace UniShare.Services
                     ItemImage = MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
                     ItemUrl = item == null ? "" : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.Id),
                     ItemPrice = item == null ? "" : FormatPrice(item),
-                    RentalUrl = VirtualPathUtility.ToAbsolute("~/BorrowedItems")
+                    RentalUrl = VirtualPathUtility.ToAbsolute(item != null && item.OwnerId == userId ? "~/MyRentals" : "~/BorrowedItems"),
+                    BookingId = bookingVal.IsObjectId ? bookingVal.AsObjectId.ToString() : "",
+                    BookingCode = bookingCode,
+                    BookingStatus = bookingStatus,
+                    IsActiveRental = isActiveRental
                 });
             }
             return result;
@@ -187,11 +270,30 @@ namespace UniShare.Services
             messages.Reverse();
 
             var now = DateTime.UtcNow;
+            var bookingVal = conversation.GetValue("bookingId", BsonNull.Value);
+            BsonDocument bookingDoc = bookingVal.IsObjectId
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingVal.AsObjectId)).FirstOrDefault()
+                : null;
+            var bookingCode = "";
+            var bookingStatus = "";
+            if (bookingDoc != null)
+            {
+                bookingCode = bookingDoc.GetValue("requestId", bookingDoc.GetValue("transactionId", BsonNull.Value)).ToString();
+                if (string.IsNullOrWhiteSpace(bookingCode))
+                {
+                    var rawBid = bookingVal.AsObjectId.ToString();
+                    bookingCode = "#REQ-" + rawBid.Substring(Math.Max(0, rawBid.Length - 6)).ToUpperInvariant();
+                }
+                bookingStatus = bookingDoc.GetValue("status", "").ToString().Trim().ToUpperInvariant();
+            }
 
             return new ChatThreadViewModel
             {
                 Id = id.ToString(),
                 With = person == null ? "Student" : FullName(person),
+                WithUserId = otherId.ToString(),
+                WithProfileUrl = VirtualPathUtility.ToAbsolute("~/BrowseItems/OwnerProfile/" + otherId),
+                WithVerified = person != null && string.Equals(person.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase),
                 Initials = person == null ? "ST" : Initials(person),
                 ItemName = item == null ? "Rental item" : item.Name,
                 ItemId = item == null ? "" : item.Id.ToString(),
@@ -200,7 +302,10 @@ namespace UniShare.Services
                     ? ""
                     : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.Id),
                 ItemPrice = item == null ? "" : FormatPrice(item),
-                RentalUrl = VirtualPathUtility.ToAbsolute("~/BorrowedItems"),
+                RentalUrl = VirtualPathUtility.ToAbsolute(item != null && item.OwnerId == userId ? "~/MyRentals" : "~/BorrowedItems"),
+                BookingId = bookingVal.IsObjectId ? bookingVal.AsObjectId.ToString() : "",
+                BookingCode = bookingCode,
+                BookingStatus = bookingStatus,
 
                 Messages = messages.Select(m =>
                 {
@@ -229,6 +334,7 @@ namespace UniShare.Services
                         Mine = mine,
                         IsUnsent = isUnsent,
                         IsSeen = isSeen,
+                        IsSystem = m.GetValue("isSystemStarter", false).ToBoolean(),
 
                         Text = isUnsent
                             ? "This message was unsent."

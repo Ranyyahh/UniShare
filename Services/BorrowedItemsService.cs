@@ -715,16 +715,21 @@ namespace UniShare.Services
                 }
             }
             ObjectId bookingIdOidForReview;
+            var hasValidBookingOid = ObjectId.TryParse(bookingId, out bookingIdOidForReview);
             var hasReviewed = doc.Contains("itemRating") || doc.Contains("ownerRating") ||
-                (ObjectId.TryParse(bookingId, out bookingIdOidForReview) &&
+                (hasValidBookingOid &&
                  MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingIdOidForReview) &
                                             Builders<BsonDocument>.Filter.Eq("reviewerId", borrowerId)).Limit(1).Any());
             var canReview = status == "COMPLETED" && parsedBorrowerId == borrowerId && !ratingOwnerId.Equals(borrowerId) && !hasReviewed;
+            var conversationId = hasValidBookingOid
+                ? ChatroomService.FindConversationIdForBooking(borrowerId, bookingIdOidForReview)
+                : "";
 
             var record = new BorrowedItem
             {
                 RecordId = idValue.ToString(),
                 BookingId = bookingId,
+                ConversationId = conversationId,
                 OwnerId = !ratingOwnerId.Equals(ObjectId.Empty) ? ratingOwnerId.ToString() : "", ItemId = itemIdValue.IsObjectId ? itemIdValue.AsObjectId.ToString() : itemIdValue.ToString(), ItemName = itemName, Category = item == null ? doc.GetValue("category", "Other Items").ToString() : item.Category,
                 Lender = ownerName, LenderInitials = Initials(ownerName), LenderProgram = owner == null ? doc.GetValue("ownerProgram", "").ToString() : ((owner.Program ?? "") + (string.IsNullOrWhiteSpace(owner.YearLevel) ? "" : " " + owner.YearLevel)),
                 PricePerHour = (decimal)price, PaidAmount = (decimal)fee, Start = start.ToLocalTime(), End = end.ToLocalTime(), PickupPoint = doc.GetValue("handoverLocation", location).ToString(),

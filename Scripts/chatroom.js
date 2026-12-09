@@ -178,7 +178,38 @@
                 itemLink.href = itemUrl || '#';
                 itemLink.hidden = !itemUrl;
             }
+            var rentalLink = document.getElementById('cr-rental-link');
+            var rentalUrl = text(prop(thread, 'RentalUrl', 'rentalUrl'));
+            if (rentalLink && rentalUrl) {
+                rentalLink.href = rentalUrl;
+            }
+            var bookingBar = document.getElementById('cr-detail-booking-bar');
+            var bookingCodeEl = document.getElementById('cr-detail-booking-code');
+            var bookingStatusEl = document.getElementById('cr-detail-booking-status');
+            var bCode = text(prop(thread, 'BookingCode', 'bookingCode'));
+            var bStatus = text(prop(thread, 'BookingStatus', 'bookingStatus'));
+            if (bookingBar && bookingCodeEl && bookingStatusEl) {
+                if (bCode || bStatus) {
+                    bookingCodeEl.textContent = bCode || 'BOOKING';
+                    bookingStatusEl.textContent = bStatus || 'ACTIVE';
+                    bookingBar.hidden = false;
+                } else {
+                    bookingBar.hidden = true;
+                }
+            }
             if (status) status.textContent = 'About: ' + itemName;
+            var rentalStatusPill = document.getElementById('cr-thread-rental-status');
+            var rentalStatusText = document.getElementById('cr-thread-rental-status-text');
+            if (rentalStatusPill && rentalStatusText) {
+                rentalStatusPill.className = 'cr-request-status';
+                if (bStatus) {
+                    var normStatus = bStatus.toLowerCase();
+                    rentalStatusText.textContent = bStatus.charAt(0).toUpperCase() + bStatus.slice(1).toLowerCase().replace(/_/g, ' ');
+                    rentalStatusPill.classList.add('is-' + normStatus);
+                } else {
+                    rentalStatusText.textContent = 'UniShare Messages';
+                }
+            }
         }
         function getMessageState(messages) {
             return messages.map(function (message) {
@@ -197,7 +228,18 @@
                 history.appendChild(make('div', 'cr-no-results', 'Start the conversation with a message about this item.'));
             } else {
                 var currentDay = '';
-                messages.forEach(function (message) {
+                var lastMineIdx = -1;
+                for (var idx = messages.length - 1; idx >= 0; idx--) {
+                    var mCheck = messages[idx];
+                    var mTextCheck = text(prop(mCheck, 'Text', 'text'));
+                    var mSysCheck = !!prop(mCheck, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(mTextCheck);
+                    if (!mSysCheck && !!prop(mCheck, 'Mine', 'mine') && !prop(mCheck, 'IsUnsent', 'isUnsent')) {
+                        lastMineIdx = idx;
+                        break;
+                    }
+                }
+
+                messages.forEach(function (message, i) {
                     var dayKey = text(prop(message, 'Day', 'day')) || new Date().toLocaleDateString();
                     if (dayKey !== currentDay) {
                         currentDay = dayKey;
@@ -205,18 +247,42 @@
                         dateRow.appendChild(make('span', '', dayKey));
                         history.appendChild(dateRow);
                     }
+                    var messageText = text(prop(message, 'Text', 'text'));
+                    var isSystem = !!prop(message, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(messageText);
+
+                    if (isSystem) {
+                        var sysCard = make('div', 'cr-system-event');
+                        var sysIcon = make('span', 'cr-system-event-icon');
+                        sysIcon.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+                        var sysCopy = make('div', 'cr-system-event-copy');
+                        sysCopy.appendChild(make('span', '', messageText));
+                        sysCopy.appendChild(make('time', '', text(prop(message, 'Time', 'time'))));
+                        sysCard.appendChild(sysIcon);
+                        sysCard.appendChild(sysCopy);
+                        history.appendChild(sysCard);
+                        return;
+                    }
+
                     var mine = !!prop(message, 'Mine', 'mine');
                     var isUnsent = !!prop(message, 'IsUnsent', 'isUnsent');
 
-                    var row = make('div', 'cr-message ' + (mine ? 'mine' : 'theirs'));
+                    var prev = i > 0 ? messages[i - 1] : null;
+                    var next = i < messages.length - 1 ? messages[i + 1] : null;
+                    var prevIsSys = prev ? (!!prop(prev, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(text(prop(prev, 'Text', 'text')))) : false;
+                    var nextIsSys = next ? (!!prop(next, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(text(prop(next, 'Text', 'text')))) : false;
+                    var prevSame = !!(prev && !prevIsSys && (text(prop(prev, 'Day', 'day')) || dayKey) === dayKey && !!prop(prev, 'Mine', 'mine') === mine);
+                    var nextSame = !!(next && !nextIsSys && (text(prop(next, 'Day', 'day')) || dayKey) === dayKey && !!prop(next, 'Mine', 'mine') === mine);
 
+                    var row = make('div', 'cr-message ' + (mine ? 'mine' : 'theirs'));
+                    if (prevSame) row.classList.add('is-grouped-prev');
+                    if (nextSame) row.classList.add('is-grouped-next');
                     if (isUnsent) {
                         row.classList.add('is-unsent');
                     }
                     if (!mine) row.appendChild(make('span', 'cr-avatar lavender', text(prop(thread, 'Initials', 'initials'))));
                     var bubble = make('div');
-
-                    var messageText = text(prop(message, 'Text', 'text'));
+                    var msgTime = text(prop(message, 'Time', 'time'));
+                    if (msgTime) bubble.title = dayKey + ' · ' + msgTime;
 
                     if (isUnsent) {
                         bubble.appendChild(make('p', 'cr-unsent-notice', 'This message was unsent.'));
@@ -277,8 +343,8 @@
 
                     var isSeen = !!prop(message, 'IsSeen', 'isSeen');
 
-                    if (mine && !isUnsent && isSeen) {
-                        bubble.appendChild(make('small', 'cr-seen-status', 'Seen'));
+                    if (mine && !isUnsent && i === lastMineIdx) {
+                        bubble.appendChild(make('small', 'cr-delivery-status', isSeen ? 'Seen' : 'Sent'));
                     }
                     if (mine && !isUnsent) {
                         var messageId = text(prop(message, 'Id', 'id'));
@@ -377,8 +443,18 @@
                 selectedThread = thread;
                 var person = document.getElementById('cr-person');
                 var avatar = document.getElementById('cr-person-avatar');
+                var personLink = document.getElementById('cr-person-link');
+                var verifiedBadge = document.getElementById('cr-person-verified');
                 if (person) person.textContent = text(prop(thread, 'With', 'with')) || 'Student';
                 if (avatar) avatar.textContent = text(prop(thread, 'Initials', 'initials')) || 'ST';
+                if (personLink) {
+                    var profileUrl = text(prop(thread, 'WithProfileUrl', 'withProfileUrl'));
+                    personLink.href = profileUrl || '#';
+                    personLink.setAttribute('aria-disabled', profileUrl ? 'false' : 'true');
+                }
+                if (verifiedBadge) {
+                    verifiedBadge.hidden = !prop(thread, 'WithVerified', 'withVerified');
+                }
                 setItem(thread);
 
                 var messages = prop(thread, 'Messages', 'messages') || [];
@@ -403,42 +479,105 @@
                 }
             });
         }
+        var activeFilter = 'all';
+        function applyConversationFilters() {
+            var searchEl = document.getElementById('cr-search');
+            var query = searchEl ? searchEl.value.toLowerCase().trim() : '';
+            var buttons = list.querySelectorAll('.cr-conversation');
+            var visible = 0;
+            Array.prototype.forEach.call(buttons, function (button) {
+                var isUnread = button.getAttribute('data-unread') === 'true';
+                var isActiveRental = button.getAttribute('data-active-rental') === 'true';
+                var matchesFilter = activeFilter === 'all' ||
+                    (activeFilter === 'unread' && isUnread) ||
+                    (activeFilter === 'active' && isActiveRental);
+                var matchesSearch = !query || button.textContent.toLowerCase().indexOf(query) >= 0;
+                button.classList.toggle('filter-hidden', !matchesFilter);
+                button.classList.toggle('search-hidden', !matchesSearch);
+                if (matchesFilter && matchesSearch) visible++;
+            });
+            document.getElementById('cr-count').textContent = visible;
+            var emptyPanel = document.getElementById('cr-no-results');
+            if (emptyPanel) emptyPanel.hidden = visible !== 0;
+            if (visible === 0 && buttons.length) {
+                var emptyTitle = document.getElementById('cr-empty-title');
+                var emptyCopy = document.getElementById('cr-empty-copy');
+                if (emptyTitle) emptyTitle.textContent = 'No conversations found';
+                if (emptyCopy) emptyCopy.textContent = query ? 'Try searching another name or item.' : 'No conversations match this filter.';
+            }
+            var container = document.querySelector('.cr-inbox-search');
+            if (container) container.classList.toggle('has-value', !!query);
+        }
+
         function renderConversations(conversations) {
-            list.innerHTML = '';
+            var emptyPanel = document.getElementById('cr-no-results');
+            Array.prototype.slice.call(list.querySelectorAll('.cr-conversation')).forEach(function (el) { el.remove(); });
+            var unreadCount = 0;
+            var activeCount = 0;
             conversations.forEach(function (conversation) {
                 var id = text(prop(conversation, 'Id', 'id'));
+                var isUnread = !!prop(conversation, 'Unread', 'unread');
+                var isActiveRental = !!prop(conversation, 'IsActiveRental', 'isActiveRental');
+                if (isUnread) unreadCount++;
+                if (isActiveRental) activeCount++;
+
                 var button = make('button', 'cr-conversation' + (id === selectedId ? ' selected' : ''));
                 button.type = 'button';
                 button.setAttribute('data-id', id);
-                button.setAttribute('data-unread', prop(conversation, 'Unread', 'unread') ? 'true' : 'false');
+                button.setAttribute('data-unread', isUnread ? 'true' : 'false');
+                button.setAttribute('data-active-rental', isActiveRental ? 'true' : 'false');
                 button.appendChild(make('span', 'cr-avatar lavender', text(prop(conversation, 'Initials', 'initials'))));
+
                 var copy = make('span', 'cr-convo-copy');
                 copy.appendChild(make('b', '', text(prop(conversation, 'With', 'with'))));
-                copy.appendChild(make('small', '', text(prop(conversation, 'LastMessage', 'lastMessage')) || 'No messages yet'));
-                copy.appendChild(make('small', 'cr-item-preview', text(prop(conversation, 'ItemName', 'itemName'))));
+
+                var itemName = text(prop(conversation, 'ItemName', 'itemName'));
+                var bookingCode = text(prop(conversation, 'BookingCode', 'bookingCode'));
+                var badgeText = bookingCode ? (itemName + ' · ' + bookingCode) : itemName;
+                if (badgeText) {
+                    copy.appendChild(make('span', 'cr-item-badge', badgeText));
+                }
+
+                copy.appendChild(make('small', 'cr-last-msg', text(prop(conversation, 'LastMessage', 'lastMessage')) || 'No messages yet'));
                 button.appendChild(copy);
+
                 var meta = make('span', 'cr-meta');
                 meta.appendChild(make('time', '', text(prop(conversation, 'Time', 'time'))));
+                if (isUnread) {
+                    var dot = make('span', 'cr-unread-dot');
+                    dot.setAttribute('aria-label', 'Unread');
+                    meta.appendChild(dot);
+                }
                 button.appendChild(meta);
                 button.addEventListener('click', function () { selectConversation(id); });
-                list.appendChild(button);
+                if (emptyPanel && emptyPanel.parentNode === list) {
+                    list.insertBefore(button, emptyPanel);
+                } else {
+                    list.appendChild(button);
+                }
             });
-            document.getElementById('cr-count').textContent = conversations.length;
+
+            var allBadge = document.getElementById('cr-filter-count-all');
+            var unreadBadge = document.getElementById('cr-filter-count-unread');
+            var activeBadge = document.getElementById('cr-filter-count-active');
+            if (allBadge) allBadge.textContent = conversations.length;
+            if (unreadBadge) unreadBadge.textContent = unreadCount;
+            if (activeBadge) activeBadge.textContent = activeCount;
+
             var title = document.getElementById('cr-empty-title');
-            var copy = document.getElementById('cr-empty-copy');
-            var emptyPanel = document.getElementById('cr-no-results');
+            var copyEl = document.getElementById('cr-empty-copy');
             if (!conversations.length) {
                 if (title) title.textContent = 'No conversations yet';
-                if (copy) copy.textContent = 'Open an item and choose Message Lender to start a conversation.';
+                if (copyEl) copyEl.textContent = 'Open an item and choose Message Lender to start a conversation.';
                 if (emptyPanel) emptyPanel.hidden = false;
                 showEmpty('No conversation selected', 'Choose an item and contact its owner to start chatting.');
             } else {
-                if (emptyPanel) emptyPanel.hidden = true;
                 if (!conversations.some(function (c) { return text(prop(c, 'Id', 'id')) === selectedId; })) selectedId = text(prop(conversations[0], 'Id', 'id'));
-                Array.prototype.forEach.call(list.children, function (button) {
+                Array.prototype.forEach.call(list.querySelectorAll('.cr-conversation'), function (button) {
                     button.classList.toggle('selected', button.getAttribute('data-id') === selectedId);
                 });
             }
+            applyConversationFilters();
         }
         function loadConversations() {
             return api(page.getAttribute('data-conversations-url')).then(function (data) {
@@ -456,46 +595,47 @@
             selectedId = id;
             lastMessageId = '';
             history.dataset.hasRendered = '';
-            Array.prototype.forEach.call(list.children, function (button) {
+            var shell = document.querySelector('.cr-shell');
+            if (shell) shell.classList.add('is-mobile-thread');
+            Array.prototype.forEach.call(list.querySelectorAll('.cr-conversation'), function (button) {
                 button.classList.toggle('selected', button.getAttribute('data-id') === selectedId);
+                if (button.getAttribute('data-id') === selectedId) {
+                    button.setAttribute('data-unread', 'false');
+                    var dot = button.querySelector('.cr-unread-dot');
+                    if (dot) dot.remove();
+                }
             });
             loadThread(id, true).catch(function (error) { toast(error.message, true); });
         }
 
-        document.getElementById('cr-search').addEventListener('input', function () {
-            var query = this.value.toLowerCase().trim();
-            var visible = 0;
-            Array.prototype.forEach.call(list.children, function (button) {
-                var matches = button.textContent.toLowerCase().indexOf(query) >= 0;
-                button.classList.toggle('search-hidden', !matches);
-                if (matches) visible++;
+        var filterPills = document.getElementById('cr-filter-pills');
+        if (filterPills) {
+            filterPills.addEventListener('click', function (e) {
+                var pill = e.target && e.target.closest ? e.target.closest('.cr-filter-pill') : null;
+                if (!pill) return;
+                activeFilter = pill.getAttribute('data-filter') || 'all';
+                Array.prototype.forEach.call(filterPills.querySelectorAll('.cr-filter-pill'), function (btn) {
+                    var selected = btn === pill;
+                    btn.classList.toggle('is-active', selected);
+                    btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+                });
+                applyConversationFilters();
             });
-            document.getElementById('cr-count').textContent = visible;
-            var emptyPanel = document.getElementById('cr-no-results');
-            if (emptyPanel) emptyPanel.hidden = visible !== 0;
-            if (visible === 0 && list.children.length) {
-                document.getElementById('cr-empty-title').textContent = 'No conversations found';
-                document.getElementById('cr-empty-copy').textContent = 'Try searching another name or item.';
-            }
-            var container = document.querySelector('.cr-inbox-search');
-            if (container) container.classList.toggle('has-value', !!query);
-        });
+        }
+
+        document.getElementById('cr-search').addEventListener('input', applyConversationFilters);
         document.getElementById('cr-clear-search').addEventListener('click', function () {
             var search = document.getElementById('cr-search');
             search.value = '';
             search.dispatchEvent(new Event('input'));
             search.focus();
         });
-        document.querySelectorAll('.cr-suggestions [data-message]').forEach(function (button) {
-            button.addEventListener('click', function () {
-                if (input.disabled) return;
-                input.value = button.getAttribute('data-message');
-                input.dispatchEvent(new Event('input'));
-                input.focus();
-            });
-        });
 
-        input.addEventListener('input', updateSendButton);
+        input.addEventListener('input', function () {
+            input.style.height = 'auto';
+            input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+            updateSendButton();
+        });
 
 
         input.addEventListener('keydown', function (event) {
@@ -574,6 +714,7 @@
                 }
             ).then(function () {
                 input.value = '';
+                input.style.height = 'auto';
                 clearAttachments();
 
                 return loadThread(selectedId, true).then(loadConversations);
@@ -592,9 +733,27 @@
 
 
         document.getElementById('cr-back').addEventListener('click', function () {
+            var shell = document.querySelector('.cr-shell');
+            if (shell) shell.classList.remove('is-mobile-thread');
             var inbox = document.querySelector('.cr-inbox');
             if (inbox) inbox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
+
+        var toggleDetailsBtn = document.getElementById('cr-toggle-details');
+        if (toggleDetailsBtn) {
+            toggleDetailsBtn.addEventListener('click', function () {
+                var shell = document.querySelector('.cr-shell');
+                if (!shell) return;
+                var hidden = shell.classList.toggle('is-details-hidden');
+                toggleDetailsBtn.classList.toggle('is-open', !hidden);
+                toggleDetailsBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+            });
+        }
+
+        if (selectedId) {
+            var initialShell = document.querySelector('.cr-shell');
+            if (initialShell) initialShell.classList.add('is-mobile-thread');
+        }
 
         var notice = page.getAttribute('data-chat-notice') || '';
         if (notice) toast(notice, true);

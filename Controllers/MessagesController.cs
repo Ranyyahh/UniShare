@@ -30,26 +30,34 @@ namespace UniShare.Controllers
                 {
                     if (!string.IsNullOrWhiteSpace(bookingId))
                     {
-                        var rental = BorrowedItemsService.GetDetails(currentUserId, bookingId);
+                        ObjectId parsedBookingId;
+                        var booking = ObjectId.TryParse(bookingId, out parsedBookingId)
+                            ? BookingService.GetForParticipant(bookingId, currentUserId)
+                            : null;
 
-                        if (rental == null ||
-                            !string.Equals(rental.OwnerId, ownerId.ToString(), StringComparison.OrdinalIgnoreCase) ||
-                            !string.Equals(rental.ItemId, listingId.ToString(), StringComparison.OrdinalIgnoreCase))
+                        if (booking == null)
                         {
                             ViewBag.ChatNotice = "This rental conversation could not be opened.";
                         }
                         else
                         {
-                            ObjectId parsedBookingId;
+                            var bOwnerVal = booking.GetValue("ownerId", BsonNull.Value);
+                            var bBorrowerVal = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
+                            var bItemVal = booking.GetValue("itemId", BsonNull.Value);
+                            ObjectId bOwnerId = bOwnerVal.IsObjectId ? bOwnerVal.AsObjectId : ObjectId.Empty;
+                            ObjectId bBorrowerId = ObjectId.Empty;
+                            if (bBorrowerVal.IsObjectId) bBorrowerId = bBorrowerVal.AsObjectId;
+                            else if (bBorrowerVal.IsString) ObjectId.TryParse(bBorrowerVal.AsString, out bBorrowerId);
+                            ObjectId bItemId = bItemVal.IsObjectId ? bItemVal.AsObjectId : ObjectId.Empty;
 
-                            if (!ObjectId.TryParse(bookingId, out parsedBookingId))
+                            if (bOwnerId == ObjectId.Empty || bBorrowerId == ObjectId.Empty || bItemId == ObjectId.Empty)
                             {
                                 ViewBag.ChatNotice = "This rental conversation could not be opened.";
                             }
                             else
                             {
                                 var started = ChatroomService.StartOrFind(
-                                    currentUserId, ownerId, listingId, parsedBookingId);
+                                    bBorrowerId, bOwnerId, bItemId, parsedBookingId);
 
                                 if (started.HasValue)
                                     ViewBag.InitialConversationId = started.Value.ToString();

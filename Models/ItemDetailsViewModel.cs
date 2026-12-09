@@ -31,6 +31,11 @@ namespace UniShare.Models
         public decimal ReplacementValue { get; set; }
         public string Accessories { get; set; }
         public string OwnerId { get; set; }
+        public bool IsOwner { get; set; }
+        public bool IsEditLocked { get; set; }
+        public bool IsCurrentlyRented { get; set; }
+        public string AvailableAfterLabel { get; set; }
+        public List<BookedWindowViewModel> BookedWindows { get; set; } = new List<BookedWindowViewModel>();
         public List<string> AvailableDays { get; set; } = new List<string>();
 
         public ItemDetailsViewModel()
@@ -70,6 +75,11 @@ namespace UniShare.Models
     public class OwnerProfileViewModel
     {
         public string OwnerId { get; set; }
+        public bool IsOwner { get; set; }
+        public bool IsEditLocked { get; set; }
+        public bool IsCurrentlyRented { get; set; }
+        public string AvailableAfterLabel { get; set; }
+        public List<BookedWindowViewModel> BookedWindows { get; set; } = new List<BookedWindowViewModel>();
         public string Name { get; set; }
         public string Initials { get; set; }
         public string Campus { get; set; }
@@ -94,6 +104,15 @@ namespace UniShare.Models
         public string BookingId { get; set; }
         public string ItemName { get; set; }
         public string CompletedDateLabel { get; set; }
+    }
+
+    public class BookedWindowViewModel
+    {
+        public string StartDateTime { get; set; }
+        public string EndDateTime { get; set; }
+        public string StartLabel { get; set; }
+        public string EndLabel { get; set; }
+        public string StatusLabel { get; set; }
     }
 
     public class PublicReviewViewModel

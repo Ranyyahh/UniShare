@@ -17,117 +17,63 @@
       data-chat-notice="@Convert.ToString(ViewBag.ChatNotice)"
       data-initial-id="@ViewBag.InitialConversationId">
 
-    <!-- Page Heading -->
-    <header class="cr-page-heading">
-        <div>
-            <h1>Messages</h1>
-            <p>Ask owners about an item and agree on an on-campus handover spot and time.</p>
-        </div>
-    </header>
-
+    <!-- Full-Viewport App Shell -->
     <section class="cr-shell">
 
-        <!-- LEFT: CONVERSATIONS -->
         <!-- LEFT: CONVERSATIONS -->
         <aside class="cr-inbox">
 
             <div class="cr-inbox-heading">
-                <h2>Conversations</h2>
+                <h2>Messages</h2>
                 <span id="cr-count">0</span>
             </div>
 
-            <!-- Conversation Search -->
-            <div class="cr-inbox-search">
-                <span class="cr-search-icon">⌕</span>
-                <input type="search"
-                       id="cr-search"
-                       placeholder="Search conversations..."
-                       aria-label="Search conversations"
-                       autocomplete="off" />
-                <button type="button"
-                        id="cr-clear-search"
-                        title="Clear search"
-                        aria-label="Clear search">
-                    ×
+            <!-- Unified Pill Search -->
+            <div class="cr-inbox-search-wrap">
+                <div class="cr-inbox-search">
+                    <svg class="cr-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <path d="m21 21-4.3-4.3"></path>
+                    </svg>
+                    <input type="search"
+                           id="cr-search"
+                           placeholder="Search conversations..."
+                           aria-label="Search conversations"
+                           autocomplete="off" />
+                    <button type="button"
+                            id="cr-clear-search"
+                            title="Clear search"
+                            aria-label="Clear search">
+                        &times;
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filter Pills -->
+            <div class="cr-filter-pills" id="cr-filter-pills" role="tablist" aria-label="Filter conversations">
+                <button type="button" role="tab" aria-selected="true" class="cr-filter-pill is-active" data-filter="all">
+                    <span>All</span>
+                    <span class="cr-pill-count" id="cr-filter-count-all">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="cr-filter-pill" data-filter="unread">
+                    <span>Unread</span>
+                    <span class="cr-pill-count" id="cr-filter-count-unread">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="cr-filter-pill" data-filter="active">
+                    <span>Active Rentals</span>
+                    <span class="cr-pill-count" id="cr-filter-count-active">0</span>
                 </button>
             </div>
 
             <!-- Conversation List -->
             <div class="cr-list" id="cr-list" aria-live="polite">
-
-                @* Populated from the signed-in user's MongoDB conversations by chatroom.js. *@
-                @*<button class="cr-conversation selected"
-                                data-id="maya" data-unread="true">
-
-                            <span class="cr-avatar lavender">MD</span>
-
-                            <span class="cr-convo-copy">
-                                <b>Mika Dela Rosa</b>
-                                <small>Perfect, see you there. I will bring...</small>
-                                <small class="cr-item-preview">Casio fx-991EX ClassWiz</small>
-                            </span>
-
-                            <span class="cr-meta">
-                                <time>2:15 PM</time>
-                            </span>
-                        </button>
-
-                        <button class="cr-conversation"
-                                data-id="jordan" data-unread="true">
-
-                            <span class="cr-avatar blue">PG</span>
-
-                            <span class="cr-convo-copy">
-                                <b>Paolo Garcia</b>
-                                <small>Sure, Student Center Lobby again...</small>
-                                <small class="cr-item-preview">Staedtler 36-inch T-Square</small>
-                            </span>
-
-                            <span class="cr-meta">
-                                <time>Yesterday</time>
-                            </span>
-                        </button>
-
-                        <button class="cr-conversation"
-                                data-id="alex" data-unread="false">
-
-                            <span class="cr-avatar lavender">AR</span>
-
-                            <span class="cr-convo-copy">
-                                <b>Ana Reyes</b>
-                                <small>Let me check my schedule and...</small>
-                                <small class="cr-item-preview">Sony WH-CH520 Wireless Headset</small>
-                            </span>
-
-                            <span class="cr-meta">
-                                <time>Mon</time>
-                            </span>
-                        </button>
-
-                        <button class="cr-conversation"
-                                data-id="sam" data-unread="false">
-
-                            <span class="cr-avatar blue">LR</span>
-
-                            <span class="cr-convo-copy">
-                                <b>Liza Ramos</b>
-                                <small>Thank you, it was a big help for t...</small>
-                                <small class="cr-item-preview">Engineering Mechanics (textbook)</small>
-                            </span>
-
-                            <span class="cr-meta">
-                                <time>Oct 30</time>
-                            </span>
-                        </button>
-
-                    </div>*@
-
-                <!-- No Search Results -->
+                <!-- Populated from the signed-in user's MongoDB conversations by chatroom.js. -->
                 <div class="cr-no-results" id="cr-no-results" hidden>
-                    <span>⌕</span>
+                    <span>&#8981;</span>
                     <b id="cr-empty-title">No conversations yet</b>
                     <small id="cr-empty-copy">Open an item and choose Message Lender to start a conversation.</small>
                 </div>
+            </div>
 
         </aside>
 
@@ -139,181 +85,148 @@
             <!-- Conversation Header -->
             <header class="cr-thread-head">
 
-                <span class="cr-avatar lavender" id="cr-person-avatar">—</span>
+                <button type="button" class="cr-back" id="cr-back" aria-label="Back to conversations">
+                    <span aria-hidden="true">&larr;</span> Back
+                </button>
 
-                <div class="cr-person">
-                    <b id="cr-person">Choose a conversation</b>
-                    <small id="cr-status">Messages about your campus rentals</small>
+                <a href="#" id="cr-person-link" class="cr-person-link" aria-disabled="true">
+                    <span class="cr-avatar lavender" id="cr-person-avatar">&mdash;</span>
+                    <div class="cr-person">
+                        <div class="cr-person-name-row">
+                            <b id="cr-person">Choose a conversation</b>
+                            <span class="cr-verified-badge" id="cr-person-verified" hidden title="Verified Student">
+                                <svg viewBox="0 0 20 20" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.75-3.78a1 1 0 1 1 1.42-1.41l3.04 3.065 6.54-6.584a1 1 0 0 1 1.414-.005Z"/></svg>
+                                <span>Verified Student</span>
+                            </span>
+                        </div>
+                        <small id="cr-status">Messages about your campus rentals</small>
+                    </div>
+                </a>
+
+                <div class="cr-thread-head-actions">
+                    <span class="cr-request-status" id="cr-thread-rental-status"><i></i><span id="cr-thread-rental-status-text">UniShare Messages</span></span>
+                    <button type="button" class="cr-info-toggle is-open" id="cr-toggle-details" aria-expanded="true" aria-label="Toggle item details sidebar" title="Toggle item &amp; safety details">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <path d="M12 16v-4"></path>
+                            <path d="M12 8h.01"></path>
+                        </svg>
+                    </button>
                 </div>
-
-                <span class="cr-request-status"><i></i> UniShare Messages</span>
-
-                <button class="cr-back" id="cr-back">Back</button>
 
             </header>
 
 
             <!-- Chat History -->
             <div class="cr-history" id="cr-history" aria-live="polite">
-                @* Messages are rendered from the selected MongoDB thread by chatroom.js. *@
-                @*
-                    <div class="cr-date">
-                        <span>Today</span>
-                    </div>
-
-                    <div class="cr-message mine">
-                        <div>
-                            <p>Hi Mika! Is the calculator free tomorrow from 9 AM to 12 NN?</p>
-                            <small><time>1:02 PM</time></small>
-                        </div>
-                    </div>
-
-                    <div class="cr-message theirs">
-                        <span class="cr-avatar lavender">MD</span>
-                        <div>
-                            <p>Yes, it is. I can lend it for those hours.</p>
-                            <small><time>1:10 PM</time></small>
-                        </div>
-                    </div>
-
-                    <div class="cr-message mine">
-                        <div>
-                            <p>Great. Can we meet at the Main Library Circulation Desk?</p>
-                            <small><time>1:12 PM</time></small>
-                        </div>
-                    </div>
-
-                    <div class="cr-message theirs">
-                        <span class="cr-avatar lavender">MD</span>
-                        <div>
-                            <p>Works for me. 8:45 AM so you can test it first?</p>
-                            <small><time>1:20 PM</time></small>
-                        </div>
-                    </div>
-
-                    <div class="cr-message mine">
-                        <div>
-                            <p>Perfect, see you there. I will bring my QCU ID.</p>
-                            <small><time>1:21 PM</time></small>
-                        </div>
-                    </div>
-
-                *@
                 <div class="cr-no-results"><b>Select a conversation</b><small>Your messages will appear here.</small></div>
             </div>
 
 
-            <!-- Suggested Replies -->
-            <div class="cr-suggestions">
-                <button type="button" data-message="Is it still available?">
-                    Is it still available?
-                </button>
+            <!-- Bottom Composer Dock -->
+            <div class="cr-composer-dock">
+                <!-- Attachment Preview Strip (above input) -->
+                <div id="cr-attachment-preview"
+                     class="cr-attachment-preview"
+                     aria-live="polite"
+                     hidden></div>
 
-                <button type="button" data-message="Main Library Circulation Desk?">
-                    Main Library Circulation Desk?
-                </button>
+                <!-- Pill Message Composer -->
+                <form class="cr-composer" id="cr-form" enctype="multipart/form-data">
+                    @Html.AntiForgeryToken()
 
-                <button type="button" data-message="Student Center Lobby?">
-                    Student Center Lobby?
-                </button>
+                    <button type="button"
+                            id="cr-attach"
+                            class="cr-attach-btn"
+                            title="Attach images, videos, or files"
+                            aria-label="Attach files"
+                            disabled>
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    </button>
 
-                <button type="button" data-message="Admin Canteen Security Desk?">
-                    Admin Canteen Security Desk?
-                </button>
-            </div>
+                    <input type="file"
+                           id="cr-attachments"
+                           name="attachments"
+                           accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
+                           multiple
+                           hidden />
 
+                    <textarea id="cr-input"
+                              rows="1"
+                              maxlength="500"
+                              placeholder="Select a conversation first..."
+                              aria-label="Write a message"
+                              disabled></textarea>
 
-            <!-- Message Composer -->
-            <form class="cr-composer" id="cr-form" enctype="multipart/form-data">
-                @Html.AntiForgeryToken()
-
-                <button type="button"
-                        id="cr-attach"
-                        class="cr-attach-btn"
-                        title="Attach images, videos, or files"
-                        aria-label="Attach files"
-                        disabled>
-                    <span aria-hidden="true">＋</span>
-                </button>
-
-                <input type="file"
-                       id="cr-attachments"
-                       name="attachments"
-                       accept=".jpg,.jpeg,.png,.gif,.webp,.mp4,.webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"
-                       multiple
-                       hidden />
-
-                <textarea id="cr-input"
-                          rows="1"
-                          maxlength="500"
-                          placeholder="Select a conversation first..."
-                          aria-label="Write a message"
-                          disabled></textarea>
-
-                <button type="submit" id="cr-send" disabled>
-                    Send
-                </button>
-            </form>
-
-            <div id="cr-attachment-preview"
-                 class="cr-attachment-preview"
-                 aria-live="polite"
-                 hidden>
+                    <button type="submit" id="cr-send" class="cr-send-btn" aria-label="Send message" disabled>
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M22 2 11 13"></path>
+                            <path d="m22 2-7 20-4-9-9-4Z"></path>
+                        </svg>
+                    </button>
+                </form>
             </div>
 
         </section>
 
 
-        <!-- RIGHT: ITEM INFORMATION -->
+        <!-- RIGHT: ITEM INFORMATION & SAFETY ACCORDION -->
         <aside class="cr-details">
 
             <!-- Item Card -->
             <div class="cr-item-card">
 
-                <small class="cr-section-label">ITEM</small>
+                <div class="cr-detail-booking-bar" id="cr-detail-booking-bar" hidden>
+                    <span class="cr-booking-ref" id="cr-detail-booking-code"></span>
+                    <span class="cr-booking-pill" id="cr-detail-booking-status"></span>
+                </div>
+
+                <small class="cr-section-label">RENTAL ITEM</small>
 
                 <div class="cr-photo" id="cr-photo">
                     <span>Item photo</span>
                 </div>
 
-                <h3 id="cr-detail-item">Casio fx-991EX ClassWiz</h3>
+                <h3 id="cr-detail-item">Select a conversation</h3>
 
                 <div class="cr-detail-price">
-                    <b id="cr-detail-price">₱35</b> / hour
+                    <b id="cr-detail-price"></b> / hour
                 </div>
 
                 <div class="cr-detail-actions">
                     <a href="#" id="cr-item-link" class="cr-outline-btn" hidden>View item</a>
-                    <a href="@Url.Action("Index", "BorrowedItems")" class="cr-outline-btn">View rental</a>
+                    <a href="@Url.Action("Index", "BorrowedItems")" id="cr-rental-link" class="cr-outline-btn">View rental</a>
                 </div>
 
             </div>
 
+            <!-- Collapsible Safe Exchange Reminder -->
+            <details class="cr-safety-accordion">
+                <summary class="cr-safety-summary">
+                    <span class="cr-safety-summary-left">
+                        <span class="cr-shield" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        </span>
+                        <span>Safe exchange reminder</span>
+                    </span>
+                    <svg class="cr-safety-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </summary>
 
-            <!-- Safe Exchange Reminder -->
-            <div class="cr-safety-card">
-
-                <h3>
-                    <span class="cr-shield">♧</span>
-                    Safe exchange reminder
-                </h3>
-
-                <div class="cr-safety-item">
-                    <span>✓</span>
-                    <p>On-campus handover only</p>
+                <div class="cr-safety-body">
+                    <div class="cr-safety-item">
+                        <span>✓</span>
+                        <p>On-campus handover only</p>
+                    </div>
+                    <div class="cr-safety-item">
+                        <span>✓</span>
+                        <p>Main Library Circulation Desk, Student Center Lobby or Admin Canteen Security Desk</p>
+                    </div>
+                    <div class="cr-safety-item">
+                        <span>✓</span>
+                        <p>Keep arrangements in this chat in case of a dispute</p>
+                    </div>
                 </div>
-
-                <div class="cr-safety-item">
-                    <span>✓</span>
-                    <p>Main Library Circulation Desk, Student Center Lobby or Admin Canteen Security Desk</p>
-                </div>
-
-                <div class="cr-safety-item">
-                    <span>✓</span>
-                    <p>Keep arrangements in this chat in case of a dispute</p>
-                </div>
-
-            </div>
+            </details>
 
         </aside>
 
@@ -324,5 +237,5 @@
 <div id="cr-toast" role="status" class="cr-toast"></div>
 
 @section scripts {
-    <script src="@Url.Content("~/Scripts/chatroom.js")"></script>
+    <script src="@(Url.Content("~/Scripts/chatroom.js") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Scripts/chatroom.js")).Ticks)"></script>
 }

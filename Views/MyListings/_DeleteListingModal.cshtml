@@ -2,11 +2,11 @@
    data-category, data-status (Available | Rented | Paused), data-price, data-image, data-active-rental.
    Render this partial OUTSIDE of any <form>. *@
 
-<div id="delete-modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+<div id="delete-modal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
     <div data-dm-close class="absolute inset-0 bg-slate-950/75 backdrop-blur-sm"></div>
 
-    <div class="relative w-full max-w-lg rounded-2xl bg-[#131c2e] border border-[#243047] shadow-2xl p-6 text-slate-100">
-        <button type="button" data-dm-close aria-label="Close" class="absolute top-4 right-4 text-slate-400 hover:text-slate-100 transition">
+    <div class="dm-panel relative w-full max-w-lg rounded-2xl bg-[#0f172a]/95 backdrop-blur-xl border border-white/[0.08] shadow-2xl p-6 text-slate-100">
+        <button type="button" data-dm-close aria-label="Close" class="us-mhead__close absolute top-4 right-4">
             <i data-lucide="x" class="w-5 h-5"></i>
         </button>
 
