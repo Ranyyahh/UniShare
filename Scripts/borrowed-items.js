@@ -152,9 +152,21 @@
     function tile(it, large) {
         return '<div class="bi-tile bi-tile--' + esc(it.theme) + (large ? ' bi-tile--lg' : '') + '">' + media(it) + '</div>';
     }
+    function payStatusPill(status) {
+        var s = String(status || 'Unconfirmed').trim();
+        var key = s.toLowerCase();
+        var cls = key === 'refunded' || key === 'partially refunded' ? 'refunded'
+            : (key === 'voided' ? 'voided'
+            : (key === 'confirmed' ? 'confirmed' : 'unconfirmed'));
+        return '<span class="us-pay-pill us-pay-pill--' + cls + '">' + esc(s) + '</span>';
+    }
+
     function statusPill(it, solid) {
         var st = lower(it.status).replace(/\s+/g, '-');
-        return '<span class="bi-status bi-status--' + st + (solid ? ' bi-status--solid' : '') + '"><i></i>' + esc(it.status) + '</span>';
+        var payBadge = (it.paymentStatus === 'Refunded' || it.paymentStatus === 'Voided')
+            ? ' ' + payStatusPill(it.paymentStatus)
+            : '';
+        return '<span class="bi-status bi-status--' + st + (solid ? ' bi-status--solid' : '') + '"><i></i>' + esc(it.status) + '</span>' + payBadge;
     }
 
     function facts(it) {
@@ -177,14 +189,21 @@
         else if (it.status === 'Disputed') { overdue = 'None'; }
         else { overdue = 'Returned on time'; }
         var calc = late.minutes > 0 ? ' <small data-lcalc="' + id + '">(' + late.minutes + ' min x ' + money(perMinute(it)) + ')</small>' : '';
+        var totalVal = fee + late.fee;
+        var isAdjusted = it.paymentStatus === 'Refunded' || it.paymentStatus === 'Voided';
+        var totalHtml = isAdjusted
+            ? '<div style="text-align:right;"><div><span style="text-decoration:line-through;color:#94a3b8;font-size:13px;margin-right:8px;">' + money(totalVal) + '</span><strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(0) + '</strong></div>' +
+              '<small style="display:block;color:#94a3b8;font-size:11px;margin-top:2px;">' + money(totalVal) + (it.paymentStatus === 'Refunded' ? ' refunded per dispute resolution' : ' charge voided per dispute resolution') + '</small></div>'
+            : '<strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(totalVal) + '</strong>';
         return '<dl class="bi-facts">' +
             row('Rental Period', esc(it.period)) + row('Pick-up Point', esc(it.pickup)) +
-            row('Payment Method', esc(it.payment)) + row('Transaction ID', esc(it.txn)) +
+            row('Payment Method', esc(it.payment)) + row('Payment Status', payStatusPill(it.paymentStatus)) +
+            row('Transaction ID', esc(it.txn)) +
             row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + ')</small>', PESO + fee.toFixed(2)) +
             row('Overdue', overdue, overCls) +
             row('Late Fee' + calc, money(late.fee), late.over ? 'bi-facts__late' : '', late.over && late.live ? ' data-lfee="' + id + '"' : '') +
             '</dl>' +
-            '<div class="bi-total-row"><span class="bi-total-row__label">Total Amount</span><strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(fee + late.fee) + '</strong></div>' +
+            '<div class="bi-total-row"><span class="bi-total-row__label">Total Amount</span>' + totalHtml + '</div>' +
             '<p class="bi-facts__note"><span aria-hidden="true">&#9432;</span><span>Grace period: ' + GRACE_SEC + ' seconds with no late fee. After that: ' + money(perMinute(it)) +
             ' for every minute late.</span></p>';
     }
@@ -366,6 +385,10 @@
             '</h3>' +
             '<div class="bi-dialog__price">' + PESO + priceText(it.price) + '<small>/hr</small></div>' +
             '<div class="bi-factbox">' + factsFull(it) + '</div>' + timerPanel(it) +
+            (it.disputeStatus === 'RESOLVED' || it.disputeRuling
+                ? '<div class="us-dispute-res-card"><div class="us-dispute-res-card__head"><span class="us-dispute-res-card__code">' + esc(it.disputeCode || 'DISPUTE') + '</span><span class="us-dispute-res-card__ruling">Dispute Resolved' + (it.disputeRuling ? ' — ' + esc(it.disputeRuling) : '') + '</span></div>' +
+                  (it.disputeResolutionSummary ? '<p class="us-dispute-res-card__body">' + esc(it.disputeResolutionSummary) + '</p>' : '') + '</div>'
+                : '') +
             '<h4 class="bi-h4">Rental Progress</h4>' + stepsHTML(it) + actions + '</section></div>';
     }
 

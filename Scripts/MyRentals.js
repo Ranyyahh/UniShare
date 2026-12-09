@@ -540,6 +540,9 @@
                 '<span class="status-dot" aria-hidden="true"></span>' +
                 '<span class="status-label">' + esc(item.Status) + '</span>' +
                 '</span>' +
+                ((item.PaymentStatusLabel === 'Refunded' || item.PaymentStatusLabel === 'Voided')
+                    ? '<span class="us-pay-pill us-pay-pill--' + item.PaymentStatusLabel.toLowerCase() + '" style="margin-left:6px;">' + esc(item.PaymentStatusLabel) + '</span>'
+                    : '') +
                 '</td>' +
                 '<td class="td-action text-right">' +
                 (item.Status === 'Accepted'
@@ -1930,7 +1933,41 @@
         setText('completedLateFee', formatPeso(lateFee));
         document.getElementById('completedDisputeRow').style.display = rental.DisputeResolved ? '' : 'none';
         setText('completedDisputeNote', (rental.DisputeCategory || 'Reported issue') + ' \u2014 marked as resolved');
-        setText('completedTotalFee', formatPeso((Number(rental.RentalFee) || 0) + lateFee));
+        var totalFeeVal = (Number(rental.RentalFee) || 0) + lateFee;
+        var payLabel = rental.PaymentStatusLabel || 'Unconfirmed';
+        var isAdjusted = payLabel === 'Refunded' || payLabel === 'Voided';
+        var totalEl = document.getElementById('completedTotalFee');
+        if (totalEl) {
+            if (isAdjusted) {
+                totalEl.innerHTML = '<span style="text-decoration:line-through;color:#94a3b8;font-size:12px;margin-right:6px;">' + formatPeso(totalFeeVal) + '</span>' +
+                    '<strong>' + formatPeso(0) + '</strong>' +
+                    '<small style="display:block;color:#94a3b8;font-size:11px;font-weight:400;">' + formatPeso(totalFeeVal) + (payLabel === 'Refunded' ? ' refunded per dispute resolution' : ' charge voided per dispute resolution') + '</small>';
+            } else {
+                totalEl.textContent = formatPeso(totalFeeVal);
+            }
+        }
+
+        var completedBody = elements.completedModal ? elements.completedModal.querySelector('.my-rentals-modal__body') : null;
+        if (completedBody) {
+            var existingOutcome = completedBody.querySelector('#mr-completed-outcome');
+            if (existingOutcome) existingOutcome.remove();
+            var payCls = payLabel.toLowerCase() === 'refunded' || payLabel.toLowerCase() === 'partially refunded' ? 'refunded'
+                : (payLabel.toLowerCase() === 'voided' ? 'voided'
+                : (payLabel.toLowerCase() === 'confirmed' ? 'confirmed' : 'unconfirmed'));
+            var outcomeHtml = '<div id="mr-completed-outcome" style="margin-top:12px;">' +
+                '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin-bottom:8px;">' +
+                '<span style="font-size:12px;color:#94a3b8;">Payment Status</span>' +
+                '<span class="us-pay-pill us-pay-pill--' + payCls + '">' + esc(payLabel) + '</span></div>';
+            if (rental.DisputeStatus === 'RESOLVED' || rental.DisputeRuling) {
+                outcomeHtml += '<div class="us-dispute-res-card"><div class="us-dispute-res-card__head">' +
+                    '<span class="us-dispute-res-card__code">' + esc(rental.DisputeCode || 'DISPUTE') + '</span>' +
+                    '<span class="us-dispute-res-card__ruling">Dispute Resolved' + (rental.DisputeRuling ? ' — ' + esc(rental.DisputeRuling) : '') + '</span></div>' +
+                    (rental.DisputeResolutionSummary ? '<p class="us-dispute-res-card__body">' + esc(rental.DisputeResolutionSummary) + '</p>' : '') +
+                    '</div>';
+            }
+            outcomeHtml += '</div>';
+            completedBody.insertAdjacentHTML('beforeend', outcomeHtml);
+        }
 
         showFlowModal(elements.completedModal, elements.btnCloseCompletedModal);
     }

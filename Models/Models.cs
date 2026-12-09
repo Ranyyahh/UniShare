@@ -55,6 +55,12 @@ namespace UniShare.Models
         public DateTime End { get; set; }
         public string PickupPoint { get; set; }
         public string PaymentMethod { get; set; }
+        public string PaymentStatus { get; set; }
+        public decimal RefundedAmount { get; set; }
+        public decimal FinalChargedAmount { get; set; }
+        public string DisputeCode { get; set; }
+        public string DisputeRuling { get; set; }
+        public string DisputeResolutionSummary { get; set; }
         public string TransactionId { get; set; }
         public string About { get; set; }
         public string Status { get; set; }          // Pending (approved, awaiting handover) / Ongoing / Completed / Disputed

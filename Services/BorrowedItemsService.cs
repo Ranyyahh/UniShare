@@ -725,6 +725,20 @@ namespace UniShare.Services
                 ? ChatroomService.FindConversationIdForBooking(borrowerId, bookingIdOidForReview)
                 : "";
 
+            string payStatusLabel, dispCode, dispStatusFromHelper, dispRuling, dispSummary;
+            decimal refundedAmt, finalChargedAmt;
+            PopulatePaymentAndDisputeSummary(
+                doc,
+                bookingIdOidForReview,
+                (decimal)fee,
+                out payStatusLabel,
+                out refundedAmt,
+                out finalChargedAmt,
+                out dispCode,
+                out dispStatusFromHelper,
+                out dispRuling,
+                out dispSummary);
+
             var record = new BorrowedItem
             {
                 RecordId = idValue.ToString(),
@@ -733,7 +747,14 @@ namespace UniShare.Services
                 OwnerId = !ratingOwnerId.Equals(ObjectId.Empty) ? ratingOwnerId.ToString() : "", ItemId = itemIdValue.IsObjectId ? itemIdValue.AsObjectId.ToString() : itemIdValue.ToString(), ItemName = itemName, Category = item == null ? doc.GetValue("category", "Other Items").ToString() : item.Category,
                 Lender = ownerName, LenderInitials = Initials(ownerName), LenderProgram = owner == null ? doc.GetValue("ownerProgram", "").ToString() : ((owner.Program ?? "") + (string.IsNullOrWhiteSpace(owner.YearLevel) ? "" : " " + owner.YearLevel)),
                 PricePerHour = (decimal)price, PaidAmount = (decimal)fee, Start = start.ToLocalTime(), End = end.ToLocalTime(), PickupPoint = doc.GetValue("handoverLocation", location).ToString(),
-                PaymentMethod = "Cash", TransactionId = tx, About = item == null ? doc.GetValue("description", "").ToString() : item.Description,
+                PaymentMethod = "Cash",
+                PaymentStatus = payStatusLabel,
+                RefundedAmount = refundedAmt,
+                FinalChargedAmount = finalChargedAmt,
+                DisputeCode = dispCode,
+                DisputeRuling = dispRuling,
+                DisputeResolutionSummary = dispSummary,
+                TransactionId = tx, About = item == null ? doc.GetValue("description", "").ToString() : item.Description,
                 Status = displayStatus, HandoverConfirmed = handoverConfirmed,
                 BorrowerHandoverConfirmed = borrowerHandoverConfirmed, OwnerHandoverConfirmed = ownerHandoverConfirmed,
                 CanConfirmHandover = (AwaitingHandover.Contains(status) || legacyAcceptedPending) && !borrowerHandoverConfirmed && !handoverConfirmed,
@@ -745,7 +766,7 @@ namespace UniShare.Services
                 HasReviewed = hasReviewed,
                 DisputeReason = doc.GetValue("disputeReason", "").ToString(),
                 DisputeCategory = disputeCategory ?? doc.GetValue("disputeCategory", "").ToString(),
-                DisputeStatus = disputeStatus ?? "OPEN",
+                DisputeStatus = !string.IsNullOrWhiteSpace(dispStatusFromHelper) ? dispStatusFromHelper : (disputeStatus ?? "OPEN"),
                 DisputeSubmittedAtFormatted = disputeSubmittedAt ?? (disputeAt.HasValue ? disputeAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : ""),
                 DisputeEvidenceUrls = disputeEvidenceUrls,
                 IsDisputeReporter = isDisputeReporter,
@@ -762,6 +783,93 @@ namespace UniShare.Services
                 ImageUrl = image, LateMilliseconds = lateMilliseconds, PausedMilliseconds = pausedMilliseconds, DisputedAt = disputeAt
             };
             return record;
+        }
+
+        internal static void PopulatePaymentAndDisputeSummary(
+            BsonDocument bookingDoc,
+            ObjectId bookingOid,
+            decimal baseFee,
+            out string paymentStatusLabel,
+            out decimal refundedAmount,
+            out decimal finalChargedAmount,
+            out string disputeCode,
+            out string disputeStatus,
+            out string disputeRuling,
+            out string disputeResolutionSummary)
+        {
+            paymentStatusLabel = "Unconfirmed";
+            refundedAmount = 0m;
+            finalChargedAmount = baseFee;
+            disputeCode = "";
+            disputeStatus = "";
+            disputeRuling = "";
+            disputeResolutionSummary = "";
+
+            BsonDocument paymentDoc = null;
+            if (bookingOid != ObjectId.Empty)
+            {
+                paymentDoc = MongoDatabase.Payments
+                    .Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid))
+                    .SortByDescending(x => x["updatedAt"])
+                    .FirstOrDefault();
+            }
+
+            var rawPay = (paymentDoc != null
+                ? paymentDoc.GetValue("status", "").ToString()
+                : (bookingDoc != null ? bookingDoc.GetValue("paymentStatus", "").ToString() : ""))
+                .Trim().ToUpperInvariant();
+
+            if (rawPay == "PAID" || rawPay == "CONFIRMED" || rawPay == "COMPLETED")
+            {
+                paymentStatusLabel = "Confirmed";
+            }
+            else if (rawPay == "VOIDED")
+            {
+                paymentStatusLabel = "Voided";
+                refundedAmount = baseFee;
+                finalChargedAmount = 0m;
+            }
+            else if (rawPay == "REFUNDED")
+            {
+                paymentStatusLabel = "Refunded";
+                var storedRefund = paymentDoc != null ? paymentDoc.GetValue("refundedAmount", BsonNull.Value) : BsonNull.Value;
+                refundedAmount = storedRefund.IsNumeric ? storedRefund.ToDecimal() : baseFee;
+                finalChargedAmount = Math.Max(0m, baseFee - refundedAmount);
+            }
+            else if (rawPay == "PARTIALLY_REFUNDED")
+            {
+                paymentStatusLabel = "Partially Refunded";
+                var storedRefund = paymentDoc != null ? paymentDoc.GetValue("refundedAmount", BsonNull.Value) : BsonNull.Value;
+                refundedAmount = storedRefund.IsNumeric ? storedRefund.ToDecimal() : Math.Round(baseFee / 2m, 2);
+                finalChargedAmount = Math.Max(0m, baseFee - refundedAmount);
+            }
+
+            if (bookingOid != ObjectId.Empty)
+            {
+                var dispDoc = MongoDatabase.Disputes
+                    .Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid))
+                    .SortByDescending(x => x["createdAt"])
+                    .FirstOrDefault();
+                if (dispDoc != null)
+                {
+                    var rawId = dispDoc.GetValue("_id", ObjectId.Empty).ToString();
+                    disputeCode = dispDoc.GetValue("disputeCode", dispDoc.GetValue("code", BsonNull.Value)).ToString();
+                    if (string.IsNullOrWhiteSpace(disputeCode) && rawId.Length >= 5)
+                    {
+                        disputeCode = "#DSP-" + rawId.Substring(rawId.Length - 5).ToUpperInvariant();
+                    }
+                    disputeStatus = dispDoc.GetValue("status", "OPEN").ToString().Trim().ToUpperInvariant();
+                    var rawRuling = dispDoc.GetValue("adjudication", dispDoc.GetValue("ruling", BsonNull.Value)).ToString().Trim().ToUpperInvariant();
+                    if (rawRuling == "FAVOR_BORROWER") disputeRuling = "Favor Borrower / Refund";
+                    else if (rawRuling == "FAVOR_LENDER") disputeRuling = "Favor Lender";
+                    else if (rawRuling == "MUTUAL_ACCORD") disputeRuling = "Split / Mutual Accord";
+                    else disputeRuling = dispDoc.GetValue("rulingLabel", dispDoc.GetValue("adjudication", "")).ToString();
+
+                    disputeResolutionSummary = dispDoc.GetValue("resolutionNotes",
+                        dispDoc.GetValue("adminNotes",
+                        dispDoc.GetValue("resolutionSummary", ""))).ToString();
+                }
+            }
         }
 
         private static DateTime? ReadDate(BsonDocument doc, string name)

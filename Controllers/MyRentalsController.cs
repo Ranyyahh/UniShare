@@ -358,6 +358,20 @@ namespace UniShare.Controllers
                 ? ChatroomService.FindConversationIdForBooking(viewerId, bookingIdOid)
                 : "";
 
+            string payStatusLabel, dispCode, dispStatusFromHelper, dispRuling, dispSummary;
+            decimal refundedAmt, finalChargedAmt;
+            BorrowedItemsService.PopulatePaymentAndDisputeSummary(
+                booking,
+                bookingIdOid,
+                fee,
+                out payStatusLabel,
+                out refundedAmt,
+                out finalChargedAmt,
+                out dispCode,
+                out dispStatusFromHelper,
+                out dispRuling,
+                out dispSummary);
+
             return new RentalRecordDto
             {
                 BookingObjectId = booking.GetValue("_id", ObjectId.Empty).ToString(),
@@ -365,6 +379,12 @@ namespace UniShare.Controllers
                 BorrowerId = borrowerValue.IsObjectId ? borrowerValue.AsObjectId.ToString() : borrowerValue.ToString(),
                 OwnerId = ownerValue.IsObjectId ? ownerValue.AsObjectId.ToString() : ownerValue.ToString(),
                 ItemId = itemValue.IsObjectId ? itemValue.AsObjectId.ToString() : itemValue.ToString(),
+                PaymentStatusLabel = payStatusLabel,
+                RefundedAmount = refundedAmt,
+                FinalChargedAmount = finalChargedAmt,
+                DisputeCode = dispCode,
+                DisputeRuling = dispRuling,
+                DisputeResolutionSummary = dispSummary,
                 CanManageRequest = isOwnerViewer,
                 PaymentMethod = String.Equals(rawPayMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : rawPayMethod,
                 PaymentStatus = rawPayStatus,

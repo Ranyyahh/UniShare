@@ -80,6 +80,12 @@ namespace UniShare.Models
         public string CompletedAtFormatted { get; set; }
         public string PaymentMethod { get; set; }
         public string PaymentStatus { get; set; }
+        public string PaymentStatusLabel { get; set; }
+        public decimal RefundedAmount { get; set; }
+        public decimal FinalChargedAmount { get; set; }
+        public string DisputeCode { get; set; }
+        public string DisputeRuling { get; set; }
+        public string DisputeResolutionSummary { get; set; }
         public decimal PaymentAmount { get; set; }
         public string PaymentPaidAt { get; set; }
         public string PaymentConfirmedAt { get; set; }

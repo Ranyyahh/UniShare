@@ -871,3 +871,80 @@ dialog.bi-dialog input[type="text"]:focus,
     border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
     background: rgba(255, 255, 255, 0.02) !important;
 }
+
+/* Payment Status Pills & Dispute Resolution Card */
+.us-pay-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+.us-pay-pill--refunded {
+    background: rgba(14, 165, 233, 0.15);
+    color: #7dd3fc;
+    border-color: rgba(14, 165, 233, 0.30);
+}
+
+.us-pay-pill--voided {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.30);
+}
+
+.us-pay-pill--confirmed {
+    background: rgba(16, 185, 129, 0.15);
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.30);
+}
+
+.us-pay-pill--unconfirmed {
+    background: rgba(100, 116, 139, 0.15);
+    color: #cbd5e1;
+    border-color: rgba(100, 116, 139, 0.30);
+}
+
+.us-dispute-res-card {
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 12px 14px;
+    margin: 12px 0;
+}
+
+.us-dispute-res-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.us-dispute-res-card__code {
+    font-size: 11px;
+    font-weight: 700;
+    color: #a5b4fc;
+}
+
+.us-dispute-res-card__ruling {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    background: rgba(16, 185, 129, 0.15);
+    border: 1px solid rgba(16, 185, 129, 0.30);
+    color: #6ee7b7;
+}
+
+.us-dispute-res-card__body {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #cbd5e1;
+}
