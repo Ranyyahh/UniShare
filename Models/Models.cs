@@ -83,8 +83,8 @@ namespace UniShare.Models
         public DateTime? CompletedOn { get; set; }
         public DateTime? HandoverAt { get; set; }    // exact moment the handover was confirmed (starts the rental timer)
 
-        public int Hours { get { return (int)Math.Round((End - Start).TotalHours); } }
-        public decimal TotalPaid { get { return PaidAmount ?? PricePerHour * Hours; } }
+        public int Hours { get { return Math.Abs((End - Start).TotalMinutes - 3d) < 0.5d ? -3 : (int)Math.Round((End - Start).TotalHours); } }
+        public decimal TotalPaid { get { return PaidAmount ?? (Hours == -3 ? PricePerHour * (3m / 60m) : PricePerHour * Hours); } }
         public string PeriodLabel
         {
             get

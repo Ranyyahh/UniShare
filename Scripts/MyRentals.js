@@ -816,13 +816,17 @@
         detailsTimer = null;
     }
 
+    function durationMs(hours) {
+        var h = Number(hours);
+        return h === -3 ? 3 * 60000 : (h || 1) * 3600000;
+    }
+
     function updateDetailsTimer() {
         var el = document.getElementById('detailsTimer');
         if (!el || !activeDetailRental) return;
         var start = parseIsoDate(activeDetailRental.HandoverDate);
-        var hours = Number(activeDetailRental.DurationHours) || 1;
         if (!start) { el.textContent = 'Timer starts after both confirmations.'; return; }
-        var seconds = Math.max(0, Math.floor((start.getTime() + hours * 3600000 - Date.now()) / 1000));
+        var seconds = Math.max(0, Math.floor((start.getTime() + durationMs(activeDetailRental.DurationHours) - Date.now()) / 1000));
         el.textContent = seconds > 0 ? 'Time remaining: ' + formatClock(seconds * 1000) : 'Rental period ended';
     }
 
@@ -1670,8 +1674,7 @@
     function startRental(rental) {
         var now = new Date();
         now = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), 0);
-        var hours = Number(rental.DurationHours) || 1;
-        var end = new Date(now.getTime() + hours * 3600000);
+        var end = new Date(now.getTime() + durationMs(rental.DurationHours));
 
         rental.Status = 'Ongoing';
         rental.HandoverDate = now;
@@ -1945,8 +1948,8 @@
         }
     }
 
-    // Remaining time, progress bar and elapsed/total labels all come from the same
-    // start (handover) and expected-return timestamps, so they always agree.
+    // Remaining time, grace period countdown, progress bar and elapsed/total labels all come from
+    // the same start (handover) and expected-return timestamps, so they always agree.
     function updateCountdown(rental) {
         var start = parseIsoDate(rental.HandoverDate);
         var end = parseIsoDate(rental.ExpectedReturnDate);
@@ -1954,24 +1957,57 @@
             return;
         }
 
-        var total = end.getTime() - start.getTime();
+        var graceSec = Number(rental.GracePeriodSeconds) || 30;
+        var graceMs = graceSec * 1000;
+        var startMs = start.getTime();
+        var endMs = end.getTime();
+        var graceEndMs = endMs + graceMs;
+        var total = endMs - startMs;
         var now = new Date().getTime();
-        var elapsed = Math.min(Math.max(now - start.getTime(), 0), total);
-        var remaining = Math.max(end.getTime() - Math.max(now, start.getTime()), 0);
-        var percent = total > 0 ? Math.floor((elapsed / total) * 100) : 100;
 
+        var labelEl = document.getElementById('ongoingCountdownLabel');
         var display = document.getElementById('ongoingCountdownDisplay');
-        display.textContent = formatClock(remaining);
-        if (remaining <= 0) {
-            display.classList.add('is-complete');
-        } else {
+        var fill = document.getElementById('ongoingProgressFill');
+        var bar = document.getElementById('ongoingProgressBar');
+
+        if (now < endMs) {
+            var elapsed = Math.min(Math.max(now - startMs, 0), total);
+            var remaining = Math.max(endMs - Math.max(now, startMs), 0);
+            var percent = total > 0 ? Math.floor((elapsed / total) * 100) : 100;
+
+            if (labelEl) labelEl.textContent = 'REMAINING TIME';
+            display.textContent = formatClock(remaining);
             display.classList.remove('is-complete');
+            fill.style.width = (total > 0 ? (elapsed / total) * 100 : 100).toFixed(1) + '%';
+            bar.setAttribute('aria-valuenow', String(percent));
+            setText('ongoingElapsedLabel', formatElapsed(elapsed) + ' elapsed');
+            setText('ongoingTotalLabel', percent + '% of ' + rental.Duration);
+            return;
         }
 
-        document.getElementById('ongoingProgressFill').style.width = (total > 0 ? (elapsed / total) * 100 : 100).toFixed(1) + '%';
-        document.getElementById('ongoingProgressBar').setAttribute('aria-valuenow', String(percent));
-        setText('ongoingElapsedLabel', formatElapsed(elapsed) + ' elapsed');
-        setText('ongoingTotalLabel', percent + '% of ' + rental.Duration);
+        if (now < graceEndMs) {
+            var graceRemaining = Math.max(graceEndMs - now, 0);
+            var graceElapsed = graceMs - graceRemaining;
+            var gracePercent = graceMs > 0 ? Math.floor((graceElapsed / graceMs) * 100) : 100;
+            var secsLeft = Math.ceil(graceRemaining / 1000);
+
+            if (labelEl) labelEl.textContent = 'GRACE PERIOD (' + graceSec + ' SECS)';
+            display.textContent = formatClock(graceRemaining);
+            display.classList.remove('is-complete');
+            fill.style.width = (graceMs > 0 ? (graceElapsed / graceMs) * 100 : 100).toFixed(1) + '%';
+            bar.setAttribute('aria-valuenow', String(gracePercent));
+            setText('ongoingElapsedLabel', 'Rental time ended · Grace period active');
+            setText('ongoingTotalLabel', secsLeft + 's of ' + graceSec + 's grace left');
+            return;
+        }
+
+        if (labelEl) labelEl.textContent = 'OVERDUE (GRACE PERIOD ENDED)';
+        display.textContent = formatClock(0);
+        display.classList.add('is-complete');
+        fill.style.width = '100.0%';
+        bar.setAttribute('aria-valuenow', '100');
+        setText('ongoingElapsedLabel', formatElapsed(Math.max(0, total)) + ' elapsed');
+        setText('ongoingTotalLabel', 'Grace period ended');
     }
 
     // -------------------------------------------------------------------------
@@ -2044,17 +2080,18 @@
     //   late fee        = late hours x hourly rate
     function computeLateFee(rental, nowMs) {
         var end = parseIsoDate(rental.ExpectedReturnDate);
-        var graceMin = Number(rental.GracePeriodMinutes) || 0;
+        var graceSec = Number(rental.GracePeriodSeconds) || 30;
+        var graceMs = graceSec * 1000;
         var rate = Number(rental.HourlyRate) || 0;
         var endMs = end ? end.getTime() : nowMs;
         var overdueMs = Math.max(0, nowMs - endMs);
-        var billableMs = Math.max(0, overdueMs - graceMin * 60000);
+        var billableMs = Math.max(0, overdueMs - graceMs);
         var lateHours = Math.ceil(billableMs / 3600000);
         return {
             expectedReturn: end,
             overdueMs: overdueMs,
-            graceMinutes: graceMin,
-            graceEnd: new Date(endMs + graceMin * 60000),
+            graceSeconds: graceSec,
+            graceEnd: new Date(endMs + graceMs),
             billableMs: billableMs,
             lateHours: lateHours,
             rate: rate,
@@ -2103,7 +2140,7 @@
             : 'Still within the grace period');
 
         // Calculation breakdown
-        setText('overdueBdGrace', calc.graceMinutes + ' minutes (until ' + formatTimeOfDay(calc.graceEnd) + ')');
+        setText('overdueBdGrace', calc.graceSeconds + ' seconds (until ' + formatTimeOfDay(calc.graceEnd) + ')');
         setText('overdueBdRate', perHour);
         setText('overdueBdBillable', calc.billableMs > 0 ? formatSpan(calc.billableMs) + ' after the grace period' : 'None yet (within the grace period)');
         setText('overdueBdHours', calc.lateHours + (calc.lateHours === 1 ? ' hr' : ' hrs') + ' (rounded up to the next started hour)');

@@ -239,7 +239,8 @@ namespace UniShare.Controllers
             if (hourlyRate <= 0d)
             {
                 var savedRate = booking.GetValue("hourlyRate", booking.GetValue("pricePerHour", BsonNull.Value));
-                hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (hours > 0 ? (double)(fee / hours) : 0d);
+                var effectiveHours = hours == -3 ? (3d / 60d) : hours;
+                hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (effectiveHours > 0 ? (double)fee / effectiveHours : 0d);
             }
             var ownerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString());
             var isDisputed = String.Equals(status, "DISPUTED", StringComparison.OrdinalIgnoreCase) || booking.Contains("disputedAt");
@@ -364,11 +365,12 @@ namespace UniShare.Controllers
                 RequestDate = booking.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow)).ToUniversalTime().ToLocalTime(),
                 RequestDateFormatted = booking.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow)).ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy"),
                 HandoverDate = start, HandoverDateFormatted = start.ToString("MMM d, yyyy"),
-                ExpectedReturnDate = start.AddHours(hours), ExpectedReturnFormatted = start.AddHours(hours).ToString("MMM d, yyyy h:mm tt"),
+                ExpectedReturnDate = RentalPricing.AddDuration(start, hours), ExpectedReturnFormatted = RentalPricing.AddDuration(start, hours).ToString("MMM d, yyyy h:mm tt"),
                 HandoverTimeFormatted = start.ToString("hh:mm tt"),
                 HandoverScheduleFormatted = requestedStart.ToString("MMM d, yyyy") + " · " + booking.GetValue("handoverTime", requestedStart.ToString("hh:mm tt")),
-                Duration = hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
-                GracePeriodMinutes = booking.GetValue("lateGraceMinutes", 30).IsNumeric ? booking.GetValue("lateGraceMinutes", 30).ToInt32() : 30,
+                Duration = hours == -3 ? "3 mins" : hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
+                GracePeriodMinutes = 0,
+                GracePeriodSeconds = RentalPricing.DefaultGraceSeconds,
                 RentalFee = fee, RentalFeeFormatted = "₱" + fee.ToString("N2"), Status = ToDisplayStatus(status),
                 ReturnedAtFormatted = FormatDate(booking, "returnedAt", "returnRequestedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
                 CompletedAtFormatted = FormatDate(booking, "completedAt", "returnedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
@@ -400,7 +402,7 @@ namespace UniShare.Controllers
                     new[] { "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED", "COMPLETE", "RETURNED", "DISPUTED" }.Contains(status.Trim().ToUpperInvariant()),
                 BorrowerHandoverConfirmedAt = FormatDate(booking, "borrowerHandoverConfirmedAt"),
                 OwnerHandoverConfirmedAt = FormatDate(booking, "ownerHandoverConfirmedAt"),
-                CanReportNoShow = AdminAccountabilityService.CanReportNoShow(booking),
+                CanReportNoShow = AdminAccountabilityService.CanReportNoShow(booking, viewerId),
                 NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(booking),
                 DeclineReason = booking.GetValue("declineReason", "").ToString(), DeclineNote = booking.GetValue("declineNotes", "").ToString(),
                 DeclinedAtFormatted = FormatDate(booking, "declinedAt"), AcceptedAtFormatted = FormatDate(booking, "acceptedAt")
