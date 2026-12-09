@@ -65,8 +65,9 @@
             return;
         }
         var hours = selectedDuration();
+        var effectiveHours = hours === -3 ? (3 / 60) : hours;
         var cutoffSlot = slots[slots.length - 1];
-        var lastAllowedIndex = slots.length - 1 - hours;
+        var lastAllowedIndex = slots.length - 1 - Math.ceil(effectiveHours);
         var hasAvailableBeforeCutoff = false;
         for (var i = 0; i <= lastAllowedIndex; i++) {
             if (unavailable.indexOf(slots[i]) < 0) {
@@ -92,8 +93,11 @@
     }
     function updateSummary() {
         var hours = selectedDuration();
-        var formattedTotal = '₱' + (rate * hours).toFixed(2);
-        $('duration-label').textContent = hours + ' hour' + (hours === 1 ? '' : 's');
+        var isThreeMins = hours === -3;
+        var effectiveHours = isThreeMins ? (3 / 60) : hours;
+        var labelText = isThreeMins ? '3 mins' : (hours + ' hour' + (hours === 1 ? '' : 's'));
+        var formattedTotal = '₱' + (rate * effectiveHours).toFixed(2);
+        $('duration-label').textContent = labelText;
         $('fee-total').textContent = formattedTotal;
         var mobileFeeEl = $('mobile-fee-total');
         if (mobileFeeEl) mobileFeeEl.textContent = formattedTotal;
@@ -102,8 +106,8 @@
             var parts = selectedTime.match(/(\d+):(\d+) (AM|PM)/);
             var handover = new Date(selected);
             handover.setHours((Number(parts[1]) % 12) + (parts[3] === 'PM' ? 12 : 0), Number(parts[2]), 0, 0);
-            var returnAt = new Date(handover.getTime() + hours * 3600000);
-            $('return-time').textContent = formatDate(returnAt) + ' · ' + returnAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) + ' (' + hours + '-hour rental)';
+            var returnAt = new Date(handover.getTime() + (isThreeMins ? 3 * 60000 : hours * 3600000));
+            $('return-time').textContent = formatDate(returnAt) + ' · ' + returnAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) + ' (' + (isThreeMins ? '3-min rental' : (hours + '-hour rental')) + ')';
         } else {
             $('return-time').textContent = 'Select an available handover time';
         }

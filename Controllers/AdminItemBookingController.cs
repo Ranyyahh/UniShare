@@ -18,7 +18,7 @@ namespace UniShare.Controllers
             return View();
         }
 
-        [HttpGet]
+        [HttpGet, OutputCache(NoStore = true, Duration = 0, VaryByParam = "*")]
         public JsonResult GetListings()
         {
             var records = MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.Empty)
@@ -32,7 +32,10 @@ namespace UniShare.Controllers
                         item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
                     var unitHours = (details.PricingUnitHours == -3 || details.PricingUnitHours > 0) ? details.PricingUnitHours : 24;
                     var unitLabel = unitHours == -3 ? "3 mins" : unitHours + " hrs";
-                    var rate = (decimal)RentalPricing.GetHourlyRate(details);
+                    var rawRate = unitHours == -3 && details.HourlyRate > 0d
+                        ? details.HourlyRate * (3d / 60d)
+                        : RentalPricing.GetHourlyRate(details);
+                    var rate = (double.IsNaN(rawRate) || double.IsInfinity(rawRate) || rawRate < 0d) ? 0m : Math.Round((decimal)rawRate, 2, MidpointRounding.AwayFromZero);
                     return new
                     {
                         id = item.Id.ToString(),

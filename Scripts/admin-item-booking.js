@@ -616,7 +616,7 @@
         }
 
         // Fetch and initialize
-        fetch(endpoint, { headers: { "Accept": "application/json" } })
+        fetch(endpoint, { cache: "no-store", headers: { "Accept": "application/json" } })
             .then(function (res) { return res.json(); })
             .then(function (data) {
                 if (!data || !data.success) {

@@ -315,7 +315,7 @@
         }
         @@media (min-width: 576px) {
             .duration-grid {
-                grid-template-columns: repeat(8, minmax(0, 1fr));
+                grid-template-columns: repeat(9, minmax(0, 1fr));
             }
         }
         .duration-btn {
@@ -977,6 +977,7 @@
                         <div class="availability-hint">Paid usage period (Max. 24 hours per booking)</div>
                     </div>
                     <div class="duration-grid">
+                        <button type="button" class="duration-btn" data-hours="-3">3m</button>
                         @foreach (var hours in new[] { 1, 2, 3, 4, 6, 8, 12, 24 })
                         {
                             <button type="button" class="duration-btn @(hours == 2 ? "active" : "")" data-hours="@hours">@hours h</button>
