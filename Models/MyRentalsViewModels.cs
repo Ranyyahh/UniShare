@@ -49,6 +49,7 @@ namespace UniShare.Models
         public DateTime ExpectedReturnDate { get; set; }
         public string ExpectedReturnFormatted { get; set; }
         public int GracePeriodMinutes { get; set; }
+        public int GracePeriodSeconds { get; set; }
         public bool OwnerHandoverConfirmed { get; set; }
         public string OwnerHandoverConfirmedAt { get; set; }
         public bool BorrowerHandoverConfirmed { get; set; }

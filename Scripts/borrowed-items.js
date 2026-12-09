@@ -19,7 +19,7 @@
 
     /* ------------------------------------------------------------------ state */
     var LATE_RATE = Number(data.lateRate) || 1;
-    var GRACE_MIN = (data.graceMinutes === undefined || data.graceMinutes === null) ? 30 : Number(data.graceMinutes);
+    var GRACE_SEC = (data.graceSeconds === undefined || data.graceSeconds === null) ? 30 : Number(data.graceSeconds);
     var items = data.items || [];
     var categoryOrder = data.categories || [];
     var now = Date.now();
@@ -84,7 +84,7 @@
         if (isInUse(it) && it.endsAt !== null) { ms = Date.now() - it.endsAt; }
         else if (it.lateMs) { ms = it.lateMs; }
         ms = Math.max(0, ms);
-        var graceMs = GRACE_MIN * 60000;
+        var graceMs = GRACE_SEC * 1000;
         var chargeMs = Math.max(0, ms - graceMs);
         var minutes = Math.floor(chargeMs / 60000);
         var fee = Math.round(minutes * perMinute(it) * 100) / 100;
@@ -104,7 +104,7 @@
     var SVG_MSG = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 
     function timerInfo(it) {
-        var full = it.hours * 3600000, late = lateInfo(it), rate = money(perMinute(it));
+        var full = it.hours === -3 ? 3 * 60000 : it.hours * 3600000, late = lateInfo(it), rate = money(perMinute(it));
         if (it.status === 'Disputed') {
             var dnote = 'Paused while the dispute is under review.';
             if (late.over) { dnote = 'Overdue by ' + human(late.ms) + ' before the dispute. Late fee ' + money(late.fee) + ' is on hold.'; }
@@ -124,18 +124,18 @@
         if (left >= 0) {
             return {
                 label: 'Time remaining', value: clock(left), cls: left < 600000 ? 'warn' : 'live',
-                note: 'Return the item before the timer ends. After that you get a ' + GRACE_MIN + '-minute grace period before late fees start.'
+                note: 'Return the item before the timer ends. After that you get a ' + GRACE_SEC + '-second grace period before late fees start.'
             };
         }
         if (late.inGrace) {
             return {
                 label: 'Grace period', value: clock(late.graceMs - late.ms), cls: 'warn',
-                note: 'Rental time is over. Return the item within the grace period to avoid a late fee (' + rate + ' per minute after).'
+                note: 'Rental time is over. Return the item within the ' + GRACE_SEC + '-second grace period to avoid a late fee (' + rate + ' per minute after).'
             };
         }
         return {
             label: 'Overdue by', value: clock(late.ms), cls: 'late',
-            note: 'Grace period ended. Late fee so far: ' + money(late.fee) + ' (' + rate + ' for every minute after the ' + GRACE_MIN + '-minute grace period). Please return the item now.'
+            note: 'Grace period ended. Late fee so far: ' + money(late.fee) + ' (' + rate + ' for every minute after the ' + GRACE_SEC + '-second grace period). Please return the item now.'
         };
     }
 
@@ -180,23 +180,23 @@
         return '<dl class="bi-facts">' +
             row('Rental Period', esc(it.period)) + row('Pick-up Point', esc(it.pickup)) +
             row('Payment Method', esc(it.payment)) + row('Transaction ID', esc(it.txn)) +
-            row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + it.hours + ' hrs)</small>', PESO + fee.toFixed(2)) +
+            row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + ')</small>', PESO + fee.toFixed(2)) +
             row('Overdue', overdue, overCls) +
             row('Late Fee' + calc, money(late.fee), late.over ? 'bi-facts__late' : '', late.over && late.live ? ' data-lfee="' + id + '"' : '') +
             '</dl>' +
             '<div class="bi-total-row"><span class="bi-total-row__label">Total Amount</span><strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(fee + late.fee) + '</strong></div>' +
-            '<p class="bi-facts__note"><span aria-hidden="true">&#9432;</span><span>Grace period: ' + GRACE_MIN + ' minutes with no late fee. After that: ' + money(perMinute(it)) +
+            '<p class="bi-facts__note"><span aria-hidden="true">&#9432;</span><span>Grace period: ' + GRACE_SEC + ' seconds with no late fee. After that: ' + money(perMinute(it)) +
             ' for every minute late.</span></p>';
     }
 
     function cardHTML(it) {
         var st = lower(it.status).replace(/\s+/g, '-');
-        var tag = '<span class="bi-duration">' + SVG_CLOCK + it.hours + ' hrs</span>';
+        var tag = '<span class="bi-duration">' + SVG_CLOCK + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + '</span>';
         var foot = '';
 
-        if (it.status === 'Pending' && it.noShowReported) {
+        if ((it.status === 'Pending' || it.status === 'Accepted') && it.noShowReported) {
             foot = '<div class="bi-notice bi-notice--danger">' + SVG_ALERT + ' No-show report pending admin review</div>';
-        } else if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
+        } else if ((it.status === 'Pending' || it.status === 'Accepted') && it.borrowerHandoverConfirmed) {
             foot = '<div class="bi-notice">' + SVG_CLOCK + ' Waiting for the lender to confirm handover</div>' +
                 (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger us-btn--block" style="margin-top:8px;" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
@@ -278,9 +278,9 @@
 
     function detailHTML(it) {
         var actions = '';
-        if (it.status === 'Pending' && it.noShowReported) {
+        if ((it.status === 'Pending' || it.status === 'Accepted') && it.noShowReported) {
             actions = '<div class="bi-notice bi-notice--danger bi-notice--block">' + SVG_ALERT + ' A no-show report has been submitted and is awaiting administrator review.</div>';
-        } else if (it.status === 'Pending' && it.borrowerHandoverConfirmed) {
+        } else if ((it.status === 'Pending' || it.status === 'Accepted') && it.borrowerHandoverConfirmed) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your handover confirmation is saved. The rental starts after the lender confirms.</div>' +
                 (it.canReportNoShow ? '<div class="bi-modal-actions" style="margin-top:10px;"><button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button></div>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
@@ -739,9 +739,9 @@
                 it.borrowerHandoverConfirmed = true; it.canConfirmHandover = false;
                 it.handover = !!it.ownerHandoverConfirmed;
                 if (it.handover) {
-                    it.status = 'Ongoing'; it.endsAt = Date.now() + it.hours * 3600000; it.steps.handover = today();
+                    it.status = 'Ongoing'; it.endsAt = Date.now() + (it.hours === -3 ? 3 * 60000 : it.hours * 3600000); it.steps.handover = today();
                 } else {
-                    it.status = 'Pending'; it.endsAt = null;
+                    it.status = 'Accepted'; it.endsAt = null;
                 }
                 closeDialog($('bi-confirm'));
                 render(); toast(result.message);

@@ -67,7 +67,7 @@
                     <div class="modal-item-sub">
                         <span>Booking Ref: <strong class="txn-code">@shortBkg</strong></span>
                         <span class="modal-meta-sep">&bull;</span>
-                        <span>Duration: <strong>@(details.DurationHours > 0 ? details.DurationHours + " hr" : "—")</strong></span>
+                        <span>Duration: <strong>@(details.DurationHours == -3 ? "3 mins" : (details.DurationHours > 0 ? details.DurationHours + " hr" : "—"))</strong></span>
                     </div>
                 </div>
             </div>
@@ -100,7 +100,7 @@
         <div class="settlement-box">
             <div class="settlement-title">RECORDED SETTLEMENT BREAKDOWN</div>
             <div class="settlement-row">
-                <span>Base Rental Fee (@(details.DurationHours > 0 ? details.DurationHours.ToString() : "—") hours)</span>
+                <span>Base Rental Fee (@(details.DurationHours == -3 ? "3 mins" : (details.DurationHours > 0 ? details.DurationHours + " hours" : "—")))</span>
                 <span class="currency">@details.BaseFee</span>
             </div>
             <div class="settlement-row penalty-text">

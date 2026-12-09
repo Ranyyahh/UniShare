@@ -7,6 +7,7 @@ namespace UniShare.Services
     {
         public DateTime DueAt { get; set; }
         public int GraceMinutes { get; set; }
+        public int GraceSeconds { get; set; }
         public double ChargeableMinutes { get; set; }
         public int BillableHours { get; set; }
         public double HourlyRate { get; set; }
@@ -16,6 +17,7 @@ namespace UniShare.Services
     /// <summary>Shared hourly pricing and fee rounding rules for rental quotes and saved fees.</summary>
     public static class RentalPricing
     {
+        public const int DefaultGraceSeconds = 30;
         public static double GetHourlyRate(ItemRentalDetailsDocument details)
         {
             if (details == null) return 0d;
@@ -36,16 +38,17 @@ namespace UniShare.Services
         }
 
         public static LateFeeCalculation CalculateLateFee(double hourlyRate, DateTime handoverAt, int durationHours,
-            int graceMinutes, DateTime returnedAt)
+            int graceSeconds, DateTime returnedAt)
         {
             var dueAt = AddDuration(handoverAt, durationHours);
-            var grace = Math.Max(0, Math.Min(60, graceMinutes));
-            var chargeableMinutes = Math.Max(0d, (returnedAt - dueAt.AddMinutes(grace)).TotalMinutes);
+            var grace = Math.Max(0, Math.Min(3600, graceSeconds));
+            var chargeableMinutes = Math.Max(0d, (returnedAt - dueAt.AddSeconds(grace)).TotalMinutes);
             var billableHours = chargeableMinutes <= 0d ? 0 : (int)Math.Ceiling(chargeableMinutes / 60d);
             return new LateFeeCalculation
             {
                 DueAt = dueAt,
-                GraceMinutes = grace,
+                GraceMinutes = 0,
+                GraceSeconds = grace,
                 ChargeableMinutes = chargeableMinutes,
                 BillableHours = billableHours,
                 HourlyRate = hourlyRate,

@@ -56,7 +56,6 @@
         var dossierActivePill = page.querySelector("[data-dossier-active-pill]");
         var dossierImage = page.querySelector("[data-dossier-image]");
         var dossierLocation = page.querySelector("[data-dossier-location]");
-        var dossierDeposit = page.querySelector("[data-dossier-deposit]");
         var dossierReplacement = page.querySelector("[data-dossier-replacement]");
         var dossierAccessories = page.querySelector("[data-dossier-accessories]");
         var rejectionBox = page.querySelector("[data-aib-rejection-box]");
@@ -344,7 +343,6 @@
             if (dossierHandover) dossierHandover.textContent = ds.handover || "";
             if (dossierReturn) dossierReturn.textContent = ds.return || "";
             if (dossierLocation) dossierLocation.textContent = ds.location || "Not specified";
-            if (dossierDeposit) dossierDeposit.textContent = ds.deposit || "\u20B10.00";
             if (dossierReplacement) dossierReplacement.textContent = ds.replacement || "\u20B10.00";
             if (dossierAccessories) dossierAccessories.textContent = ds.accessories || "None specified";
             if (dossierImage) {

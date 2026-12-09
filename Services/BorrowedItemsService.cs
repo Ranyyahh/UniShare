@@ -127,8 +127,11 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED", "PENDING", "ACTIVE" }) &
                 Builders<BsonDocument>.Filter.Eq("borrowerHandoverConfirmed", true) &
                 Builders<BsonDocument>.Filter.Eq("ownerHandoverConfirmed", true);
+            var actualHours = ReadHours(doc);
+            var endAt = RentalPricing.AddDuration(now, actualHours);
             var update = Builders<BsonDocument>.Update.Set("status", "ONGOING").Set("handoverConfirmed", true)
-                .Set("handoverConfirmedAt", now).Set("handoverAt", now).Set("updatedAt", now);
+                .Set("handoverConfirmedAt", now).Set("handoverAt", now)
+                .Set("startDate", now).Set("endDate", endAt).Set("updatedAt", now);
             if (collection.UpdateOne(eligible, update).ModifiedCount != 1) return;
 
             var itemValue = doc.GetValue("itemId", BsonNull.Value);
@@ -402,10 +405,9 @@ namespace UniShare.Services
             {
                 foreach (var doc in collection.Find(active).ToList())
                 {
-                    var start = ReadDate(doc, "handoverAt") ?? ReadDate(doc, "handoverConfirmedAt") ?? ReadDate(doc, "startDate") ?? ReadDate(doc, "handoverDate");
-                    var graceMinutesValue = doc.GetValue("lateGraceMinutes", 30);
-                    var graceMinutes = graceMinutesValue.IsNumeric ? Math.Max(0, Math.Min(60, graceMinutesValue.ToInt32())) : 30;
-                    if (!start.HasValue || start.Value.AddHours(ReadHours(doc)).AddMinutes(graceMinutes) > now) continue;
+                    var start = ReadDate(doc, "handoverAt") ?? ReadDate(doc, "handoverConfirmedAt");
+                    var graceSeconds = RentalPricing.DefaultGraceSeconds;
+                    if (!start.HasValue || RentalPricing.AddDuration(start.Value, ReadHours(doc)).AddSeconds(graceSeconds) > now) continue;
                     var modified = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")),
                         Builders<BsonDocument>.Update.Set("status", "OVERDUE").Set("overdueAt", now).Set("updatedAt", now)).ModifiedCount == 1;
                     if (modified)
@@ -514,7 +516,7 @@ namespace UniShare.Services
             var ratingOwnerId = ownerValue.IsObjectId ? ownerValue.AsObjectId : parsedOwnerId;
             var ownerRating = !ratingOwnerId.Equals(ObjectId.Empty) ? MarketplaceService.GetOwnerRatingSummary(ratingOwnerId).Item1 : null;
             var start = ReadDate(doc, "startDate") ?? ReadDate(doc, "handoverDate") ?? ReadDate(doc, "handoverAt") ?? DateTime.Now;
-            var end = ReadDate(doc, "endDate") ?? ReadDate(doc, "expectedReturnDate") ?? start.AddHours(ReadHours(doc));
+            var end = ReadDate(doc, "endDate") ?? ReadDate(doc, "expectedReturnDate") ?? RentalPricing.AddDuration(start, ReadHours(doc));
             var actualHandover = ReadDate(doc, "handoverAt") ?? ReadDate(doc, "handoverConfirmedAt");
             var status = Status(doc);
             var borrowerHandoverConfirmed = doc.GetValue("borrowerHandoverConfirmed", doc.GetValue("handoverConfirmed", false)).ToBoolean();
@@ -523,25 +525,31 @@ namespace UniShare.Services
                 (!doc.Contains("borrowerHandoverConfirmed") && !doc.Contains("ownerHandoverConfirmed") &&
                  (doc.GetValue("handoverConfirmed", false).ToBoolean() || new[] { "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED", "COMPLETE", "RETURNED", "DISPUTED" }.Contains(status)));
             var legacyAcceptedPending = status == "PENDING" && (doc.Contains("approvedAt") || doc.Contains("acceptedAt"));
-            var displayStatus = status == "PENDING" || status == "REQUESTED" || status == "ACCEPTED" || status == "APPROVED" ?
-                    (handoverConfirmed ? "Ongoing" : "Pending") :
+            var isAcceptedPendingHandover = !handoverConfirmed && (status == "ACCEPTED" || status == "APPROVED" ||
+                (status == "PENDING" && (doc.Contains("approvedAt") || doc.Contains("acceptedAt"))));
+            var displayStatus = handoverConfirmed && (status == "PENDING" || status == "REQUESTED" || status == "ACCEPTED" || status == "APPROVED") ? "Ongoing" :
+                isAcceptedPendingHandover ? "Accepted" :
+                status == "PENDING" || status == "REQUESTED" ? "Pending" :
                 status == "ACTIVE" || status == "ONGOING" || status == "OVERDUE" ? "Ongoing" :
                 status == "COMPLETE" || status == "COMPLETED" || status == "RETURNED" ? "Completed" :
                 status == "RETURN_REQUESTED" || status == "RETURN PENDING" ? "Return Requested" :
                 status == "CANCELLED" || status == "CANCELED" || status == "EXPIRED" ? "Cancelled" :
                 status == "DECLINED" ? "Declined" : status == "REJECTED" ? "Rejected" : "Disputed";
             var details = item == null ? null : item.RentalDetails;
-            var hours = Math.Max(1, (int)Math.Round((end - start).TotalHours));
+            var docDurationHours = ReadHours(doc);
+            var isThreeMins = docDurationHours == -3 || Math.Abs((end - start).TotalMinutes - 3d) < 0.5d;
+            var hours = isThreeMins ? -3 : Math.Max(1, (int)Math.Round((end - start).TotalHours));
             var disputeAt = ReadDate(doc, "disputedAt");
             var returnedAt = ReadDate(doc, "returnedAt") ?? ReadDate(doc, "actualReturnAt");
             var timerStart = actualHandover ?? start;
-            var dueAt = timerStart.AddHours(hours);
+            var dueAt = RentalPricing.AddDuration(timerStart, hours);
             var timerSnapshot = status == "DISPUTED" ? disputeAt : status == "COMPLETED" || status == "COMPLETE" || status == "RETURNED" ? returnedAt : null;
             var lateMilliseconds = timerSnapshot.HasValue && timerSnapshot.Value > dueAt ? (double?)((timerSnapshot.Value - dueAt).TotalMilliseconds) : null;
             var pausedMilliseconds = status == "DISPUTED" && disputeAt.HasValue ? (double?)Math.Max(0, (dueAt - disputeAt.Value).TotalMilliseconds) : null;
             var price = ReadNumber(doc, "pricePerHour", details != null && details.HourlyRate > 0 ? details.HourlyRate : 0d);
-            var fee = ReadNumber(doc, "estimatedFee", ReadNumber(doc, "rentalFee", ReadNumber(doc, "totalFee", price * hours)));
-            if (price <= 0 && hours > 0) price = fee / hours;
+            var effectiveHours = hours == -3 ? (3d / 60d) : hours;
+            var fee = ReadNumber(doc, "estimatedFee", ReadNumber(doc, "rentalFee", ReadNumber(doc, "totalFee", price * effectiveHours)));
+            if (price <= 0 && effectiveHours > 0) price = fee / effectiveHours;
             var borrowerName = doc.GetValue("borrowerName", "").ToString();
             var borrowerIdValue = doc.GetValue("borrowerId", doc.GetValue("renterId", BsonNull.Value));
             ObjectId parsedBorrowerId;
@@ -657,8 +665,10 @@ namespace UniShare.Services
         private static int ReadHours(BsonDocument doc)
         {
             var n = ReadNumber(doc, "durationHours", ReadNumber(doc, "hours", 0));
+            if ((int)n == -3) return -3;
             if (n > 0) return (int)Math.Ceiling(n);
             var text = doc.GetValue("duration", "").ToString();
+            if (text.IndexOf("3 min", StringComparison.OrdinalIgnoreCase) >= 0) return -3;
             int parsed; return int.TryParse(new string(text.TakeWhile(char.IsDigit).ToArray()), out parsed) && parsed > 0 ? parsed : 2;
         }
         private static int? ReadNullableInt(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (int?)v.ToInt32() : null; }

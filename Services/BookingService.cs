@@ -61,7 +61,7 @@ namespace UniShare.Services
                 { "_id", ObjectId.GenerateNewId() }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
                 { "itemId", item.Id }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
                 { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours == -3 ? "3 mins" : durationHours + " hours" },
-                { "estimatedFee", RentalPricing.CalculateRentalFee(rate, durationHours) }, { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 30 },
+                { "estimatedFee", RentalPricing.CalculateRentalFee(rate, durationHours) }, { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 0 }, { "lateGraceSeconds", RentalPricing.DefaultGraceSeconds },
                 { "createdAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
             };
             var payment = new BsonDocument {

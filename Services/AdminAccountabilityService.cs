@@ -443,17 +443,13 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "CONFIRMED" })).Limit(1).Any();
         }
 
-        public static bool CanReportNoShow(BsonDocument booking)
+        public static bool CanReportNoShow(BsonDocument booking, ObjectId? actingUserId = null)
         {
             if (booking == null || Bool(booking, "handoverConfirmed")) return false;
             var status = ReadString(booking, "status").Trim().ToUpperInvariant();
             var isAccepted = status == "ACCEPTED" || status == "APPROVED" ||
                              (status == "PENDING" && (booking.Contains("acceptedAt") || booking.Contains("approvedAt")));
             if (!isAccepted) return false;
-            var schedule = ReadDate(booking, "handoverDate", ReadDate(booking, "startDate", DateTime.MaxValue));
-            if (schedule == DateTime.MaxValue) return false;
-            var grace = Math.Max(0, Math.Min(60, ReadNullableInt(booking, "lateGraceMinutes") ?? 30));
-            if (schedule.AddMinutes(grace) > DateTime.UtcNow) return false;
             return !HasOpenNoShowReport(booking);
         }
 
@@ -468,7 +464,7 @@ namespace UniShare.Services
             if (!ownerId.HasValue || !borrowerId.HasValue) return false;
             var reporterIsOwner = reporterId == ownerId.Value;
             if (!reporterIsOwner && reporterId != borrowerId.Value) return false;
-            if (!CanReportNoShow(booking)) return false;
+            if (!CanReportNoShow(booking, reporterId)) return false;
 
             var now = DateTime.UtcNow;
             var incidentId = ObjectId.GenerateNewId();

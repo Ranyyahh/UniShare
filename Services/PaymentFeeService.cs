@@ -223,17 +223,18 @@ namespace UniShare.Services
             if (!idValue.IsObjectId) return;
             var bookingId = idValue.AsObjectId;
             var scheduledStart = Date(booking, "handoverAt", Date(booking, "startDate", DateTime.UtcNow));
-            var durationHours = Math.Max(1, Number(booking, "durationHours", 1));
-            var graceMinutes = Math.Max(0, Math.Min(60, Number(booking, "lateGraceMinutes", 30)));
+            var rawDuration = Number(booking, "durationHours", 1);
+            var durationHours = rawDuration == -3 ? -3 : Math.Max(1, rawDuration);
+            var graceSeconds = RentalPricing.DefaultGraceSeconds;
             var itemValue = booking.GetValue("itemId", BsonNull.Value);
             var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault() : null;
             var hourlyRate = RentalPricing.GetHourlyRate(item == null ? null : item.RentalDetails);
-            var assessment = RentalPricing.CalculateLateFee(hourlyRate, scheduledStart, durationHours, graceMinutes, returnedAt);
+            var assessment = RentalPricing.CalculateLateFee(hourlyRate, scheduledStart, durationHours, graceSeconds, returnedAt);
             var now = DateTime.UtcNow;
             MongoDatabase.LateFees.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
                 Builders<BsonDocument>.Update.SetOnInsert("bookingId", bookingId).SetOnInsert("ownerId", booking.GetValue("ownerId", BsonNull.Value))
                     .SetOnInsert("borrowerId", booking.GetValue("borrowerId", BsonNull.Value)).SetOnInsert("dueAt", assessment.DueAt)
-                    .SetOnInsert("returnedAt", returnedAt).SetOnInsert("graceMinutes", assessment.GraceMinutes)
+                    .SetOnInsert("returnedAt", returnedAt).SetOnInsert("graceMinutes", 0).SetOnInsert("graceSeconds", assessment.GraceSeconds)
                     .SetOnInsert("chargeableMinutes", assessment.ChargeableMinutes).SetOnInsert("billableHours", assessment.BillableHours)
                     .SetOnInsert("hourlyRate", assessment.HourlyRate).SetOnInsert("amount", assessment.Amount).SetOnInsert("status", "ESTIMATED")
                     .SetOnInsert("createdAt", now).Set("updatedAt", now), new UpdateOptions { IsUpsert = true });
