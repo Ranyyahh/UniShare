@@ -117,7 +117,7 @@
                     @Html.ValidationMessageFor(x => x.Section, "", new { @class = "field-error" })
                 </div>
                 <div class="input-wrap">
-                    @Html.TextBoxFor(x => x.Section, new { placeholder = "SBIT-3D", pattern = @"[A-Za-z]{2,8}-\d[A-Za-z]", maxlength = "11", required = "required", title = "Use the format SBIT-3D" })
+                    @Html.TextBoxFor(x => x.Section, new { placeholder = "BSIT-1D", pattern = @"[A-Za-z]{2,8}-\d[A-Za-z]", maxlength = "11", required = "required", title = "Use the format BSIT-1D" })
                 </div>
             </div>
         </div>
@@ -158,15 +158,28 @@
             </div>
         </div>
 
-        <div class="field-group verification-field">
-            <div class="label-row">
-                <label for="StudentDocument">Verification Document: Student ID OR Certificate of Registration (COR)</label>
-                @Html.ValidationMessageFor(x => x.StudentDocument, "", new { @class = "field-error" })
+        <div class="field-row verification-field">
+            <div class="field-group">
+                <div class="label-row">
+                    <label for="SchoolIdDocument">QCU Student ID</label>
+                    @Html.ValidationMessageFor(x => x.SchoolIdDocument, "", new { @class = "field-error" })
+                </div>
+                <div class="upload-control">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v10l3-3 1.4 1.4-5.4 5.4-5.4-5.4L8 11l3 3V4a1 1 0 0 1 1-1ZM4 19h16v2H4v-2Z"/></svg>
+                    <span data-file-name data-default-label="Upload QCU Student ID (JPG, PNG, or PDF; max 8 MB)">Upload QCU Student ID (JPG, PNG, or PDF; max 8 MB)</span>
+                    @Html.TextBoxFor(x => x.SchoolIdDocument, new { type = "file", accept = ".jpg,.jpeg,.png,.pdf", required = "required", data_file_input = "true" })
+                </div>
             </div>
-            <div class="upload-control">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v10l3-3 1.4 1.4-5.4 5.4-5.4-5.4L8 11l3 3V4a1 1 0 0 1 1-1ZM4 19h16v2H4v-2Z"/></svg>
-                <span data-file-name>Upload School ID OR Registration Form (JPG, PNG, or PDF; max 8 MB)</span>
-                @Html.TextBoxFor(x => x.StudentDocument, new { type = "file", accept = ".jpg,.jpeg,.png,.pdf", required = "required", data_file_input = "true" })
+            <div class="field-group">
+                <div class="label-row">
+                    <label for="RegistrationFormDocument">Certificate of Registration (COR)</label>
+                    @Html.ValidationMessageFor(x => x.RegistrationFormDocument, "", new { @class = "field-error" })
+                </div>
+                <div class="upload-control">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v10l3-3 1.4 1.4-5.4 5.4-5.4-5.4L8 11l3 3V4a1 1 0 0 1 1-1ZM4 19h16v2H4v-2Z"/></svg>
+                    <span data-file-name data-default-label="Upload Registration Form / COR (JPG, PNG, or PDF; max 8 MB)">Upload Registration Form / COR (JPG, PNG, or PDF; max 8 MB)</span>
+                    @Html.TextBoxFor(x => x.RegistrationFormDocument, new { type = "file", accept = ".jpg,.jpeg,.png,.pdf", required = "required", data_file_input = "true" })
+                </div>
             </div>
         </div>
 
@@ -182,8 +195,6 @@
 @section pageScripts {
     <script>
         (function () {
-            var fileInput = document.querySelector('[data-file-input="true"]');
-            var fileNameSpan = document.querySelector('[data-file-name]');
             var phoneInput = document.getElementById('Phone');
             if (phoneInput) {
                 var normalizePhone = function (raw) {
@@ -238,21 +249,77 @@
                     this.value = normalizePhone(this.value);
                 });
             }
+            var programSelect = document.getElementById('Program');
             var sectionInput = document.getElementById('Section');
             if (sectionInput) {
-                sectionInput.addEventListener('input', function () {
-                    var clean = this.value.toUpperCase().replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/^[^A-Z]+/, '');
-                    var match = clean.match(/^([A-Z]{2,8})(-?)([0-9])([A-Z]?)/);
-                    if (match) {
-                        this.value = match[1] + '-' + match[3] + match[4];
-                    } else {
+                var getCoursePrefix = function () {
+                    var course = programSelect ? (programSelect.value || '').trim().toUpperCase() : '';
+                    return course ? course + '-' : '';
+                };
+
+                var formatSectionWithCourse = function (raw, prefix) {
+                    if (!prefix) {
+                        var clean = (raw || '').toUpperCase().replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '').replace(/^[^A-Z]+/, '');
+                        var match = clean.match(/^([A-Z]{2,8})(-?)([0-9])([A-Z]?)/);
+                        if (match) {
+                            return match[1] + '-' + match[3] + match[4];
+                        }
                         var prefixMatch = clean.match(/^([A-Z]{1,8})(-?)/);
                         if (prefixMatch) {
-                            this.value = prefixMatch[1].length >= 2 ? prefixMatch[1] + prefixMatch[2] : prefixMatch[1];
-                        } else {
-                            this.value = '';
+                            return prefixMatch[1].length >= 2 ? prefixMatch[1] + prefixMatch[2] : prefixMatch[1];
                         }
+                        return '';
                     }
+
+                    var upper = (raw || '').toUpperCase();
+                    var tail = upper.indexOf(prefix) === 0 ? upper.slice(prefix.length) : upper;
+                    var suffixMatch = tail.replace(/[^A-Z0-9]/g, '').match(/([0-9])([A-Z]?)/);
+                    return prefix + (suffixMatch ? suffixMatch[1] + suffixMatch[2] : '');
+                };
+
+                if (programSelect) {
+                    if (programSelect.value) {
+                        sectionInput.value = formatSectionWithCourse(sectionInput.value, getCoursePrefix());
+                    }
+                    programSelect.addEventListener('change', function () {
+                        var prefix = getCoursePrefix();
+                        if (!prefix) {
+                            sectionInput.value = '';
+                            return;
+                        }
+                        var existingTail = (sectionInput.value || '').toUpperCase().match(/-([0-9][A-Z]?)$/);
+                        sectionInput.value = prefix + (existingTail ? existingTail[1] : '');
+                    });
+                }
+
+                sectionInput.addEventListener('keydown', function (e) {
+                    var prefix = getCoursePrefix();
+                    if (!prefix) return;
+                    var start = this.selectionStart || 0;
+                    var end = this.selectionEnd || 0;
+                    if (e.key === 'Backspace' && start <= prefix.length && end <= prefix.length) {
+                        e.preventDefault();
+                    } else if (e.key === 'Delete' && start < prefix.length && start === end) {
+                        e.preventDefault();
+                    }
+                });
+
+                sectionInput.addEventListener('focus', function () {
+                    var prefix = getCoursePrefix();
+                    if (!prefix) return;
+                    if (this.value.toUpperCase().indexOf(prefix) !== 0) {
+                        this.value = formatSectionWithCourse(this.value, prefix);
+                    }
+                    var val = this.value;
+                    if ((this.selectionStart || 0) < prefix.length && this.selectionStart === this.selectionEnd) {
+                        setTimeout(function () {
+                            sectionInput.setSelectionRange(val.length, val.length);
+                        }, 0);
+                    }
+                });
+
+                sectionInput.addEventListener('input', function () {
+                    this.value = formatSectionWithCourse(this.value, getCoursePrefix());
                 });
             }
             var studentIdInput = document.getElementById('StudentIdNumber');
@@ -263,15 +330,19 @@
                 });
             }
 
-            if (fileInput && fileNameSpan) {
-                fileInput.addEventListener('change', function () {
+            document.querySelectorAll('[data-file-input="true"]').forEach(function (input) {
+                var control = input.closest('.upload-control');
+                var nameSpan = control ? control.querySelector('[data-file-name]') : null;
+                if (!nameSpan) return;
+                var defaultText = nameSpan.getAttribute('data-default-label') || nameSpan.textContent;
+                input.addEventListener('change', function () {
                     if (this.files && this.files.length > 0) {
-                        fileNameSpan.textContent = this.files[0].name;
+                        nameSpan.textContent = this.files[0].name;
                     } else {
-                        fileNameSpan.textContent = "Upload School ID OR Registration Form (JPG, PNG, or PDF; max 8 MB)";
+                        nameSpan.textContent = defaultText;
                     }
                 });
-            }
+            });
 
             document.querySelectorAll('[data-password-toggle]').forEach(function (button) {
                 button.addEventListener('click', function () {

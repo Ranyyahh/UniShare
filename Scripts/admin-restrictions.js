@@ -20,6 +20,13 @@
     var issueDays = document.getElementById('arIssueDays');
 
     var activeTypeTab = 'all';
+    var pager = window.UniShareAdminPagination
+        ? window.UniShareAdminPagination.create({
+            footer: document.getElementById('arPaginationFooter'),
+            noun: { singular: 'record', plural: 'records' },
+            pageSize: 8
+        })
+        : null;
 
     function syncTabs(key) {
         activeTypeTab = (key || 'all').toLowerCase();
@@ -28,11 +35,12 @@
         });
     }
 
-    function applyFilters() {
+    function applyFilters(resetPage) {
+        if (resetPage !== false && pager) pager.resetPage();
         var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
         var stFilter = (statusSelect ? statusSelect.value : '').trim().toUpperCase();
-        var rows = root.querySelectorAll('tr.ar-row');
-        var visible = 0;
+        var rows = Array.prototype.slice.call(root.querySelectorAll('tr.ar-row'));
+        var matched = [];
 
         rows.forEach(function (row) {
             var type = (row.getAttribute('data-type') || '').toUpperCase();
@@ -52,12 +60,18 @@
             var qMatch = !q || keywords.indexOf(q) !== -1;
 
             if (tabMatch && stMatch && qMatch) {
-                row.style.display = '';
-                visible++;
-            } else {
-                row.style.display = 'none';
+                matched.push(row);
             }
         });
+
+        var visible = matched.length;
+        if (pager) {
+            pager.apply(rows, matched);
+        } else {
+            rows.forEach(function (row) {
+                row.style.display = matched.indexOf(row) !== -1 ? '' : 'none';
+            });
+        }
 
         if (noMatchRow) noMatchRow.style.display = (rows.length > 0 && visible === 0) ? '' : 'none';
         if (recordCount) recordCount.textContent = visible + (visible === 1 ? ' Record' : ' Records');
@@ -121,4 +135,6 @@
             applyFilters();
         });
     }
+
+    applyFilters(true);
 }());

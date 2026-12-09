@@ -493,3 +493,56 @@ body.admin-layout .site-main--admin .verification-filters {
         justify-self: stretch;
     }
 }
+
+/* Shared Admin Table Pagination Footer */
+body.admin-layout .site-main--admin .admin-table-footer {
+    padding: 14px 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(11, 17, 32, 0.35);
+    color: #94A3B8;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+body.admin-layout .site-main--admin .admin-pagination__controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+body.admin-layout .site-main--admin .admin-page-btn {
+    min-height: 34px;
+    min-width: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(51, 65, 85, 0.85);
+    background: #1E293B;
+    color: #CBD5E1;
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+body.admin-layout .site-main--admin .admin-page-btn:hover:not(:disabled) {
+    border-color: rgba(59, 130, 246, 0.55);
+    background: rgba(59, 130, 246, 0.16);
+    color: #FFFFFF;
+}
+
+body.admin-layout .site-main--admin .admin-page-btn.is-active {
+    border-color: rgba(59, 130, 246, 0.75);
+    background: #3B82F6;
+    color: #FFFFFF;
+}
+
+body.admin-layout .site-main--admin .admin-page-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}

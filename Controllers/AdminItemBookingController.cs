@@ -30,7 +30,8 @@ namespace UniShare.Controllers
                     var location = item.Location ?? new ItemLocationDocument();
                     var submitted = item.CreatedAt == default(DateTime) ? "" :
                         item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
-                    var unitHours = details.PricingUnitHours > 0 ? details.PricingUnitHours : 24;
+                    var unitHours = (details.PricingUnitHours == -3 || details.PricingUnitHours > 0) ? details.PricingUnitHours : 24;
+                    var unitLabel = unitHours == -3 ? "3 mins" : unitHours + " hrs";
                     var rate = (decimal)RentalPricing.GetHourlyRate(details);
                     return new
                     {
@@ -41,7 +42,7 @@ namespace UniShare.Controllers
                         status = (item.ApprovalStatus ?? "PENDING").ToLowerInvariant(),
                         active = string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
                                  string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ? "active" : "inactive",
-                        price = "\u20B1" + rate.ToString("0.##", CultureInfo.InvariantCulture) + " / " + unitHours + " hrs",
+                        price = "\u20B1" + rate.ToString("0.##", CultureInfo.InvariantCulture) + " / " + unitLabel,
                         deposit = "\u20B1" + ((decimal)details.SecurityDeposit).ToString("N2", CultureInfo.InvariantCulture),
                         replacementValue = "\u20B1" + ((decimal)details.ReplacementValue).ToString("N2", CultureInfo.InvariantCulture),
                         accessories = item.Accessories ?? "None specified",

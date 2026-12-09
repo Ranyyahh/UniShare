@@ -303,6 +303,7 @@
     <Content Include="Scripts\admin-noshow.js" />
     <Content Include="Scripts\admin-ratings.js" />
     <Content Include="Scripts\admin-restrictions.js" />
+    <Content Include="Scripts\admin-table-pagination.js" />
     <Content Include="Scripts\admin-usermanagement.js" />
     <Content Include="Scripts\admin-reports-analytics.js" />
     <Content Include="Scripts\admin-item-booking.js" />

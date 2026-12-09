@@ -83,15 +83,30 @@ $(document).ready(function () {
         }
     });
 
-    // 3. Client-Side Filtering (Search Input & Dropdowns)
-    function filterRecords() {
+    // 3. Client-Side Filtering & Pagination (Search Input & Dropdowns)
+    var pager = window.UniShareAdminPagination
+        ? window.UniShareAdminPagination.create({
+            footer: document.getElementById("txnPaginationFooter"),
+            noun: { singular: "transaction", plural: "transactions" },
+            pageSize: 8,
+            onPageChange: function () {
+                $(".clickable-row").removeClass("selected");
+            }
+        })
+        : null;
+
+    function filterRecords(resetPage) {
+        if (resetPage !== false && pager) pager.resetPage();
         var searchTerm = ($("#txnSearchInput").val() || "").toLowerCase().trim();
         var selectedMethod = ($("#txnMethodSelect").val() || "").toLowerCase().trim();
         var selectedStatus = ($("#txnStatusSelect").val() || "").toLowerCase().trim();
         var selectedDateRange = ($("#txnDateRangeSelect").val() || "").toLowerCase().trim();
 
-        $("#txnRecordsTable tbody tr.clickable-row").each(function () {
-            var $row = $(this);
+        var allRows = $("#txnRecordsTable tbody tr.clickable-row").toArray();
+        var matchedRows = [];
+
+        allRows.forEach(function (el) {
+            var $row = $(el);
             var searchData = ($row.data("search") || "").toLowerCase();
             var rowText = $row.text().toLowerCase();
             var rowMethod = ($row.data("method") || "").toLowerCase();
@@ -112,12 +127,21 @@ $(document).ready(function () {
             }
 
             if (matchesSearch && matchesMethod && matchesStatus && matchesDate) {
-                $row.show();
+                matchedRows.push(el);
             } else {
-                $row.hide();
                 $row.removeClass("selected");
             }
         });
+
+        if (pager) {
+            pager.apply(allRows, matchedRows);
+        } else {
+            allRows.forEach(function (el) {
+                el.style.display = matchedRows.indexOf(el) !== -1 ? "" : "none";
+            });
+        }
+
+        $("#txnNoMatchesRow").toggle(allRows.length > 0 && matchedRows.length === 0);
     }
 
     $("#txnSearchInput").on("input keyup", function () {
@@ -159,7 +183,9 @@ $(document).ready(function () {
     // Export Visible Ledger CSV
     $("#txnExportCsvBtn").on("click", function () {
         var lines = ["TransactionRef,Date,BookingRef,Item,Borrower,Owner,BaseFee,LateFee,TotalAmount,Method,Status"];
-        $("#txnRecordsTable tbody tr.clickable-row:visible").each(function () {
+        $("#txnRecordsTable tbody tr.clickable-row").filter(function () {
+            return $(this).attr("data-filtered-match") !== "false";
+        }).each(function () {
             var $r = $(this);
             var fields = [
                 $r.attr("data-short-pay") || "",
@@ -188,4 +214,6 @@ $(document).ready(function () {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
     });
+
+    filterRecords(true);
 });

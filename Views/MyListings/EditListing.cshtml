@@ -7,7 +7,7 @@
     var inputCls = "w-full rounded-lg border border-[#334155] bg-[#0f172a] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-brand focus:ring-brand transition";
     var errCls = "mt-1 block text-xs text-red-400 font-medium";
     var days = new[] { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
-    var units = new[] { 1, 2, 3, 4, 6, 8, 12, 24 }.Select(h => new { V = h, T = h + (h == 1 ? " hour" : " hours") }).ToArray();
+    var units = new[] { new { V = -3, T = "3 mins" } }.Concat(new[] { 1, 2, 3, 4, 6, 8, 12, 24 }.Select(h => new { V = h, T = h + (h == 1 ? " hour" : " hours") })).ToArray();
     var conditions = new[]
     {
         new { V = ConditionGrade.LikeNew,  Title = "Like New",  Desc = "No visible wear; works as expected." },

@@ -59,7 +59,7 @@
                     <div class="text-right shrink-0">
                         <p>
                             <span class="text-xl font-bold text-brand-300">&#8369;@Model.Price.ToString("0.##")</span>
-                            <span class="text-xs text-slate-400">/ @Model.PerHours hrs</span>
+                            <span class="text-xs text-slate-400">/ @(Model.PerHours == -3 ? "3 mins" : Model.PerHours + " hrs")</span>
                         </p>
                         @if (Model.WholeDayPrice.HasValue)
                         {

@@ -20,6 +20,13 @@
     var modalSubmitBtn = document.getElementById('rrModSubmitBtn');
 
     var activeTab = root.getAttribute('data-initial-tab') || 'all';
+    var pager = window.UniShareAdminPagination
+        ? window.UniShareAdminPagination.create({
+            footer: document.getElementById('rrPaginationFooter'),
+            noun: { singular: 'review', plural: 'reviews' },
+            pageSize: 8
+        })
+        : null;
 
     function syncTabs(tabKey) {
         activeTab = (tabKey || 'all').toLowerCase();
@@ -28,11 +35,12 @@
         });
     }
 
-    function applyFilters() {
+    function applyFilters(resetPage) {
+        if (resetPage !== false && pager) pager.resetPage();
         var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
         var starFilter = (ratingSelect ? ratingSelect.value : '').trim();
-        var rows = root.querySelectorAll('tr.rr-row');
-        var visible = 0;
+        var rows = Array.prototype.slice.call(root.querySelectorAll('tr.rr-row'));
+        var matched = [];
 
         rows.forEach(function (row) {
             var st = (row.getAttribute('data-status') || '').toLowerCase();
@@ -49,12 +57,18 @@
             var qMatch = !q || keywords.indexOf(q) !== -1;
 
             if (tabMatch && starMatch && qMatch) {
-                row.style.display = '';
-                visible++;
-            } else {
-                row.style.display = 'none';
+                matched.push(row);
             }
         });
+
+        var visible = matched.length;
+        if (pager) {
+            pager.apply(rows, matched);
+        } else {
+            rows.forEach(function (row) {
+                row.style.display = matched.indexOf(row) !== -1 ? '' : 'none';
+            });
+        }
 
         if (noMatchRow) noMatchRow.style.display = (rows.length > 0 && visible === 0) ? '' : 'none';
         if (recordCount) recordCount.textContent = visible + (visible === 1 ? ' Review' : ' Reviews');

@@ -179,14 +179,23 @@ $(document).ready(function () {
         });
     }
 
+    var pager = window.UniShareAdminPagination
+        ? window.UniShareAdminPagination.create({
+            footer: document.getElementById("dmPaginationFooter"),
+            noun: { singular: "dispute", plural: "disputes" },
+            pageSize: 8
+        })
+        : null;
+
     function filterTable() {
         var keyword = ($("#searchBox").val() || "").toString().toLowerCase().trim();
         var selectedStatus = ($("#statusFilter").val() || "").toString().toLowerCase().trim();
         var selectedPriority = ($("#priorityFilter").val() || "").toString().toLowerCase().trim();
-        var matchCount = 0;
+        var allRows = $("#disputeTable tbody tr.clickable-row").toArray();
+        var matchedRows = [];
 
-        $(".clickable-row").each(function () {
-            var $row = $(this);
+        allRows.forEach(function (el) {
+            var $row = $(el);
             var rowKeywords = ($row.data("keywords") || "").toString().toLowerCase();
             var rowStatus = ($row.data("status") || "").toString().toLowerCase();
             var rowPriority = ($row.data("priority") || "").toString().toLowerCase();
@@ -197,14 +206,20 @@ $(document).ready(function () {
             var matchesPriority = !selectedPriority || rowPriority === selectedPriority;
 
             if (matchesKeyword && matchesStatus && matchesPriority) {
-                $row.show();
-                matchCount++;
-            } else {
-                $row.hide();
+                matchedRows.push(el);
             }
         });
 
-        $("#dmNoMatchesRow").toggle($(".clickable-row").length > 0 && matchCount === 0);
+        var matchCount = matchedRows.length;
+        if (pager) {
+            pager.apply(allRows, matchedRows);
+        } else {
+            allRows.forEach(function (el) {
+                el.style.display = matchedRows.indexOf(el) !== -1 ? "" : "none";
+            });
+        }
+
+        $("#dmNoMatchesRow").toggle(allRows.length > 0 && matchCount === 0);
 
         var $recordBadge = $("#recordCount");
         if ($recordBadge.length) {
@@ -212,20 +227,25 @@ $(document).ready(function () {
         }
     }
 
+    function applyFiltersResetPage() {
+        if (pager) pager.resetPage();
+        filterTable();
+    }
+
     $(document).on("click", "[data-dm-tab], [data-dm-tab-target]", function () {
         var target = $(this).attr("data-dm-tab");
         if (target === undefined) target = $(this).attr("data-dm-tab-target") || "";
         $("#statusFilter").val(target);
         syncActiveTab(target);
-        filterTable();
+        applyFiltersResetPage();
     });
 
-    $("#searchBox").on("keyup input", filterTable);
+    $("#searchBox").on("keyup input", applyFiltersResetPage);
     $("#statusFilter").on("change", function () {
         syncActiveTab($(this).val());
-        filterTable();
+        applyFiltersResetPage();
     });
-    $("#priorityFilter").on("change", filterTable);
+    $("#priorityFilter").on("change", applyFiltersResetPage);
 
     $("#btnReset").on("click", function (e) {
         e.preventDefault();
@@ -233,6 +253,8 @@ $(document).ready(function () {
         $("#statusFilter").val("");
         $("#priorityFilter").val("");
         syncActiveTab("");
-        filterTable();
+        applyFiltersResetPage();
     });
+
+    filterTable();
 });

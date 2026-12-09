@@ -215,7 +215,7 @@
         }
 
         // Filters & Pagination
-        var currentPage = 1, pageSize = 10;
+        var currentPage = 1, pageSize = 8;
         var prevBtn = document.getElementById("aibPrevPage");
         var nextBtn = document.getElementById("aibNextPage");
         var pageLabel = document.getElementById("aibPageLabel");

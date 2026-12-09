@@ -13,6 +13,13 @@
     var overlay = document.getElementById('nsDrawerOverlay');
     var drawer = document.getElementById('nsDrawerPanel');
     var activeStatusFilter = '';
+    var pager = window.UniShareAdminPagination
+        ? window.UniShareAdminPagination.create({
+            footer: document.getElementById('nsPaginationFooter'),
+            noun: { singular: 'report', plural: 'reports' },
+            pageSize: 8
+        })
+        : null;
 
     function esc(str) {
         var d = document.createElement('div');
@@ -27,12 +34,13 @@
         });
     }
 
-    function applyFilters() {
+    function applyFilters(resetPage) {
+        if (resetPage !== false && pager) pager.resetPage();
         var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
         var role = (roleSelect ? roleSelect.value : '').trim().toUpperCase();
-        var visible = 0;
+        var rows = Array.prototype.slice.call(root.querySelectorAll('tr.ns-row'));
+        var matched = [];
 
-        var rows = root.querySelectorAll('tr.ns-row');
         rows.forEach(function (row) {
             var st = (row.getAttribute('data-status') || '').toUpperCase();
             var subjectRole = (row.getAttribute('data-subject-role') || '').toUpperCase();
@@ -43,12 +51,18 @@
             var matchSearch = !q || keywords.indexOf(q) !== -1;
 
             if (matchStatus && matchRole && matchSearch) {
-                row.style.display = '';
-                visible++;
-            } else {
-                row.style.display = 'none';
+                matched.push(row);
             }
         });
+
+        var visible = matched.length;
+        if (pager) {
+            pager.apply(rows, matched);
+        } else {
+            rows.forEach(function (row) {
+                row.style.display = matched.indexOf(row) !== -1 ? '' : 'none';
+            });
+        }
 
         if (noMatchRow) {
             noMatchRow.style.display = (rows.length > 0 && visible === 0) ? '' : 'none';
@@ -239,4 +253,6 @@
             closeDrawer();
         }
     });
+
+    applyFilters(true);
 }());

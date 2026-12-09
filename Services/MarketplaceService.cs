@@ -138,10 +138,11 @@ namespace UniShare.Services
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var location = item.Location ?? new ItemLocationDocument();
             var unitHours = details.PricingUnitHours;
-            var price = unitHours > 0 && details.HourlyRate > 0
-                ? (decimal)details.HourlyRate * unitHours
+            if (unitHours == 0 || (unitHours < 0 && unitHours != -3)) unitHours = 24;
+            var unitSpan = unitHours == -3 ? (3d / 60d) : unitHours;
+            var price = details.HourlyRate > 0
+                ? (decimal)(details.HourlyRate * unitSpan)
                 : (decimal)(details.PricePerDay > 0 ? details.PricePerDay : details.DailyRate);
-            if (unitHours <= 0) unitHours = 24;
             var category = ItemCategoryCatalog.Normalize(item.Category);
             var categoryId = CategoryId(category);
             var status = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase)
