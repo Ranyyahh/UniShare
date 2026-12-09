@@ -83,7 +83,16 @@
                                     </div>
                                 </td>
                                 <td>@item.CategoryLabel</td>
-                                <td class="my-listings-price">&#8369;@((item.Price / Math.Max(1, item.PerHours)).ToString("0")) <small>/hr</small></td>
+                                <td class="my-listings-price">
+                                    @if (item.PerHours == -3)
+                                    {
+                                        @:&#8369;@item.Price.ToString("0.##") <small>/3 mins</small>
+                                    }
+                                    else
+                                    {
+                                        @:&#8369;@((item.Price / Math.Max(1, item.PerHours)).ToString("0")) <small>/hr</small>
+                                    }
+                                </td>
                                 <td>@(item.CreatedAt == default(DateTime) ? "-" : item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy"))</td>
                                 <td>
                                     <div class="my-listings-status-stack">

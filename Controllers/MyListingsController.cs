@@ -207,8 +207,9 @@ namespace UniShare.Controllers
 
             var now = DateTime.UtcNow;
             var rate = model.Price.GetValueOrDefault();
-            var unitHours = model.PricingUnitHours > 0 ? model.PricingUnitHours : 4;
-            var dailyRate = model.EnableFullDayBundle ? rate * 2 : rate * 24 / unitHours;
+            var unitHours = NormalizePricingUnit(model.PricingUnitHours);
+            var unitSpan = GetUnitDurationHours(unitHours);
+            var dailyRate = model.EnableFullDayBundle ? rate * 2 : rate * 24 / unitSpan;
             var item = new ItemDocument
             {
                 Id = ObjectId.GenerateNewId(),
@@ -228,7 +229,7 @@ namespace UniShare.Controllers
                 {
                     PricePerDay = (double)dailyRate,
                     DailyRate = (double)dailyRate,
-                    HourlyRate = (double)(rate / unitHours),
+                    HourlyRate = (double)(rate / unitSpan),
                     PricingUnitHours = unitHours,
                     SecurityDeposit = (double)model.SecurityDeposit.GetValueOrDefault(),
                     ReplacementValue = (double)model.ReplacementValue.GetValueOrDefault(),
@@ -368,8 +369,9 @@ namespace UniShare.Controllers
             }
             var newPhotos = retainedPhotos.Concat(addedPhotos).ToList();
             var price = model.Price.GetValueOrDefault();
-            var unitHours = model.PricingUnitHours > 0 ? model.PricingUnitHours : 4;
-            var dailyRate = model.EnableFullDayBundle ? price * 2 : price * 24 / unitHours;
+            var unitHours = NormalizePricingUnit(model.PricingUnitHours);
+            var unitSpan = GetUnitDurationHours(unitHours);
+            var dailyRate = model.EnableFullDayBundle ? price * 2 : price * 24 / unitSpan;
             var requiresReview = string.Equals(existing.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase) ||
                 (string.Equals(existing.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
                  HasImportantChanges(existing, model, category.Name, newPhotos, price, unitHours, dailyRate));
@@ -386,7 +388,7 @@ namespace UniShare.Controllers
                 .Set(x => x.RentalDetails, new ItemRentalDetailsDocument
                 {
                     PricePerDay = (double)dailyRate, DailyRate = (double)dailyRate,
-                    HourlyRate = (double)(price / unitHours), PricingUnitHours = unitHours,
+                    HourlyRate = (double)(price / unitSpan), PricingUnitHours = unitHours,
                     SecurityDeposit = (double)model.SecurityDeposit.GetValueOrDefault(),
                     ReplacementValue = (double)model.ReplacementValue.GetValueOrDefault(),
                     MinimumRentalDays = 1, MaximumRentalDays = 7,
@@ -573,13 +575,29 @@ namespace UniShare.Controllers
                     ? document.Location.HandoverLocation : NormalizeCampus(document.Location != null ? document.Location.Campus : null),
                 Status = item.Status,
                 CoverImageUrl = item.ImageUrl,
-                PriceSummary = $"\u20B1{item.Price:0.##} / {item.PerHours} hrs ({(fullDay ? "\u20B1" + (item.Price * 2).ToString("0.##") + " whole day" : item.PriceNote)})",
+                PriceSummary = $"\u20B1{item.Price:0.##} / {FormatUnitLabel(item.PerHours)} ({(fullDay ? "\u20B1" + (item.Price * 2).ToString("0.##") + " whole day" : item.PriceNote)})",
                 ExistingPhotos = (document.Photos ?? new List<string>()).Select((photo, index) => new ListingPhotoViewModel
                 {
                     Id = index + 1, Url = MarketplaceService.ToImageUrl(photo),
                     Label = index == 0 ? "Cover Photo" : "Photo " + (index + 1), Caption = "Listing photo"
                 }).ToList()
             };
+        }
+
+        private static int NormalizePricingUnit(int unitHours)
+        {
+            return (unitHours == -3 || unitHours > 0) ? unitHours : 4;
+        }
+
+        private static decimal GetUnitDurationHours(int unitHours)
+        {
+            return unitHours == -3 ? (3m / 60m) : Math.Max(1, unitHours);
+        }
+
+        private static string FormatUnitLabel(int unitHours)
+        {
+            if (unitHours == -3) return "3 mins";
+            return unitHours == 1 ? "1 hr" : unitHours + " hrs";
         }
 
         private List<string> SavePhotos(IEnumerable<HttpPostedFileBase> files)

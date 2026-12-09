@@ -7,7 +7,7 @@
     var colors = ['#3B82F6', '#06B6D4', '#10B981', '#F59E0B', '#F43F5E'];
     var ns = 'http://www.w3.org/2000/svg';
     var requestNumber = 0;
-    var pageSize = 5;
+    var pageSize = 8;
     var tablePages = {};
     var cardReports = {
         totalRentals: 'rentals', totalBookings: 'bookings', totalPayments: 'payments',

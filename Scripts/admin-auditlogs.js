@@ -17,15 +17,23 @@
     var modalSub = document.getElementById('alInspectSub');
     var modalPre = document.getElementById('alInspectJson');
     var copyJsonBtn = document.getElementById('alCopyJsonBtn');
+    var pager = window.UniShareAdminPagination
+        ? window.UniShareAdminPagination.create({
+            footer: document.getElementById('alPaginationFooter'),
+            noun: { singular: 'event', plural: 'events' },
+            pageSize: 8
+        })
+        : null;
 
-    function applyFilters() {
+    function applyFilters(resetPage) {
+        if (resetPage !== false && pager) pager.resetPage();
         var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
         var actorFilter = (actorSelect ? actorSelect.value : '').trim().toUpperCase();
         var moduleFilter = (moduleSelect ? moduleSelect.value : '').trim().toUpperCase();
         var dateFilter = (dateInput ? dateInput.value : '').trim();
 
-        var rows = root.querySelectorAll('tr.al-row');
-        var visible = 0;
+        var rows = Array.prototype.slice.call(root.querySelectorAll('tr.al-row'));
+        var matched = [];
 
         rows.forEach(function (row) {
             var actorRole = (row.getAttribute('data-actor-role') || '').toUpperCase();
@@ -39,12 +47,18 @@
             var qMatch = !q || keywords.indexOf(q) !== -1;
 
             if (actorMatch && modMatch && dateMatch && qMatch) {
-                row.style.display = '';
-                visible++;
-            } else {
-                row.style.display = 'none';
+                matched.push(row);
             }
         });
+
+        var visible = matched.length;
+        if (pager) {
+            pager.apply(rows, matched);
+        } else {
+            rows.forEach(function (row) {
+                row.style.display = matched.indexOf(row) !== -1 ? '' : 'none';
+            });
+        }
 
         if (noMatchRow) noMatchRow.style.display = (rows.length > 0 && visible === 0) ? '' : 'none';
         if (recordCount) recordCount.textContent = visible + (visible === 1 ? ' Event' : ' Events');
@@ -52,7 +66,7 @@
 
     function exportVisibleCsv() {
         var rows = Array.prototype.slice.call(root.querySelectorAll('tr.al-row')).filter(function (r) {
-            return r.style.display !== 'none';
+            return r.getAttribute('data-filtered-match') !== 'false';
         });
 
         var lines = ['Timestamp,Actor,Role,Action,EntityType,EntityId,Details'];
@@ -168,4 +182,6 @@
             applyFilters();
         });
     }
+
+    applyFilters(true);
 }());

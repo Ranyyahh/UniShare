@@ -7,7 +7,7 @@
         var search = document.getElementById('asvSearchInput'), status = document.getElementById('asvStatusSelect');
         var body = document.getElementById('asvTableBody'), pagination = page.querySelector('[data-asv-pagination]');
         var paginationInfo = page.querySelector('[data-asv-pagination-info]'), countLabel = page.querySelector('[data-asv-selected-count]');
-        var feedback = page.querySelector('[data-asv-feedback]'), currentPage = 1, pageSize = 10, totalPages = 1, totalRows = 0, currentStudent = null, currentRows = [], timer = null, requestSequence = 0;
+        var feedback = page.querySelector('[data-asv-feedback]'), currentPage = 1, pageSize = 8, totalPages = 1, totalRows = 0, currentStudent = null, currentRows = [], timer = null, requestSequence = 0;
         var overlay = document.getElementById('asvModalOverlay'), modal = document.getElementById('asvModalContainer');
         var lightbox = document.getElementById('asvLightbox'), lightboxBody = document.getElementById('asvLightboxBody');
         var rejectPanel = document.getElementById('asvRejectPanel'), rejectReasonInput = document.getElementById('asvRejectReasonInput');
@@ -188,7 +188,6 @@
             var docs = page.querySelector('.asv-doc-panel'); docs.innerHTML = '';
             docs.appendChild(docElement(student.documents && student.documents.id, 'QCU Student ID'));
             docs.appendChild(docElement(student.documents && student.documents.form, 'Certificate of Registration (COR)'));
-            docs.appendChild(docElement(student.documents && student.documents.photo, '1×1 ID Photo'));
 
             if (rejectPanel) rejectPanel.hidden = true;
             if (rejectReasonInput) rejectReasonInput.value = student.reviewNotes || '';
@@ -258,7 +257,7 @@
         });
 
         page.querySelector('[data-asv-action="reject"]').addEventListener('click', function () {
-            if (!currentStudent) return;
+            if (!currentStudent || currentStudent.status !== 'PENDING') return;
             if (rejectPanel) {
                 rejectPanel.hidden = !rejectPanel.hidden;
                 if (!rejectPanel.hidden && rejectReasonInput) rejectReasonInput.focus();

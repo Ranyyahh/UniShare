@@ -20,7 +20,7 @@
     var state = {
         tab: 'all',
         page: 1,
-        pageSize: 10
+        pageSize: 8
     };
 
     function esc(str) {

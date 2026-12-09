@@ -56,9 +56,13 @@ namespace UniShare.Models
         [Required(ErrorMessage = "Required"), RegularExpression(@"^\d{2}-\d{4}$", ErrorMessage = "Use the format 00-0000"), StringLength(7, MinimumLength = 7, ErrorMessage = "Use the format 00-0000")] public string StudentIdNumber { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(80)] public string Program { get; set; }
         [Required(ErrorMessage = "Required"), StringLength(40)] public string YearLevel { get; set; }
-        [Required(ErrorMessage = "Document required")]
-        [Display(Name = "Student ID or COR Document")]
-        public HttpPostedFileBase StudentDocument { get; set; }
+        [Required(ErrorMessage = "QCU Student ID required")]
+        [Display(Name = "QCU Student ID")]
+        public HttpPostedFileBase SchoolIdDocument { get; set; }
+
+        [Required(ErrorMessage = "Registration form (COR) required")]
+        [Display(Name = "Certificate of Registration (COR)")]
+        public HttpPostedFileBase RegistrationFormDocument { get; set; }
     }
 
     public class LoginViewModel

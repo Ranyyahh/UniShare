@@ -212,17 +212,25 @@ namespace UniShare.Controllers
             var section = (model.Section ?? "").Trim().ToUpperInvariant();
             if (!Regex.IsMatch(section, @"^[A-Z]{2,8}-[0-9][A-Z]$"))
                 ModelState.AddModelError("Section", "Use the format SBIT-3D.");
-            ValidateDocument(model.StudentDocument, "StudentDocument");
+            ValidateDocument(model.SchoolIdDocument, "SchoolIdDocument");
+            ValidateDocument(model.RegistrationFormDocument, "RegistrationFormDocument");
             if (!ModelState.IsValid) return View(model);
 
             ObjectId userId = ObjectId.Empty;
             var userInserted = false;
-            string documentPath = null;
+            string schoolIdPath = null;
+            string regFormPath = null;
             try
             {
                 if (MongoDatabase.Users.Find(x => x.SchoolEmail == email).Any())
                 {
                     ModelState.AddModelError("SchoolEmail", "Email already exists");
+                    return View(model);
+                }
+                var localPhone = phone.StartsWith("+63") && phone.Length == 13 ? "0" + phone.Substring(3) : phone;
+                if (MongoDatabase.Users.Find(x => x.Phone == phone || x.ContactNumber == phone || x.Phone == localPhone || x.ContactNumber == localPhone).Any())
+                {
+                    ModelState.AddModelError("Phone", "Contact number already exists in the system.");
                     return View(model);
                 }
                 var studentNo = model.StudentIdNumber.Trim();
@@ -233,14 +241,15 @@ namespace UniShare.Controllers
                 }
                 userId = ObjectId.GenerateNewId();
                 var now = DateTime.UtcNow;
-                documentPath = SaveDocument(model.StudentDocument, userId, "student-doc");
+                schoolIdPath = SaveDocument(model.SchoolIdDocument, userId, "school-id");
+                regFormPath = SaveDocument(model.RegistrationFormDocument, userId, "reg-form");
                 MongoDatabase.Users.InsertOne(new UserDocument
                 {
                     Id = userId, SchoolEmail = email,
                     FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(), Birthdate = birthdate,
                     Phone = phone, Section = section, StudentIdNumber = model.StudentIdNumber.Trim(),
                     Program = model.Program.Trim(), YearLevel = model.YearLevel,
-                    SchoolIdPhoto = documentPath, RegistrationForm = documentPath,
+                    SchoolIdPhoto = schoolIdPath, RegistrationForm = regFormPath,
                     Role = "STUDENT", Status = "PENDING", PasswordHash = PasswordHasher.Hash(model.Password),
                     VerificationStatus = "PENDING", CreatedAt = now, UpdatedAt = now
                 });
@@ -249,7 +258,7 @@ namespace UniShare.Controllers
                 {
                     Id = ObjectId.GenerateNewId(), UserId = userId, SchoolEmail = email,
                     StudentIdNumber = model.StudentIdNumber.Trim(), Program = model.Program.Trim(), YearLevel = model.YearLevel,
-                    SchoolIdPath = documentPath, RegistrationFormPath = documentPath, SubmittedDocument = documentPath,
+                    SchoolIdPath = schoolIdPath, RegistrationFormPath = regFormPath, SubmittedDocument = schoolIdPath,
                     Status = "PENDING", SubmittedAt = now
                 });
                 return RedirectToAction("Pending");
@@ -257,7 +266,8 @@ namespace UniShare.Controllers
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is IOException)
             {
                 if (userInserted) MongoDatabase.Users.DeleteOne(x => x.Id == userId);
-                DeleteUpload(documentPath);
+                DeleteUpload(schoolIdPath);
+                DeleteUpload(regFormPath);
                 ModelState.AddModelError("", "Registration could not be saved. Check the database connection and try again.");
                 return View(model);
             }
