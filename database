@@ -5,9 +5,13 @@ const borrowerId = ObjectId();
 const adminId = ObjectId();
 const studentId = ObjectId();
 
+// ======================================================
+// 1. USERS
+// ======================================================
+
 db.users.insertMany([
     {
-        _id: ownerId,
+        userId: ownerId,
         schoolEmail: "owner@qcu.edu.ph",
         passwordHash: "120000.AAECAwQFBgcICQoLDA0ODw==.3ClTNb48LIQYWKoN+RDyFhpKsvg7ScKQ31PwdEnChOA=",
 
@@ -27,7 +31,7 @@ db.users.insertMany([
     },
 
     {
-        _id: borrowerId,
+        userId: borrowerId,
         schoolEmail: "borrower@qcu.edu.ph",
         passwordHash: "120000.EBESExQVFhcYGRobHB0eHw==.6fMlKgvcOVrqtQFApp/emJi/AEUm0ihYFYQmacW/rNE=",
 
@@ -47,7 +51,7 @@ db.users.insertMany([
     },
 
     {
-        _id: studentId,
+        userId: studentId,
         schoolEmail: "student@qcu.edu.ph",
         passwordHash: "120000.ICEiIyQlJicoKSorLC0uLw==.h31mKH76zINc22tzUpQX/DvczGdfKrEdNG7fsa4x3ro=",
 
@@ -67,7 +71,7 @@ db.users.insertMany([
     },
 
     {
-        _id: adminId,
+        userId: adminId,
         schoolEmail: "admin@qcu.edu.ph",
         passwordHash: "120000.MDEyMzQ1Njc4OTo7PD0+Pw==.hf0qBgXhGOtpL3+ZHi6mkJaDxKIjlEY132ZKSLsBZfo=",
 
@@ -89,13 +93,13 @@ db.users.insertMany([
 
 
 // ======================================================
-// 3. VERIFICATION APPLICATIONS
+// 2. VERIFICATION APPLICATIONS
 // ======================================================
 
 const verificationId = ObjectId();
 
 db.verificationApplications.insertOne({
-    _id: verificationId,
+    verificationApplicationId: verificationId,
 
     userId: studentId,
 
@@ -119,7 +123,7 @@ db.verificationApplications.insertOne({
 
 
 // ======================================================
-// 4. ITEMS
+// 3. ITEMS
 // ======================================================
 
 const laptopItemId = ObjectId();
@@ -134,7 +138,7 @@ const expectedReturn = new Date(handoverStart.getTime() + 2 * 60 * 60 * 1000);
 
 db.items.insertMany([
     {
-        _id: laptopItemId,
+        itemId: laptopItemId,
 
         ownerId: ownerId,
 
@@ -171,7 +175,7 @@ db.items.insertMany([
     },
 
     {
-        _id: cameraItemId,
+        itemId: cameraItemId,
 
         ownerId: ownerId,
 
@@ -208,7 +212,7 @@ db.items.insertMany([
     },
 
     {
-        _id: projectorItemId,
+        itemId: projectorItemId,
 
         ownerId: ownerId,
 
@@ -246,13 +250,13 @@ db.items.insertMany([
 
 
 // ======================================================
-// 5. BOOKINGS
+// 4. BOOKINGS
 // ======================================================
 
 const bookingId = ObjectId();
 
 db.bookings.insertOne({
-    _id: bookingId,
+    bookingId: bookingId,
 
     requestId: "REQ-SEED-BOOKING-001",
 
@@ -294,7 +298,7 @@ db.bookings.insertOne({
 
 const noShowTime = new Date(Date.now() - 3 * 60 * 60 * 1000);
 db.bookings.insertOne({
-    _id: noShowBookingId,
+    bookingId: noShowBookingId,
     requestId: "REQ-SEED-NOSHOW-001",
     itemId: laptopItemId,
     itemName: "Laptop",
@@ -317,7 +321,7 @@ db.bookings.insertOne({
 
 const disputeStart = new Date(Date.now() - 4 * 60 * 60 * 1000);
 db.bookings.insertOne({
-    _id: disputeBookingId,
+    bookingId: disputeBookingId,
     requestId: "REQ-SEED-DISPUTE-001",
     itemId: cameraItemId,
     itemName: "Digital Camera",
@@ -345,7 +349,7 @@ db.bookings.insertOne({
 
 const completedStart = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 db.bookings.insertOne({
-    _id: completedBookingId,
+    bookingId: completedBookingId,
     requestId: "REQ-SEED-COMPLETED-001",
     itemId: projectorItemId,
     itemName: "Projector",
@@ -372,13 +376,13 @@ db.bookings.insertOne({
 
 
 // ======================================================
-// 6. PAYMENTS
+// 5. PAYMENTS
 // ======================================================
 
 const paymentId = ObjectId();
 
 db.payments.insertOne({
-    _id: paymentId,
+    paymentId: paymentId,
 
     bookingId: bookingId,
 
@@ -400,13 +404,13 @@ db.payments.insertOne({
 
 
 // ======================================================
-// 7. HANDOVERS
+// 6. HANDOVERS
 // ======================================================
 
 const handoverId = ObjectId();
 
 db.handovers.insertOne({
-    _id: handoverId,
+    handoverId: handoverId,
 
     bookingId: bookingId,
 
@@ -436,13 +440,13 @@ db.handovers.insertOne({
 
 
 // ======================================================
-// 8. RENTALS
+// 7. RENTALS
 // ======================================================
 
 const rentalId = ObjectId();
 
 db.rentals.insertOne({
-    _id: rentalId,
+    rentalId: rentalId,
 
     bookingId: bookingId,
     itemId: laptopItemId,
@@ -462,7 +466,7 @@ db.rentals.insertOne({
 });
 
 db.rentals.insertOne({
-    _id: ObjectId(),
+    rentalId: ObjectId(),
     bookingId: completedBookingId,
     itemId: projectorItemId,
     ownerId: ownerId,
@@ -477,11 +481,11 @@ db.rentals.insertOne({
 
 
 // ======================================================
-// 9. RETURNS
+// 8. RETURNS
 // ======================================================
 
 db.returns.insertOne({
-    _id: ObjectId(),
+    returnId: ObjectId(),
 
     rentalId: rentalId,
     bookingId: disputeBookingId,
@@ -508,11 +512,11 @@ db.returns.insertOne({
 
 
 // ======================================================
-// 10. DISPUTES
+// 9. DISPUTES
 // ======================================================
 
 db.disputes.insertOne({
-    _id: ObjectId(),
+    disputeId: ObjectId(),
 
     bookingId: disputeBookingId,
     requestId: "REQ-SEED-DISPUTE-001",
@@ -532,11 +536,11 @@ db.disputes.insertOne({
 
 
 // ======================================================
-// 11. NO-SHOW INCIDENTS
+// 10. NO-SHOW INCIDENTS
 // ======================================================
 
 db.noShowIncidents.insertOne({
-    _id: ObjectId(),
+    noShowIncidentId: ObjectId(),
 
     bookingId: noShowBookingId,
     requestId: "REQ-SEED-NOSHOW-001",
@@ -557,11 +561,11 @@ db.noShowIncidents.insertOne({
 
 
 // ======================================================
-// 12. RATINGS
+// 11. RATINGS
 // ======================================================
 
 db.ratings.insertOne({
-    _id: ObjectId(),
+    ratingId: ObjectId(),
 
     bookingId: completedBookingId,
 
@@ -581,11 +585,11 @@ db.ratings.insertOne({
 
 
 // ======================================================
-// 13. ACCOUNT RESTRICTIONS
+// 12. ACCOUNT RESTRICTIONS
 // ======================================================
 
 db.accountRestrictions.insertOne({
-    _id: ObjectId(),
+    accountRestrictionId: ObjectId(),
 
     userId: borrowerId,
 
@@ -606,11 +610,11 @@ db.accountRestrictions.insertOne({
 
 
 // ======================================================
-// 14. AUDIT LOGS
+// 13. AUDIT LOGS
 // ======================================================
 
 db.auditLogs.insertOne({
-    _id: ObjectId(),
+    auditLogId: ObjectId(),
 
     userId: adminId,
 
@@ -636,10 +640,15 @@ db.auditLogs.insertOne({
 
 
 // ======================================================
-// 15. INDEXES
+// 14. INDEXES
 // ======================================================
 
 // USERS
+db.users.createIndex(
+    { userId: 1 },
+    { unique: true, name: "userIdUnique" }
+);
+
 db.users.createIndex(
     { schoolEmail: 1 },
     { unique: true }
@@ -716,7 +725,7 @@ db.bookings.createIndex({
 // PAYMENTS
 db.payments.createIndex(
     { bookingId: 1 },
-    { unique: true, name: "bookingId_unique" }
+    { unique: true, name: "bookingIdUnique" }
 );
 
 db.payments.createIndex({
@@ -726,7 +735,7 @@ db.payments.createIndex({
 // HANDOVERS
 db.handovers.createIndex(
     { bookingId: 1 },
-    { unique: true, name: "bookingId_unique" }
+    { unique: true, name: "bookingIdUnique" }
 );
 
 
@@ -736,7 +745,6 @@ db.rentals.createIndex({
 });
 
 // CASH-ONLY PAYMENT MIGRATION
-// Normalize records created before Cash became the sole supported method.
 db.payments.updateMany({}, {
     $set: { paymentMethod: "CASH" },
     $unset: { transactionReference: "" }
@@ -759,28 +767,28 @@ db.returns.createIndex({
 
 db.returns.createIndex(
     { bookingId: 1 },
-    { unique: true, name: "bookingId_unique" }
+    { unique: true, name: "bookingIdUnique" }
 );
 
 db.lateFees.createIndex(
     { bookingId: 1 },
-    { unique: true, name: "bookingId_unique" }
+    { unique: true, name: "bookingIdUnique" }
 );
 
 db.conditionRecords.createIndex({ bookingId: 1, phase: 1, createdAt: -1 });
 db.bookingLocks.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 db.notificationReads.createIndex({ userId: 1 });
-db.notificationReads.createIndex({ userId: 1, eventKey: 1 }, { name: "user_event_read" });
+db.notificationReads.createIndex({ userId: 1, eventKey: 1 }, { name: "userEventRead" });
 
 // CHATROOM
 db.conversations.createIndex(
     { itemId: 1, participantA: 1, participantB: 1 },
-    { unique: true, name: "item_participants_unique" }
+    { unique: true, name: "itemParticipantsUnique" }
 );
 db.conversations.createIndex({ participantA: 1, updatedAt: -1 });
 db.conversations.createIndex({ participantB: 1, updatedAt: -1 });
-db.messages.createIndex({ conversationId: 1, createdAt: 1 }, { name: "conversation_created" });
-db.messages.createIndex({ conversationId: 1, readBy: 1 }, { name: "conversation_readby" });
+db.messages.createIndex({ conversationId: 1, createdAt: 1 }, { name: "conversationCreated" });
+db.messages.createIndex({ conversationId: 1, readBy: 1 }, { name: "conversationReadby" });
 
 
 // DISPUTES
@@ -812,5 +820,3 @@ db.auditLogs.createIndex({
 db.auditLogs.createIndex({
     createdAt: -1
 });
-
-

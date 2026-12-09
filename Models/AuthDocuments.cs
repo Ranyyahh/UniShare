@@ -12,6 +12,7 @@ namespace UniShare.Models
     public class UserDocument
     {
         [BsonId] public ObjectId Id { get; set; }
+        [BsonElement("userId")] public ObjectId UserId { get; set; }
         [BsonElement("schoolEmail")] public string SchoolEmail { get; set; }
         [BsonElement("firstName")] public string FirstName { get; set; }
         [BsonElement("lastName")] public string LastName { get; set; }
