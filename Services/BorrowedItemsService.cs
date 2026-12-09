@@ -340,31 +340,124 @@ namespace UniShare.Services
             return true;
         }
 
+        public class ReviewSubmissionResult
+        {
+            public bool Success { get; set; }
+            public int StatusCode { get; set; }
+            public string Message { get; set; }
+        }
+
         public static bool SubmitRating(ObjectId borrowerId, string recordId, int itemRating, int ownerRating, string review)
         {
-            BsonDocument doc; bool isBooking;
-            if (!TryFind(borrowerId, recordId, out doc, out isBooking) || (Status(doc) != "COMPLETED" && Status(doc) != "COMPLETE" && Status(doc) != "RETURNED")) return false;
-            if (itemRating < 1 || itemRating > 5 || ownerRating < 1 || ownerRating > 5 || doc.Contains("itemRating") || doc.Contains("ownerRating")) return false;
+            return SubmitRatingWithDetails(borrowerId, recordId, itemRating, ownerRating, review).Success;
+        }
+
+        public static ReviewSubmissionResult SubmitRatingWithDetails(ObjectId currentUserId, string recordId, int itemRating, int ownerRating, string review)
+        {
+            var trimmedReview = (review ?? "").Trim();
+            if (itemRating < 1 || itemRating > 5 || ownerRating < 1 || ownerRating > 5 || trimmedReview.Length > 300)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Choose a rating from one to five stars and keep your review under 300 characters." };
+
+            ObjectId recordObjectId;
+            if (!ObjectId.TryParse(recordId, out recordObjectId))
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Invalid booking reference." };
+
+            var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", recordObjectId)).FirstOrDefault();
+            var isBooking = doc != null;
+            if (doc == null)
+            {
+                doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("_id", recordObjectId)).FirstOrDefault();
+                if (doc != null && doc.GetValue("bookingId", BsonNull.Value).IsObjectId)
+                {
+                    var linkedBooking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", doc["bookingId"].AsObjectId)).FirstOrDefault();
+                    if (linkedBooking != null)
+                    {
+                        doc = linkedBooking;
+                        isBooking = true;
+                    }
+                }
+            }
+            if (doc == null)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Booking not found." };
+
+            var ownerValue = doc.GetValue("ownerId", BsonNull.Value);
+            ObjectId docOwnerId = ObjectId.Empty;
+            if (ownerValue.IsObjectId) docOwnerId = ownerValue.AsObjectId;
+            else if (ownerValue.IsString) ObjectId.TryParse(ownerValue.AsString, out docOwnerId);
+
+            var borrowerValue = doc.GetValue("borrowerId", doc.GetValue("renterId", BsonNull.Value));
+            ObjectId docBorrowerId = ObjectId.Empty;
+            if (borrowerValue.IsObjectId) docBorrowerId = borrowerValue.AsObjectId;
+            else if (borrowerValue.IsString) ObjectId.TryParse(borrowerValue.AsString, out docBorrowerId);
+
+            // Rule 2: Borrower-Only & Anti-Self-Review
+            if (docOwnerId == currentUserId)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 403, Message = "Lenders cannot review their own rentals." };
+            if (docBorrowerId != currentUserId)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 403, Message = "Only the borrower on this booking can submit a review." };
+            if (docOwnerId == ObjectId.Empty || docOwnerId == docBorrowerId)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Invalid rental participant configuration." };
+
+            // Rule 1: Completed Booking Required (strictly COMPLETED only)
+            if (Status(doc) != "COMPLETED")
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Only rentals with COMPLETED status can be reviewed." };
+
             var itemId = doc.GetValue("itemId", BsonNull.Value);
-            var ownerId = doc.GetValue("ownerId", BsonNull.Value);
-            if (!itemId.IsObjectId || !ownerId.IsObjectId) return false;
-            var bookingId = doc.GetValue("_id", BsonNull.Value);
-            if (bookingId.IsObjectId && MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.Eq("reviewerId", borrowerId)).Limit(1).Any()) return false;
+            if (!itemId.IsObjectId)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Invalid item reference on this booking." };
+
+            var targetDocId = doc.GetValue("_id", BsonNull.Value);
+            var bookingId = isBooking
+                ? targetDocId
+                : (doc.GetValue("bookingId", BsonNull.Value).IsObjectId ? doc["bookingId"] : targetDocId);
+
+            // Rule 4: One Review Per Completed Rental
+            if (doc.Contains("itemRating") || doc.Contains("ownerRating") ||
+                (bookingId.IsObjectId && MongoDatabase.Ratings.Find(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                    Builders<BsonDocument>.Filter.Eq("reviewerId", currentUserId)).Limit(1).Any()))
+            {
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "You have already submitted a review for this rental." };
+            }
+
             var now = DateTime.UtcNow;
-            var update = Builders<BsonDocument>.Update.Set("itemRating", itemRating).Set("ownerRating", ownerRating).Set("review", (review ?? "").Trim()).Set("ratedAt", now).Set("updatedAt", now);
+            var update = Builders<BsonDocument>.Update
+                .Set("itemRating", itemRating)
+                .Set("ownerRating", ownerRating)
+                .Set("review", trimmedReview)
+                .Set("ratedAt", now)
+                .Set("updatedAt", now);
+
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
-            var borrowerFilter = Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId) | Builders<BsonDocument>.Filter.Eq("renterId", borrowerId) |
-                                 Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId.ToString()) | Builders<BsonDocument>.Filter.Eq("renterId", borrowerId.ToString());
-            var statusFilter = Builders<BsonDocument>.Filter.In("status", new[] { "COMPLETED", "COMPLETE", "RETURNED" });
-            var unratedFilter = Builders<BsonDocument>.Filter.Exists("itemRating", false) & Builders<BsonDocument>.Filter.Exists("ownerRating", false);
-            if (collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", bookingId) & borrowerFilter & statusFilter & unratedFilter, update).ModifiedCount != 1) return false;
-            var rating = new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "bookingId", bookingId },
-                { "itemId", itemId }, { "reviewerId", borrowerId }, { "reviewedUserId", ownerId }, { "itemRating", itemRating },
-                { "ownerRating", ownerRating }, { "rating", ownerRating }, { "review", (review ?? "").Trim() }, { "createdAt", now } };
+            var borrowerFilter = Builders<BsonDocument>.Filter.Eq("borrowerId", currentUserId) |
+                                 Builders<BsonDocument>.Filter.Eq("renterId", currentUserId) |
+                                 Builders<BsonDocument>.Filter.Eq("borrowerId", currentUserId.ToString()) |
+                                 Builders<BsonDocument>.Filter.Eq("renterId", currentUserId.ToString());
+            var statusFilter = Builders<BsonDocument>.Filter.Eq("status", "COMPLETED");
+            var unratedFilter = Builders<BsonDocument>.Filter.Exists("itemRating", false) &
+                                Builders<BsonDocument>.Filter.Exists("ownerRating", false);
+
+            if (collection.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", targetDocId) & borrowerFilter & statusFilter & unratedFilter, update).ModifiedCount != 1)
+                return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "This rental has already been reviewed or is no longer eligible." };
+
+            // Rule 3: Server-Derived Reviewee (always derived from Booking.OwnerId)
+            var rating = new BsonDocument
+            {
+                { "_id", ObjectId.GenerateNewId() },
+                { "bookingId", bookingId },
+                { "itemId", itemId },
+                { "reviewerId", currentUserId },
+                { "reviewedUserId", docOwnerId },
+                { "itemRating", itemRating },
+                { "ownerRating", ownerRating },
+                { "rating", ownerRating },
+                { "review", trimmedReview },
+                { "createdAt", now }
+            };
             MongoDatabase.Ratings.InsertOne(rating);
-            UpdateLinkedRental(doc, borrowerId, update);
+            UpdateLinkedRental(doc, currentUserId, update);
             AdminAccountabilityService.LogActivity(
-                borrowerId,
+                currentUserId,
                 "REVIEW_SUBMITTED",
                 "RATING",
                 rating["_id"].AsObjectId,
@@ -372,7 +465,7 @@ namespace UniShare.Services
                 {
                     { "bookingId", bookingId },
                     { "itemId", itemId },
-                    { "reviewedUserId", ownerId },
+                    { "reviewedUserId", docOwnerId },
                     { "itemRating", itemRating },
                     { "ownerRating", ownerRating }
                 });
@@ -381,12 +474,12 @@ namespace UniShare.Services
                 ? reviewedItem.Name
                 : doc.GetValue("itemName", "your item").ToString();
             NotificationService.Create(
-                ownerId.AsObjectId,
+                docOwnerId,
                 "REVIEW_RECEIVED",
                 "New Rental Review Received",
                 "A borrower rated \"" + reviewedItemName + "\" (" + itemRating + "/5 item, " + ownerRating + "/5 communication).",
-                "/BrowseItems/OwnerProfile/" + ownerId.AsObjectId);
-            return true;
+                "/BrowseItems/OwnerProfile/" + docOwnerId);
+            return new ReviewSubmissionResult { Success = true, StatusCode = 200, Message = "Thanks for reviewing this rental." };
         }
 
         private static bool IsDisplayable(BsonDocument x)
@@ -621,6 +714,13 @@ namespace UniShare.Services
                     }
                 }
             }
+            ObjectId bookingIdOidForReview;
+            var hasReviewed = doc.Contains("itemRating") || doc.Contains("ownerRating") ||
+                (ObjectId.TryParse(bookingId, out bookingIdOidForReview) &&
+                 MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingIdOidForReview) &
+                                            Builders<BsonDocument>.Filter.Eq("reviewerId", borrowerId)).Limit(1).Any());
+            var canReview = status == "COMPLETED" && parsedBorrowerId == borrowerId && !ratingOwnerId.Equals(borrowerId) && !hasReviewed;
+
             var record = new BorrowedItem
             {
                 RecordId = idValue.ToString(),
@@ -635,7 +735,10 @@ namespace UniShare.Services
                 CanReportNoShow = AdminAccountabilityService.CanReportNoShow(doc),
                 NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(doc),
                 Rating = ReadNullableInt(doc, "itemRating"), ItemRating = ReadNullableDouble(doc, "itemRating"), OwnerRating = ownerRating,
-                Review = doc.GetValue("review", "").ToString(), DisputeReason = doc.GetValue("disputeReason", "").ToString(),
+                Review = doc.GetValue("review", "").ToString(),
+                CanReview = canReview,
+                HasReviewed = hasReviewed,
+                DisputeReason = doc.GetValue("disputeReason", "").ToString(),
                 DisputeCategory = disputeCategory ?? doc.GetValue("disputeCategory", "").ToString(),
                 DisputeStatus = disputeStatus ?? "OPEN",
                 DisputeSubmittedAtFormatted = disputeSubmittedAt ?? (disputeAt.HasValue ? disputeAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : ""),

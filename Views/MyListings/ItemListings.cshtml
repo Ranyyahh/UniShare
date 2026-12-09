@@ -120,6 +120,15 @@
                                                 </button>
                                             }
                                         }
+                                        @if (item.IsEditLocked)
+                                        {
+                                            <button type="button" class="my-listings-edit-btn is-locked" disabled aria-disabled="true" title="Locked while a rental or request is in progress." style="opacity:0.5;cursor:not-allowed;pointer-events:none;background:#1e293b;color:#94a3b8;border:1px solid #334155;border-radius:8px;padding:6px 12px;font-size:0.85rem;font-weight:600;">Edit</button>
+                                            <span class="my-listings-lock-note" title="Locked while a rental or request is in progress." style="display:inline-flex;align-items:center;gap:4px;font-size:0.75rem;color:#cbd5e1;background:#0f172a;border:1px solid #334155;border-radius:999px;padding:2px 8px;">Locked (@(item.BlockingBookingStatus ?? "ACTIVE"))</span>
+                                        }
+                                        else
+                                        {
+                                            <a href="@Url.Action("Edit", "MyListings", new { id = item.Id })">Edit</a>
+                                        }
                                         <a href="@Url.Action("Details", "MyListings", new { id = item.Id })">View Details</a>
                                     </div>
                                 </td>
@@ -131,3 +140,13 @@
         </div>
     </section>
 </main>
+@if (TempData["Error"] != null)
+{
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === 'function') {
+                window.UniShareUI.toast.error(@Html.Raw(System.Web.Helpers.Json.Encode(TempData["Error"].ToString())));
+            }
+        });
+    </script>
+}

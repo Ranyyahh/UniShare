@@ -84,6 +84,16 @@ namespace UniShare.Models
         public int CompletedRentals { get; set; }
         public List<ListingItemViewModel> Listings { get; set; } = new List<ListingItemViewModel>();
         public List<PublicReviewViewModel> Reviews { get; set; } = new List<PublicReviewViewModel>();
+        public bool IsOwnProfile { get; set; }
+        public bool CanLeaveReview { get; set; }
+        public List<EligibleReviewBookingViewModel> EligibleReviewBookings { get; set; } = new List<EligibleReviewBookingViewModel>();
+    }
+
+    public class EligibleReviewBookingViewModel
+    {
+        public string BookingId { get; set; }
+        public string ItemName { get; set; }
+        public string CompletedDateLabel { get; set; }
     }
 
     public class PublicReviewViewModel

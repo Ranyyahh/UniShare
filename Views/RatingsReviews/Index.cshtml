@@ -20,13 +20,10 @@
 
     var totalReviews = reviews.Count;
     var reportedCount = reviews.Count(r => String.Equals(r.Status, "REPORTED", StringComparison.OrdinalIgnoreCase));
-    var visibleCount = reviews.Count(r => String.Equals(r.Status, "VISIBLE", StringComparison.OrdinalIgnoreCase));
-    var hiddenCount = reviews.Count(r => String.Equals(r.Status, "HIDDEN", StringComparison.OrdinalIgnoreCase));
 
     var ratedScores = new List<double>();
     foreach (var r in reviews)
     {
-        if (String.Equals(r.Status, "HIDDEN", StringComparison.OrdinalIgnoreCase)) { continue; }
         if (r.OwnerRating.HasValue && r.OwnerRating.Value > 0) { ratedScores.Add(r.OwnerRating.Value); }
         else if (r.ItemRating.HasValue && r.ItemRating.Value > 0) { ratedScores.Add(r.ItemRating.Value); }
     }
@@ -146,7 +143,7 @@
         <div>
             <p class="rr-header__eyebrow">Marketplace Content Moderation</p>
             <h1 class="rr-header__title">Ratings &amp; Reviews</h1>
-            <p class="rr-header__sub">Ratings are submitted only for completed rentals. Review student reports, hide policy-violating comments, or restore cleared feedback.</p>
+            <p class="rr-header__sub">Ratings are submitted only for completed rentals. Review student reports and dismiss resolved flags while keeping all feedback publicly visible.</p>
         </div>
     </header>
 
@@ -184,17 +181,6 @@
             <p class="rr-kpi-card__value">@reportedCount</p>
             <span class="rr-kpi-card__desc">Flagged by community members</span>
         </button>
-
-        <button type="button" class="rr-kpi-card rr-kpi-card--rose" data-rr-kpi-filter="hidden">
-            <div class="rr-kpi-card__top">
-                <span class="rr-kpi-card__label">Hidden / Moderated</span>
-                <span class="rr-kpi-card__icon" aria-hidden="true">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>
-                </span>
-            </div>
-            <p class="rr-kpi-card__value">@hiddenCount</p>
-            <span class="rr-kpi-card__desc">Removed for policy violations</span>
-        </button>
     </section>
 
     @* 2. Filter Tabs & Star Rating Toolbar *@
@@ -216,14 +202,6 @@
                     <span>Reported</span>
                     <span class="rr-status-tab__count">@reportedCount</span>
                 </a>
-                <button type="button" class="rr-status-tab" data-rr-tab="visible">
-                    <span>Visible</span>
-                    <span class="rr-status-tab__count">@visibleCount</span>
-                </button>
-                <button type="button" class="rr-status-tab" data-rr-tab="hidden">
-                    <span>Hidden</span>
-                    <span class="rr-status-tab__count">@hiddenCount</span>
-                </button>
             </div>
         </div>
 
@@ -265,7 +243,6 @@
                         <th>Review About</th>
                         <th>Ratings</th>
                         <th>Review &amp; Report</th>
-                        <th>Status</th>
                         <th class="rr-col-right">Admin Action</th>
                     </tr>
                 </thead>
@@ -273,7 +250,7 @@
                     @if (reviews.Count == 0)
                     {
                         <tr>
-                            <td colspan="7" class="aa-empty">No reviews are in this view.</td>
+                            <td colspan="6" class="aa-empty">No reviews are in this view.</td>
                         </tr>
                     }
                     else
@@ -282,8 +259,6 @@
                         {
                             var info = EnrichReview(review);
                             var stLower = (review.Status ?? "VISIBLE").ToLowerInvariant();
-                            var pillClass = stLower == "reported" ? "rr-pill--reported"
-                                : (stLower == "hidden" ? "rr-pill--hidden" : "rr-pill--visible");
                             var primaryScore = review.OwnerRating ?? review.ItemRating ?? 0;
 
                             <tr class="rr-row"
@@ -291,7 +266,14 @@
                                 data-status="@stLower"
                                 data-score="@primaryScore"
                                 data-item="@info.ItemTitle"
+                                data-booking="@info.ShortBookingRef"
+                                data-date="@review.CreatedAt.ToString("MMM d, yyyy h:mm tt")"
                                 data-reviewer="@review.ReviewerName"
+                                data-reviewer-role="@info.ReviewerRole"
+                                data-reviewee="@review.ReviewedUserName"
+                                data-reviewee-role="@info.ReviewedRole"
+                                data-item-rating="@(review.ItemRating.HasValue ? review.ItemRating.Value.ToString() : "")"
+                                data-owner-rating="@(review.OwnerRating.HasValue ? review.OwnerRating.Value.ToString() : "")"
                                 data-comment="@review.Review"
                                 data-report-reason="@review.ReportReason"
                                 data-keywords="@info.ItemTitle @info.ShortBookingRef @review.ReviewerName @review.ReviewedUserName @review.Review @review.ReportReason @review.Status">
@@ -392,24 +374,17 @@
                                     </div>
                                 </td>
 
-                                <td>
-                                    <span class="rr-pill @pillClass">@review.Status</span>
-                                </td>
-
                                 <td class="rr-col-right">
                                     <div class="rr-action-group">
+                                        <button type="button" class="rr-btn" data-rr-view>View Review</button>
                                         @if (review.Status == "REPORTED")
                                         {
-                                            <button type="button" class="rr-btn rr-btn--hide" data-rr-moderate="HIDE">Hide Review</button>
-                                            <button type="button" class="rr-btn" data-rr-moderate="DISMISS">Dismiss</button>
-                                        }
-                                        else if (review.Status == "HIDDEN")
-                                        {
-                                            <button type="button" class="rr-btn rr-btn--restore" data-rr-moderate="RESTORE">Restore</button>
-                                        }
-                                        else
-                                        {
-                                            <button type="button" class="rr-btn" data-rr-moderate="HIDE">Inspect / Hide</button>
+                                            using (Html.BeginForm("DismissFlag", "RatingsReviews", FormMethod.Post, new { style = "display:inline;" }))
+                                            {
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@review.Id" />
+                                                <button type="submit" class="rr-btn">Dismiss Flag</button>
+                                            }
                                         }
                                     </div>
                                 </td>
@@ -417,7 +392,7 @@
                         }
                     }
                     <tr id="rrNoMatchesRow" style="display:none;">
-                        <td colspan="7" class="aa-empty">No reviews match your active search or rating filter.</td>
+                        <td colspan="6" class="aa-empty">No reviews match your active search or rating filter.</td>
                     </tr>
                 </tbody>
             </table>
@@ -425,33 +400,92 @@
         <footer class="admin-table-footer" id="rrPaginationFooter"></footer>
     </section>
 
-    @* Moderation Confirmation Modal *@
-    <dialog class="rr-modal" id="rrModModal" aria-labelledby="rrModTitle">
+    @* Read-Only Review Details Modal *@
+    <dialog class="rr-modal" id="rrViewModal" aria-labelledby="rrViewTitle">
         <header class="rr-modal__head">
-            <div>
-                <h2 id="rrModTitle">Moderate Review</h2>
-                <p id="rrModSub">Review feedback details and record an admin moderation note.</p>
+            <div class="rr-modal__head-main">
+                <div class="rr-modal__title-row">
+                    <h2 id="rrViewTitle">Review Details</h2>
+                    <span class="rr-pill rr-pill--public" id="rrViewStatusPill">Public Record</span>
+                </div>
+                <p id="rrViewSub">Read-only record of submitted rental feedback.</p>
             </div>
-            <button type="button" class="rr-modal__close" data-rr-close aria-label="Close">&times;</button>
+            <button type="button" class="rr-modal__close" data-rr-view-close aria-label="Close">&times;</button>
         </header>
-        @using (Html.BeginForm("Moderate", "RatingsReviews", FormMethod.Post, new { @class = "rr-modal__body" }))
-        {
-            @Html.AntiForgeryToken()
-            <input type="hidden" id="rrModId" name="id" value="" />
-            <input type="hidden" id="rrModDecision" name="decision" value="" />
+        <div class="rr-modal__body">
+            @* Rental Context Row *@
+            <div class="rr-view-card rr-view-context">
+                <div class="rr-detail-item">
+                    <span class="rr-detail-label">Item</span>
+                    <span class="rr-detail-value" id="rrViewItem"></span>
+                </div>
+                <div class="rr-detail-item">
+                    <span class="rr-detail-label">Booking Ref</span>
+                    <span class="rr-bkg-tag rr-bkg-tag--modal" id="rrViewBooking"></span>
+                </div>
+                <div class="rr-detail-item">
+                    <span class="rr-detail-label">Date Submitted</span>
+                    <span class="rr-detail-value rr-detail-value--muted" id="rrViewDate"></span>
+                </div>
+            </div>
 
-            <div class="rr-modal-quote" id="rrModQuote"></div>
+            @* Participants Card *@
+            <div class="rr-view-card rr-view-participants">
+                <div class="rr-participant-col">
+                    <span class="rr-detail-label">Review By</span>
+                    <div class="rr-person">
+                        <div class="rr-avatar" id="rrViewReviewerAvatar"></div>
+                        <div>
+                            <span class="rr-person-name" id="rrViewReviewer"></span>
+                            <span class="rr-role-pill" id="rrViewReviewerRole"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="rr-participant-arrow" aria-hidden="true">&rarr;</div>
+                <div class="rr-participant-col">
+                    <span class="rr-detail-label">Review About</span>
+                    <div class="rr-person">
+                        <div class="rr-avatar" id="rrViewRevieweeAvatar"></div>
+                        <div>
+                            <span class="rr-person-name" id="rrViewReviewee"></span>
+                            <span class="rr-role-pill" id="rrViewRevieweeRole"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
-            <label style="display:flex;flex-direction:column;gap:6px;color:#CBD5E1;font-size:12px;font-weight:650;">
-                Admin Moderation Note (Optional)
-                <textarea class="rr-textarea" id="rrModNotes" name="notes" maxlength="1000" placeholder="Record why this review was hidden, dismissed, or restored..."></textarea>
-            </label>
+            @* Ratings Breakdown Card *@
+            <div class="rr-view-card rr-view-ratings">
+                <div class="rr-detail-item">
+                    <span class="rr-detail-label">Item Rating</span>
+                    <div class="rr-rating-display" id="rrViewItemRating"></div>
+                </div>
+                <div class="rr-detail-item">
+                    <span class="rr-detail-label">User Rating</span>
+                    <div class="rr-rating-display" id="rrViewOwnerRating"></div>
+                </div>
+            </div>
+
+            <div class="rr-detail-item rr-detail-item--full">
+                <span class="rr-detail-label">Written Comment</span>
+                <div class="rr-modal-quote" id="rrViewComment"></div>
+            </div>
+
+            <div class="rr-report-callout rr-report-callout--modal" id="rrViewReportWrap" style="display:none;">
+                <div class="rr-report-callout__title">Reported Flag Details</div>
+                <div id="rrViewReportReason"></div>
+            </div>
 
             <div class="rr-modal__actions">
-                <button type="button" class="rr-btn" data-rr-close>Cancel</button>
-                <button type="submit" class="rr-btn" id="rrModSubmitBtn">Confirm Action</button>
+                @using (Html.BeginForm("DismissFlag", "RatingsReviews", FormMethod.Post, new { id = "rrViewDismissForm", style = "display:none;" }))
+                {
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" id="rrViewDismissId" name="id" value="" />
+                    <button type="submit" class="rr-btn rr-btn--dismiss">Dismiss Flag</button>
+                }
+                <button type="button" class="rr-btn" data-rr-view-close>Close</button>
             </div>
-        }
+        </div>
     </dialog>
 </main>
 

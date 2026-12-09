@@ -19,7 +19,7 @@ namespace UniShare.Controllers
                 ? new System.Collections.Generic.List<UserDocument>()
                 : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, ownerIds)).ToList();
             var ownerMap = owners.ToDictionary(x => x.Id);
-            var ratingDocs = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Ne("isHidden", true)).ToList();
+            var ratingDocs = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
             var ratingMap = ratingDocs.Where(x => x.GetValue("reviewedUserId", BsonNull.Value).IsObjectId && x.GetValue("rating", BsonNull.Value).IsNumeric)
                 .GroupBy(x => x["reviewedUserId"].AsObjectId).ToDictionary(g => g.Key, g => new { Average = g.Average(x => x["rating"].ToDouble()), Count = g.Count() });
             var bookingDocs = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
@@ -100,12 +100,77 @@ namespace UniShare.Controllers
                 ? MongoDatabase.Items.Find(x => x.OwnerId == ownerId && x.ApprovalStatus == "APPROVED" && x.AvailabilityStatus == "AVAILABLE")
                     .SortByDescending(x => x.CreatedAt).ToList().Select(MarketplaceService.ToListing).ToList()
                 : new System.Collections.Generic.List<ListingItemViewModel>();
-            var reviewFilter = (Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId) | Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId.ToString())) &
-                Builders<BsonDocument>.Filter.Ne("isHidden", true);
+            var reviewFilter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId) | Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId.ToString());
             var reviewDocs = MongoDatabase.Ratings.Find(reviewFilter).SortByDescending(x => x["createdAt"]).Limit(50).ToList();
             var reviewers = reviewDocs.Select(x => x.GetValue("reviewerId", BsonNull.Value)).Where(x => x.IsObjectId).Select(x => x.AsObjectId).Distinct().ToList();
             var reviewerMap = reviewers.Count == 0 ? new System.Collections.Generic.List<UserDocument>() : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, reviewers)).ToList();
             var reviewerNames = reviewerMap.ToDictionary(x => x.Id, x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim());
+
+            var isOwnProfile = false;
+            var eligibleReviewBookings = new System.Collections.Generic.List<EligibleReviewBookingViewModel>();
+            ObjectId currentUserId;
+            if (User != null && User.Identity != null && User.Identity.IsAuthenticated && ObjectId.TryParse(User.Identity.Name, out currentUserId))
+            {
+                isOwnProfile = currentUserId == ownerId;
+                if (!isOwnProfile)
+                {
+                    var borrowerFilter = (Builders<BsonDocument>.Filter.Eq("borrowerId", currentUserId) |
+                                          Builders<BsonDocument>.Filter.Eq("renterId", currentUserId) |
+                                          Builders<BsonDocument>.Filter.Eq("borrowerId", currentUserId.ToString()) |
+                                          Builders<BsonDocument>.Filter.Eq("renterId", currentUserId.ToString())) &
+                                         (Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) |
+                                          Builders<BsonDocument>.Filter.Eq("ownerId", ownerId.ToString())) &
+                                         Builders<BsonDocument>.Filter.Eq("status", "COMPLETED") &
+                                         Builders<BsonDocument>.Filter.Exists("itemRating", false) &
+                                         Builders<BsonDocument>.Filter.Exists("ownerRating", false);
+                    var candidateBookings = MongoDatabase.Bookings.Find(borrowerFilter).SortByDescending(x => x["completedAt"]).ToList();
+                    if (candidateBookings.Count > 0)
+                    {
+                        var candidateIds = candidateBookings.Select(x => x.GetValue("_id", BsonNull.Value)).Where(x => x.IsObjectId).Select(x => x.AsObjectId).ToList();
+                        var alreadyReviewedIds = new System.Collections.Generic.HashSet<ObjectId>(
+                            MongoDatabase.Ratings.Find(
+                                Builders<BsonDocument>.Filter.In("bookingId", candidateIds) &
+                                Builders<BsonDocument>.Filter.Eq("reviewerId", currentUserId))
+                            .ToList()
+                            .Select(x => x.GetValue("bookingId", BsonNull.Value))
+                            .Where(x => x.IsObjectId)
+                            .Select(x => x.AsObjectId));
+
+                        var itemIds = candidateBookings
+                            .Select(x => x.GetValue("itemId", BsonNull.Value))
+                            .Where(x => x.IsObjectId)
+                            .Select(x => x.AsObjectId)
+                            .Distinct()
+                            .ToList();
+                        var itemNames = itemIds.Count == 0
+                            ? new System.Collections.Generic.Dictionary<ObjectId, string>()
+                            : MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.In(x => x.Id, itemIds))
+                                .ToList()
+                                .ToDictionary(x => x.Id, x => x.Name);
+
+                        foreach (var b in candidateBookings)
+                        {
+                            var bId = b.GetValue("_id", BsonNull.Value);
+                            if (!bId.IsObjectId || alreadyReviewedIds.Contains(bId.AsObjectId)) continue;
+                            var itemIdVal = b.GetValue("itemId", BsonNull.Value);
+                            var itemName = itemIdVal.IsObjectId && itemNames.ContainsKey(itemIdVal.AsObjectId)
+                                ? itemNames[itemIdVal.AsObjectId]
+                                : b.GetValue("itemName", "Rental Item").ToString();
+                            var completedVal = b.GetValue("completedAt", b.GetValue("returnedAt", b.GetValue("updatedAt", BsonNull.Value)));
+                            var completedLabel = completedVal.IsValidDateTime
+                                ? completedVal.ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
+                                : "Completed";
+                            eligibleReviewBookings.Add(new EligibleReviewBookingViewModel
+                            {
+                                BookingId = bId.AsObjectId.ToString(),
+                                ItemName = itemName,
+                                CompletedDateLabel = completedLabel
+                            });
+                        }
+                    }
+                }
+            }
+
             return View("~/Views/BrowseItems/OwnerProfile.cshtml", new OwnerProfileViewModel
             {
                 OwnerId = ownerId.ToString(),
@@ -122,6 +187,9 @@ namespace UniShare.Controllers
                 ReviewCount = MarketplaceService.GetOwnerRatingSummary(ownerId).Item2,
                 CompletedRentals = MarketplaceService.GetCompletedRentalCount(ownerId),
                 Listings = ownerItems,
+                IsOwnProfile = isOwnProfile,
+                CanLeaveReview = eligibleReviewBookings.Count > 0,
+                EligibleReviewBookings = eligibleReviewBookings,
                 Reviews = reviewDocs.Select(x =>
                 {
                     var reviewerIdValue = x.GetValue("reviewerId", BsonNull.Value);

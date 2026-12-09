@@ -67,14 +67,14 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult Moderate(string id, string decision, string notes)
+        public ActionResult DismissFlag(string id)
         {
             ObjectId adminId;
             if (!ObjectId.TryParse(User.Identity.Name, out adminId)) return new HttpStatusCodeResult(401);
             try
             {
-                var saved = AdminAccountabilityService.ModerateReview(id, adminId, decision, notes);
-                TempData[saved ? "Success" : "Error"] = saved ? "Review moderation saved." : "The review could not be updated.";
+                var saved = AdminAccountabilityService.DismissReviewFlag(id, adminId);
+                TempData[saved ? "Success" : "Error"] = saved ? "Review flag dismissed." : "The review could not be updated.";
             }
             catch (MongoException) { TempData["Error"] = "The review could not be updated."; }
             return RedirectToAction("Index", new { filter = "reported" });

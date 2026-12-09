@@ -119,7 +119,7 @@ namespace UniShare.Services
 
         public static Tuple<double?, int> GetOwnerRatingSummary(ObjectId ownerId)
         {
-            var filter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId) & Builders<BsonDocument>.Filter.Ne("isHidden", true);
+            var filter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId);
             var documents = MongoDatabase.Ratings.Find(filter).ToList();
             var values = documents.Select(x => x.GetValue("rating", BsonNull.Value))
                 .Where(x => x.IsNumeric).Select(x => x.ToDouble()).ToList();

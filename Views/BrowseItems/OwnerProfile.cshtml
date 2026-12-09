@@ -225,7 +225,65 @@
                 <h2>Borrower Reviews &amp; Ratings</h2>
                 <p>@Model.Reviews.Count review@(Model.Reviews.Count == 1 ? "" : "s") submitted</p>
             </div>
+            @if (Model.CanLeaveReview)
+            {
+                <button type="button" class="op-action-btn op-action-btn--primary" id="op-open-review-btn">Leave a Review</button>
+            }
+            else
+            {
+                <p class="op-review-eligibility-note" style="margin:0;color:#64748b;font-size:0.9rem;">Only borrowers with a completed rental can leave a review.</p>
+            }
         </div>
+
+        @if (Model.CanLeaveReview)
+        {
+            <form id="op-review-form" hidden style="margin-bottom:20px;padding:18px;border:1px solid #e2e8f0;border-radius:14px;background:#f8fafc;">
+                @Html.AntiForgeryToken()
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                    <h3 style="margin:0;font-size:1.05rem;">Leave a Review for @Model.Name</h3>
+                    <button type="button" id="op-close-review-btn" style="border:0;background:none;font-size:1.25rem;cursor:pointer;color:#64748b;" aria-label="Close review form">&times;</button>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label for="op-review-booking" style="display:block;font-weight:600;margin-bottom:4px;">Completed Rental</label>
+                    <select id="op-review-booking" name="id" required style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;">
+                        @foreach (var booking in Model.EligibleReviewBookings)
+                        {
+                            <option value="@booking.BookingId">@booking.ItemName (@booking.CompletedDateLabel)</option>
+                        }
+                    </select>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:12px;">
+                    <div>
+                        <label for="op-item-rating" style="display:block;font-weight:600;margin-bottom:4px;">Item Condition (1–5)</label>
+                        <select id="op-item-rating" name="itemRating" required style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;">
+                            <option value="5">5 - Excellent</option>
+                            <option value="4">4 - Good</option>
+                            <option value="3">3 - Fair</option>
+                            <option value="2">2 - Poor</option>
+                            <option value="1">1 - Very Poor</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="op-owner-rating" style="display:block;font-weight:600;margin-bottom:4px;">Owner Communication (1–5)</label>
+                        <select id="op-owner-rating" name="ownerRating" required style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;">
+                            <option value="5">5 - Excellent</option>
+                            <option value="4">4 - Good</option>
+                            <option value="3">3 - Fair</option>
+                            <option value="2">2 - Poor</option>
+                            <option value="1">1 - Very Poor</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <label for="op-review-text" style="display:block;font-weight:600;margin-bottom:4px;">Review (Optional)</label>
+                    <textarea id="op-review-text" name="review" rows="3" maxlength="300" placeholder="Share your experience with this rental..." style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;"></textarea>
+                </div>
+                <div style="display:flex;gap:10px;justify-content:flex-end;">
+                    <button type="button" id="op-cancel-review-btn" class="op-action-btn op-action-btn--secondary">Cancel</button>
+                    <button type="submit" id="op-submit-review-btn" class="op-action-btn op-action-btn--primary">Submit Review</button>
+                </div>
+            </form>
+        }
 
         @if (Model.Reviews.Count == 0)
         {
@@ -297,6 +355,68 @@
                     });
                 });
             });
+
+            var openReviewBtn = document.getElementById('op-open-review-btn');
+            var closeReviewBtn = document.getElementById('op-close-review-btn');
+            var cancelReviewBtn = document.getElementById('op-cancel-review-btn');
+            var reviewForm = document.getElementById('op-review-form');
+            if (openReviewBtn && reviewForm) {
+                openReviewBtn.addEventListener('click', function () {
+                    reviewForm.hidden = false;
+                });
+            }
+            [closeReviewBtn, cancelReviewBtn].forEach(function (btn) {
+                if (btn && reviewForm) {
+                    btn.addEventListener('click', function () {
+                        reviewForm.hidden = true;
+                    });
+                }
+            });
+            if (reviewForm) {
+                reviewForm.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var submitBtn = document.getElementById('op-submit-review-btn');
+                    if (submitBtn) submitBtn.disabled = true;
+                    var tokenEl = reviewForm.querySelector('input[name="__RequestVerificationToken"]');
+                    var body = new URLSearchParams();
+                    body.append('__RequestVerificationToken', tokenEl ? tokenEl.value : '');
+                    body.append('id', reviewForm.elements.id.value);
+                    body.append('itemRating', reviewForm.elements.itemRating.value);
+                    body.append('ownerRating', reviewForm.elements.ownerRating.value);
+                    body.append('review', (reviewForm.elements.review.value || '').trim());
+
+                    fetch('@Url.Action("Rate", "BorrowedItems")', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json'
+                        },
+                        body: body.toString()
+                    })
+                    .then(function (resp) {
+                        return resp.json().then(function (data) {
+                            if (!resp.ok || !data.ok) {
+                                throw new Error((data && data.message) || 'Could not submit review.');
+                            }
+                            return data;
+                        });
+                    })
+                    .then(function (data) {
+                        if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.success === 'function') {
+                            window.UniShareUI.toast.success(data.message || 'Thanks for reviewing this rental.');
+                        }
+                        window.setTimeout(function () { window.location.reload(); }, 900);
+                    })
+                    .catch(function (err) {
+                        if (submitBtn) submitBtn.disabled = false;
+                        if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === 'function') {
+                            window.UniShareUI.toast.error(err.message || 'Could not submit review.');
+                        }
+                    });
+                });
+            }
 
             var shareBtn = document.getElementById('op-share-profile');
             var shareLabel = document.getElementById('op-share-label');

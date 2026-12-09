@@ -75,10 +75,17 @@ namespace UniShare.Controllers
         public ActionResult Rate(string id, int itemRating, int ownerRating, string review)
         {
             ObjectId borrowerId;
-            if (!ObjectId.TryParse(User.Identity.Name, out borrowerId)) return Json(new { ok = false, message = "Please sign in again." });
-            if (itemRating < 1 || itemRating > 5 || ownerRating < 1 || ownerRating > 5 || (review ?? "").Length > 300)
-                return Json(new { ok = false, message = "Choose a rating from one to five stars." });
-            return Run(() => BorrowedItemsService.SubmitRating(borrowerId, id, itemRating, ownerRating, review), "Thanks for reviewing this rental.", "Only completed, unrated rentals can be reviewed.");
+            if (!ObjectId.TryParse(User.Identity.Name, out borrowerId))
+            {
+                Response.StatusCode = 401;
+                return Json(new { ok = false, message = "Please sign in again." });
+            }
+            var result = BorrowedItemsService.SubmitRatingWithDetails(borrowerId, id, itemRating, ownerRating, review);
+            if (!result.Success)
+            {
+                Response.StatusCode = result.StatusCode > 0 ? result.StatusCode : 400;
+            }
+            return Json(new { ok = result.Success, message = result.Message });
         }
 
         [HttpPost, ValidateAntiForgeryToken]

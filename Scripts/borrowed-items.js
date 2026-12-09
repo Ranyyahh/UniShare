@@ -211,10 +211,12 @@
             foot = '<div class="bi-card__timer bi-card__timer--' + t.cls + '" data-tbox-mini="' + it.id + '">' + SVG_CLOCK +
                 '<span data-tlabel="' + it.id + '">' + t.label + '</span><b data-tmini="' + it.id + '">' + t.value + '</b></div>';
         } else if (it.status === 'Completed') {
-            if (it.rating) {
-                foot = '<div class="bi-review"><span class="bi-review__label">Rating &amp; Review</span><div class="bi-review__row">' + starsStatic(it.rating) + '<span class="bi-review__done">Review submitted</span></div></div>';
+            if (it.hasReviewed || it.rating) {
+                foot = '<div class="bi-review"><span class="bi-review__label">Rating &amp; Review</span><div class="bi-review__row">' + starsStatic(it.rating || 5) + '<span class="bi-review__done">Reviewed &#10003;</span></div></div>';
+            } else if (it.canReview) {
+                foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">Leave a Review</button>';
             } else {
-                foot = '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">To Rate</button>';
+                foot = '<div class="bi-notice">Only completed rentals can be reviewed</div>';
             }
         } else {
             foot = '<div class="bi-notice bi-notice--danger">' + SVG_ALERT + ' Dispute under review by admin</div>';
@@ -297,11 +299,13 @@
                 '<button type="button" class="us-btn us-btn--primary" data-act="return" data-id="' + it.id + '">' + SVG_RETURN + ' Return Item</button></div>';
         } else if (it.status === 'Completed') {
             actions = '<h4 class="bi-h4">Rating &amp; Review</h4>';
-            if (it.rating) {
-                actions += '<div class="bi-review__row">' + starsStatic(it.rating, true) + '<span class="bi-review__done">Review submitted</span></div>' +
+            if (it.hasReviewed || it.rating) {
+                actions += '<div class="bi-review__row">' + starsStatic(it.rating || 5, true) + '<span class="bi-review__done">Reviewed &#10003;</span></div>' +
                     (it.review ? '<p class="bi-review__text">&ldquo;' + esc(it.review) + '&rdquo;</p>' : '');
+            } else if (it.canReview) {
+                actions += '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">Leave a Review</button>';
             } else {
-                actions += '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">To Rate</button>';
+                actions += '<div class="bi-notice">Only completed rentals can be reviewed</div>';
             }
         } else {
             var isRep = !!it.isDisputeReporter;
@@ -632,7 +636,15 @@
         fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }, body: body.toString() })
             .then(function (response) { return response.json().then(function (result) { if (!response.ok) { throw new Error(result.message || 'The request could not be completed.'); } return result; }); })
             .then(function (result) { if (!result.ok) { throw new Error(result.message || 'The request could not be completed.'); } callback(result); })
-            .catch(function (error) { if (onError) { onError(); } toast(error.message || 'The request could not be completed. Refresh and try again.'); });
+            .catch(function (error) {
+                if (onError) { onError(); }
+                var msg = error.message || 'The request could not be completed. Refresh and try again.';
+                if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === 'function') {
+                    window.UniShareUI.toast.error(msg);
+                } else {
+                    toast(msg);
+                }
+            });
     }
 
     function postCondition(id, phase, formId, callback, onError) {
@@ -812,9 +824,28 @@
 
     function doRate(id, itemRating, ownerRating, review) {
         var it = byId(id);
-        if (!it || it.status !== 'Completed' || it.rating) { return; }
+        if (!it || !it.canReview || it.hasReviewed) {
+            var errMsg = 'Only completed, unreviewed rentals can be reviewed.';
+            if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === 'function') {
+                window.UniShareUI.toast.error(errMsg);
+            } else {
+                toast(errMsg);
+            }
+            return;
+        }
         postAction(root.getAttribute('data-rate-url'), { id: id, itemRating: itemRating, ownerRating: ownerRating, review: review || '' }, function (result) {
-            it.rating = itemRating; it.itemRating = itemRating; it.review = review || ''; render(); toast(result.message);
+            it.rating = itemRating;
+            it.itemRating = itemRating;
+            it.ownerRating = ownerRating;
+            it.review = review || '';
+            it.canReview = false;
+            it.hasReviewed = true;
+            render();
+            if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.success === 'function') {
+                window.UniShareUI.toast.success(result.message);
+            } else {
+                toast(result.message);
+            }
         });
     }
 
@@ -825,7 +856,15 @@
         else if (name === 'noshow') { openAsk('bi-noshow', 'bi-noshow-form', id, [['bi-noshow-item', function (i) { return i.name; }], ['bi-noshow-lender', function (i) { return i.lender; }]]); }
         else if (name === 'rate') {
             var it = byId(id);
-            if (!it) return;
+            if (!it || !it.canReview || it.hasReviewed) {
+                var errMsg = 'Only completed, unreviewed rentals can be reviewed.';
+                if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === 'function') {
+                    window.UniShareUI.toast.error(errMsg);
+                } else {
+                    toast(errMsg);
+                }
+                return;
+            }
             state.pendingId = id;
             $('bi-rate-form').reset();
             $('bi-rate-item').textContent = it.name;

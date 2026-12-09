@@ -99,6 +99,7 @@
                         {
                             <div id="react-account-menu" class="account-menu" data-react-account-menu
                                  data-profile-url="@Url.Action("Profile", "Account")"
+                                 data-public-profile-url="@Url.Action("OwnerProfile", "BrowseItems", new { id = User.Identity.Name })"
                                  data-verification-url="@Url.Action("Status", "Verification")"
                                  data-admin-url="@Url.Action("Index", "AdminStudentVerification")"
                                  data-logout-form="account-logout-form"

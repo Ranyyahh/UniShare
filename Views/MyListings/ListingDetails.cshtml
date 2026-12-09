@@ -81,7 +81,15 @@
 
                 <div class="listing-details-actions">
                     <div class="listing-details-actions-left">
-                        <a class="listing-details-btn is-primary" href="@Url.Action("Edit", "MyListings", new { id = Model.Id })">Edit Listing</a>
+                        @if (Model.IsEditLocked)
+                        {
+                            <button type="button" class="listing-details-btn is-primary" disabled aria-disabled="true" title="Locked while a rental or request is in progress." style="opacity:0.5;cursor:not-allowed;pointer-events:none;">Edit Listing</button>
+                            <span class="listing-details-lock-note" title="Locked while a rental or request is in progress." style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:0.85rem;">Locked while a rental or request is in progress.</span>
+                        }
+                        else
+                        {
+                            <a class="listing-details-btn is-primary" href="@Url.Action("Edit", "MyListings", new { id = Model.Id })">Edit Listing</a>
+                        }
                         @if (approval != "REJECTED" && Model.Status != UniShare.Models.ListingStatus.Rented)
                         {
                             using (Html.BeginForm("ToggleAvailability", "MyListings", FormMethod.Post, new { @class = "my-listings-inline-form" }))
@@ -133,3 +141,13 @@
         dialog.addEventListener('click', function (event) { if (event.target === dialog) dialog.close(); });
     })();
 </script>
+@if (TempData["Error"] != null)
+{
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.error === 'function') {
+                window.UniShareUI.toast.error(@Html.Raw(System.Web.Helpers.Json.Encode(TempData["Error"].ToString())));
+            }
+        });
+    </script>
+}

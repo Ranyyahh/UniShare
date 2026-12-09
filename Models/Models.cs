@@ -65,6 +65,8 @@ namespace UniShare.Models
         public bool NoShowReported { get; set; }
         public int? Rating { get; set; }
         public string Review { get; set; }
+        public bool CanReview { get; set; }
+        public bool HasReviewed { get; set; }
         public string DisputeReason { get; set; }
         public string DisputeCategory { get; set; }
         public string DisputeStatus { get; set; }

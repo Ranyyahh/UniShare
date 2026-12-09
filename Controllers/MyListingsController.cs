@@ -37,6 +37,21 @@ namespace UniShare.Controllers
         {
             var vm = new ListingsPageViewModel();
             vm.Listings = MarketplaceService.GetOwnerListings(CurrentOwnerId);
+            foreach (var listing in vm.Listings)
+            {
+                ObjectId itemOid;
+                if (ObjectId.TryParse(listing.Id, out itemOid))
+                {
+                    var lockInfo = GetActiveBookingLockInfo(itemOid);
+                    listing.HasActiveRentalOrReservation = listing.Status == ListingStatus.Rented || lockInfo.IsLocked;
+                    listing.BlockingBookingStatus = lockInfo.BlockingStatus ?? (listing.Status == ListingStatus.Rented ? "ONGOING" : null);
+                    listing.BlockingBookingCount = lockInfo.Count;
+                }
+                else
+                {
+                    listing.HasActiveRentalOrReservation = listing.Status == ListingStatus.Rented;
+                }
+            }
             var ownerBookings = BookingService.ForOwner(CurrentOwnerId);
             vm.PendingRequestCount = ownerBookings.Count(x => new[] { "PENDING", "REQUESTED" }
                 .Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()));
@@ -52,7 +67,10 @@ namespace UniShare.Controllers
             var document = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
             if (document == null) return HttpNotFound();
             var listing = MarketplaceService.ToListing(document);
-            listing.HasActiveRentalOrReservation = string.Equals(document.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(document.Id);
+            var lockInfo = GetActiveBookingLockInfo(document.Id);
+            listing.HasActiveRentalOrReservation = string.Equals(document.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || lockInfo.IsLocked;
+            listing.BlockingBookingStatus = lockInfo.BlockingStatus ?? (string.Equals(document.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) ? "ONGOING" : null);
+            listing.BlockingBookingCount = lockInfo.Count;
             return View("~/Views/MyListings/ListingDetails.cshtml", listing);
         }
 
@@ -312,6 +330,13 @@ namespace UniShare.Controllers
         [VerifiedStudent]
         public ActionResult Edit(string id)
         {
+            var existing = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (existing == null)
+                return HttpNotFound();
+
+            if (IsEditLocked(existing))
+                return RejectLockedEdit(id, isGet: true);
+
             var model = LoadEditModel(id);
             if (model == null)
                 return HttpNotFound();
@@ -326,6 +351,13 @@ namespace UniShare.Controllers
         public ActionResult Edit(string id, EditListingViewModel model)
         {
             model.Id = id;
+            var existing = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            if (existing == null)
+                return HttpNotFound();
+
+            if (IsEditLocked(existing))
+                return RejectLockedEdit(id, isGet: false);
+
             var original = LoadEditModel(id);
             if (original == null)
                 return HttpNotFound();
@@ -348,13 +380,10 @@ namespace UniShare.Controllers
                 return View("~/Views/MyListings/EditListing.cshtml", model);
             }
 
-            var existing = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
+            existing = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
             if (existing == null) return HttpNotFound();
-            if (string.Equals(existing.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(existing.Id))
-            {
-                TempData["Error"] = "A listing cannot be changed during an active rental or reservation.";
-                return RedirectToAction("ItemListings");
-            }
+            if (IsEditLocked(existing))
+                return RejectLockedEdit(id, isGet: false);
 
             var category = GetCategoryOptions().FirstOrDefault(c => c.Id == model.CategoryId);
             var retainedPhotos = (existing.Photos ?? new List<string>()).Where((photo, index) => kept.Contains(index + 1)).ToList();
@@ -375,6 +404,13 @@ namespace UniShare.Controllers
             var requiresReview = string.Equals(existing.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase) ||
                 (string.Equals(existing.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
                  HasImportantChanges(existing, model, category.Name, newPhotos, price, unitHours, dailyRate));
+
+            // Re-verify lock right before saving to prevent race conditions (e.g. a borrower submitting a request while the Edit page was open).
+            if (IsEditLocked(existing))
+            {
+                DeletePhotos(addedPhotos);
+                return RejectLockedEdit(id, isGet: false);
+            }
             var update = Builders<ItemDocument>.Update
                 .Set(x => x.Name, model.ItemName.Trim())
                 .Set(x => x.Description, model.Description.Trim())
@@ -477,13 +513,68 @@ namespace UniShare.Controllers
             return normalized.Count > 0 ? normalized : new List<string> { "Mon", "Tue", "Wed", "Thu", "Fri" };
         }
 
-        private static bool HasBlockingBooking(ObjectId itemId)
+        private struct BookingLockInfo
+        {
+            public bool IsLocked;
+            public string BlockingStatus;
+            public int Count;
+        }
+
+        private static readonly string[] NonTerminalBookingStatuses =
+        {
+            "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING",
+            "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "RETURNED", "DISPUTED"
+        };
+
+        private static BookingLockInfo GetActiveBookingLockInfo(ObjectId itemId)
         {
             BookingService.ExpirePending();
-            var activeStatuses = new[] { "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "DISPUTED" };
-            var filter = Builders<BsonDocument>.Filter.Eq("itemId", itemId) &
-                         Builders<BsonDocument>.Filter.In("status", activeStatuses);
-            return MongoDatabase.Bookings.Find(filter).Limit(1).Any() || MongoDatabase.Rentals.Find(filter).Limit(1).Any();
+            var itemFilter = Builders<BsonDocument>.Filter.Eq("itemId", itemId) |
+                             Builders<BsonDocument>.Filter.Eq("itemId", itemId.ToString());
+            var statusFilter = Builders<BsonDocument>.Filter.In("status", NonTerminalBookingStatuses);
+            var filter = itemFilter & statusFilter;
+
+            var bookingDocs = MongoDatabase.Bookings.Find(filter).ToList();
+            var rentalDocs = MongoDatabase.Rentals.Find(filter).ToList();
+            var total = bookingDocs.Count + rentalDocs.Count;
+            var firstStatus = bookingDocs.Concat(rentalDocs)
+                .Select(x => x.GetValue("status", "").ToString().Trim().ToUpperInvariant())
+                .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+
+            return new BookingLockInfo
+            {
+                IsLocked = total > 0,
+                BlockingStatus = firstStatus,
+                Count = total
+            };
+        }
+
+        private static bool HasBlockingBooking(ObjectId itemId)
+        {
+            return GetActiveBookingLockInfo(itemId).IsLocked;
+        }
+
+        private static bool IsEditLocked(ItemDocument item)
+        {
+            return item != null &&
+                (string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) ||
+                 HasBlockingBooking(item.Id));
+        }
+
+        private ActionResult RejectLockedEdit(string id, bool isGet)
+        {
+            const string message = "This listing cannot be edited while it has an active or pending rental.";
+            var wantsJson = Request.IsAjaxRequest() ||
+                ((Request.Headers["Accept"] ?? "").IndexOf("application/json", StringComparison.OrdinalIgnoreCase) >= 0);
+            if (wantsJson)
+            {
+                Response.StatusCode = 409;
+                return isGet
+                    ? Json(new { ok = false, message = message }, JsonRequestBehavior.AllowGet)
+                    : Json(new { ok = false, message = message });
+            }
+            TempData["Error"] = message;
+            return RedirectToAction("Details", new { id = id });
         }
 
         private static string FormatTimeForDisplay(string value)

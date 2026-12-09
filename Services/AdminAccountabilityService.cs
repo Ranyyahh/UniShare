@@ -82,8 +82,7 @@ namespace UniShare.Services
             var pendingNoShowReports = CountByStatus(MongoDatabase.NoShowIncidents, "PENDING");
             var totalNoShowReports = MongoDatabase.NoShowIncidents.CountDocuments(Builders<BsonDocument>.Filter.Empty);
             var reportedReviews = MongoDatabase.Ratings.CountDocuments(
-                Builders<BsonDocument>.Filter.Eq("isReported", true) &
-                Builders<BsonDocument>.Filter.Ne("isHidden", true));
+                Builders<BsonDocument>.Filter.Eq("isReported", true));
 
             var recent = MongoDatabase.AuditLogs.Find(Builders<AuditLogDocument>.Filter.Empty).SortByDescending(x => x.CreatedAt).Limit(8).ToList();
             return new AdminDashboardViewModel
@@ -903,7 +902,7 @@ namespace UniShare.Services
         public static IList<RatingReviewRowViewModel> GetReviews(string filter)
         {
             var docs = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Empty).SortByDescending(x => x["createdAt"]).Limit(500).ToList();
-            if (String.Equals(filter, "reported", StringComparison.OrdinalIgnoreCase)) docs = docs.Where(x => Bool(x, "isReported") && !Bool(x, "isHidden")).ToList();
+            if (String.Equals(filter, "reported", StringComparison.OrdinalIgnoreCase)) docs = docs.Where(x => Bool(x, "isReported")).ToList();
             return docs.Select(ToReview).ToList();
         }
 
@@ -912,7 +911,7 @@ namespace UniShare.Services
             ObjectId ratingId;
             if (!ObjectId.TryParse(id, out ratingId) || String.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500) return false;
             var doc = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("_id", ratingId)).FirstOrDefault();
-            if (doc == null || ReadObjectId(doc, "reviewerId") == reporterId || Bool(doc, "isHidden")) return false;
+            if (doc == null || ReadObjectId(doc, "reviewerId") == reporterId) return false;
             var now = DateTime.UtcNow;
             var reports = doc.GetValue("reports", new BsonArray()).AsBsonArray;
             if (reports.Any(x => x.IsBsonDocument && ReadObjectId(x.AsBsonDocument, "reportedBy") == reporterId)) return false;
@@ -922,18 +921,19 @@ namespace UniShare.Services
             return true;
         }
 
-        public static bool ModerateReview(string id, ObjectId adminId, string decision, string notes)
+        public static bool DismissReviewFlag(string id, ObjectId adminId)
         {
             ObjectId ratingId;
-            decision = (decision ?? "").Trim().ToUpperInvariant();
-            if (!ObjectId.TryParse(id, out ratingId) || (decision != "HIDE" && decision != "DISMISS" && decision != "RESTORE")) return false;
-            if (notes != null && notes.Length > 1000) notes = notes.Substring(0, 1000);
-            var update = Builders<BsonDocument>.Update.Set("moderatedAt", DateTime.UtcNow).Set("moderatedBy", adminId).Set("moderationNotes", notes ?? "");
-            if (decision == "HIDE") update = update.Set("isHidden", true).Set("moderationStatus", "HIDDEN").Set("isReported", false);
-            else if (decision == "RESTORE") update = update.Set("isHidden", false).Set("moderationStatus", "ACTIVE").Set("isReported", false);
-            else update = update.Set("isReported", false).Set("reportReason", "");
+            if (!ObjectId.TryParse(id, out ratingId)) return false;
+            var update = Builders<BsonDocument>.Update
+                .Set("moderatedAt", DateTime.UtcNow)
+                .Set("moderatedBy", adminId)
+                .Set("isHidden", false)
+                .Set("moderationStatus", "ACTIVE")
+                .Set("isReported", false)
+                .Set("reportReason", "");
             if (MongoDatabase.Ratings.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", ratingId), update).ModifiedCount != 1) return false;
-            WriteAudit(adminId, "REVIEW_" + decision, "RATING", ratingId, new BsonDocument { { "notes", notes ?? "" } });
+            WriteAudit(adminId, "REVIEW_DISMISS", "RATING", ratingId, new BsonDocument());
             return true;
         }
 
@@ -1356,7 +1356,7 @@ namespace UniShare.Services
                 Id = id, BookingId = ReadString(doc, "bookingId"), ItemName = item == null ? "Rental item" : item.Name,
                 ReviewerName = reviewer == null ? "Student" : FullName(reviewer), ReviewedUserName = reviewed == null ? "Student" : FullName(reviewed),
                 ItemRating = ReadNullableInt(doc, "itemRating"), OwnerRating = ReadNullableInt(doc, "ownerRating") ?? ReadNullableInt(doc, "rating"),
-                Review = ReadString(doc, "review"), Status = Bool(doc, "isHidden") ? "HIDDEN" : (Bool(doc, "isReported") ? "REPORTED" : "VISIBLE"),
+                Review = ReadString(doc, "review"), Status = Bool(doc, "isReported") ? "REPORTED" : "VISIBLE",
                 ReportReason = ReadString(doc, "reportReason"), CreatedAt = ReadDate(doc, "createdAt", DateTime.UtcNow).ToLocalTime()
             };
         }
