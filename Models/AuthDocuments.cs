@@ -177,6 +177,10 @@ namespace UniShare.Models
         [BsonElement("pricePerDay")] public double PricePerDay { get; set; }
         [BsonElement("hourlyRate")] public double HourlyRate { get; set; }
         [BsonElement("dailyRate")] public double DailyRate { get; set; }
+        [BsonElement("rateAmount")]
+        [BsonRepresentation(BsonType.Double)]
+        public decimal RateAmount { get; set; }
+        [BsonElement("durationUnitHours")] public int DurationUnitHours { get; set; }
         [BsonElement("pricingUnitHours")] public int PricingUnitHours { get; set; }
         [BsonElement("rentalDurationMode")] public string RentalDurationMode { get; set; }
         [BsonElement("is24HourOnly")] public bool Is24HourOnly { get; set; }

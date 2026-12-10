@@ -220,7 +220,7 @@
                                 <span class="absolute bottom-3 left-3 availability-badge availability-badge--available shadow-sm">Available Now</span>
                             }
                             <span class="absolute bottom-3 right-3 bg-slate-950/85 backdrop-blur-md border border-white/10 text-slate-50 font-bold tabular-nums text-xs px-3 py-1 rounded-full shadow-md">
-                                ₱@item.PricePerHour.ToString("0.##") <span class="font-normal text-[10px] text-slate-400">/ hr</span>
+                                ₱@item.RateAmount.ToString("0.##") <span class="font-normal text-[10px] text-slate-400">/ @UniShare.Services.RentalPricing.FormatUnitSuffix(item.DurationUnitHours)</span>
                             </span>
                         </div>
                         <div class="p-4 flex flex-col gap-3 flex-1">
@@ -289,7 +289,7 @@
                             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full @item.ConditionBadgeClasses">@item.Condition</span>
                         </div>
                         <div class="mt-auto pt-3 border-t border-slate-800/70 flex items-center justify-between text-xs">
-                            <span class="font-bold tabular-nums text-blue-300 shrink-0">₱@item.PricePerHour.ToString("0.##") <span class="font-normal text-[10px] text-slate-400">/ hr</span></span>
+                            <span class="font-bold tabular-nums text-blue-300 shrink-0">₱@item.RateAmount.ToString("0.##") <span class="font-normal text-[10px] text-slate-400">/ @UniShare.Services.RentalPricing.FormatUnitSuffix(item.DurationUnitHours)</span></span>
                             @if (item.IsOwner)
                             {
                                 <span class="text-xs font-semibold text-amber-300 group-hover:text-amber-200">Manage</span>

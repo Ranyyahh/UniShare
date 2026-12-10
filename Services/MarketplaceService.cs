@@ -156,12 +156,8 @@ namespace UniShare.Services
         {
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var location = item.Location ?? new ItemLocationDocument();
-            var unitHours = details.PricingUnitHours;
-            if (unitHours == 0 || (unitHours < 0 && unitHours != -3)) unitHours = 24;
-            var unitSpan = unitHours == -3 ? (3d / 60d) : unitHours;
-            var price = details.HourlyRate > 0
-                ? (decimal)(details.HourlyRate * unitSpan)
-                : (decimal)(details.PricePerDay > 0 ? details.PricePerDay : details.DailyRate);
+            var unitHours = RentalPricing.GetDurationUnitHours(details);
+            var price = RentalPricing.GetRateAmount(details);
             var category = ItemCategoryCatalog.Normalize(item.Category);
             var categoryId = CategoryId(category);
             var status = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase)
@@ -184,6 +180,8 @@ namespace UniShare.Services
                 Condition = NormalizeCondition(item.Condition),
                 Price = price,
                 PerHours = unitHours,
+                RateAmount = price,
+                DurationUnitHours = unitHours,
                 PriceNote = details.EnableFullDayBundle ? "₱" + (decimal)details.DailyRate + " whole day" : "Daily rate ₱" + (decimal)details.PricePerDay,
                 Location = FormatLocation(location),
                 Status = status,
@@ -205,9 +203,9 @@ namespace UniShare.Services
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var location = item.Location ?? new ItemLocationDocument();
             var rate = (decimal)RentalPricing.GetHourlyRate(details);
-            var is24HourOnly = details.Is24HourOnly ||
-                string.Equals(details.RentalDurationMode, "24_HOURS", StringComparison.OrdinalIgnoreCase) ||
-                details.PricingUnitHours == 24;
+            var durationUnitHours = RentalPricing.GetDurationUnitHours(details);
+            var rateAmount = RentalPricing.GetRateAmount(details);
+            var is24HourOnly = durationUnitHours == 24;
             var ownerName = owner == null ? null : (owner.FirstName + " " + owner.LastName).Trim();
             var images = GetListingImageUrls(item);
             var rating = GetOwnerRatingSummary(item.OwnerId);
@@ -228,7 +226,9 @@ namespace UniShare.Services
                 Description = item.Description,
                 HourlyRate = rate,
                 DailyRate = (decimal)(details.DailyRate > 0 ? details.DailyRate : details.PricePerDay),
-                PricingUnitHours = details.PricingUnitHours,
+                RateAmount = rateAmount,
+                DurationUnitHours = durationUnitHours,
+                PricingUnitHours = durationUnitHours,
                 Is24HourOnly = is24HourOnly,
                 RentalDurationMode = is24HourOnly ? "24_HOURS" : "HOURLY",
                 IsAvailable = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase),

@@ -75,6 +75,8 @@ namespace UniShare.Controllers
         {
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var pricePerHour = (decimal)RentalPricing.GetHourlyRate(details);
+            var rateAmount = RentalPricing.GetRateAmount(details);
+            var durationUnitHours = RentalPricing.GetDurationUnitHours(details);
             UserDocument owner;
             var ownerName = owners.TryGetValue(item.OwnerId, out owner)
                 ? (owner.FirstName + " " + owner.LastName).Trim()
@@ -96,6 +98,8 @@ namespace UniShare.Controllers
                 Campus = item.Location == null ? "Campus not specified" : item.Location.Campus,
                 Condition = item.Condition == null ? "Good" : item.Condition.Replace('_', ' '),
                 PricePerHour = pricePerHour,
+                RateAmount = rateAmount,
+                DurationUnitHours = durationUnitHours,
                 ImageUrls = imageUrls,
                 ImageUrl = imageUrls.FirstOrDefault(),
                 OwnerName = ownerName,

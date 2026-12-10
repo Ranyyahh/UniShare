@@ -184,13 +184,14 @@
             <div class="op-listings-grid" id="owner-listings-grid">
                 @foreach (var item in Model.Listings)
                 {
-                    var hourlyRate = item.Price / Math.Max(1, item.PerHours);
+                    var rateAmount = item.RateAmount > 0m ? item.RateAmount : item.Price;
+                    var unitHours = item.DurationUnitHours != 0 ? item.DurationUnitHours : item.PerHours;
                     var locationText = !string.IsNullOrWhiteSpace(item.Location) ? item.Location : (string.IsNullOrWhiteSpace(Model.Campus) ? "QCU Campus" : Model.Campus);
                     <article class="op-item-card group owner-listing-result"
                              data-title="@item.Title"
                              data-category="@item.CategoryLabel"
                              data-condition="@item.Condition"
-                             data-price="@hourlyRate.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                             data-price="@rateAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                              data-created="@item.CreatedAt.Ticks">
                         <div>
                             <div class="op-item-card__media">
@@ -207,7 +208,7 @@
                                 }
                                 <span class="op-item-card__condition">@item.Condition</span>
                                 <span class="op-item-card__price tabular-nums">
-                                    ₱@hourlyRate.ToString("0.##") <small>/ hr</small>
+                                    ₱@rateAmount.ToString("0.00") <small>/ @UniShare.Services.RentalPricing.FormatUnitSuffix(unitHours)</small>
                                 </span>
                             </div>
 

@@ -192,6 +192,14 @@
             row('Transaction ID', it.txn) + row('Total Paid', PESO + it.total, 'bi-facts__total') + '</dl>';
     }
 
+    function rateUnitSuffix(it) {
+        var unit = Number(it.durationUnitHours) || 1;
+        return unit === -3 ? '3 mins' : (unit === 1 ? 'hr' : unit + ' hrs');
+    }
+    function rateAmountValue(it) {
+        return (it.rateAmount != null && Number(it.rateAmount) > 0) ? Number(it.rateAmount) : Number(it.price || 0);
+    }
+
     function factsFull(it) {
         var late = lateInfo(it), fee = Number(it.total), id = it.id;
         if (isNaN(fee)) { fee = it.price * it.hours; }
@@ -221,7 +229,7 @@
             row('Pick-up Point', esc(it.pickup)) +
             row('Payment Method', esc(it.payment)) + row('Payment Status', payStatusPill(it.paymentStatus)) +
             row('Transaction ID', esc(it.txn)) +
-            row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + ')</small>', PESO + fee.toFixed(2)) +
+            row('Rental Fee <small>(' + PESO + priceText(rateAmountValue(it)) + ' / ' + rateUnitSuffix(it) + ' · ' + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + ')</small>', PESO + fee.toFixed(2)) +
             row('Replacement Value <small>(not collected upfront)</small>', money(Number(it.replacementValue) || 0)) +
             row('Overdue', overdue, overCls) +
             row('Late Fee' + calc, money(late.fee), late.over ? 'bi-facts__late' : '', late.over && late.live ? ' data-lfee="' + id + '"' : '') +
@@ -273,7 +281,7 @@
             '<span>' + esc(it.name) + '</span>' +
             '<span class="card-rating">' + (it.itemRating ? '<span class="star-icon">&#9733;</span> ' + ratingText(it.itemRating) : '') + '</span>' +
             '</h3>' +
-            '<div class="bi-meta" style="margin-bottom: 4px;"><span class="bi-price">' + PESO + priceText(it.price) + '<small>/hr</small></span>' +
+            '<div class="bi-meta" style="margin-bottom: 4px;"><span class="bi-price">' + PESO + priceText(rateAmountValue(it)) + '<small> / ' + rateUnitSuffix(it) + '</small></span>' +
             '<span class="bi-lender" style="display:flex; align-items:center; gap:4px;">Lender: <strong>' + esc(it.lender) + '</strong> <span class="owner-rating">' + (it.ownerRating ? '<span class="star-icon">&#9733;</span> ' + ratingText(it.ownerRating) : '') + '</span></span></div>' +
             '<div class="bi-foot">' + foot + '</div></div></article>';
     }
@@ -580,7 +588,7 @@
             '<span>' + esc(it.name) + '</span>' +
             '<span style="font-size:16px; color:var(--text-secondary); font-weight:600; display:flex; align-items:center; gap:2px;">' + (it.itemRating ? '<span style="color:#f59e0b;">&#9733;</span> ' + ratingText(it.itemRating) : '') + '</span>' +
             '</h3>' +
-            '<div class="bi-dialog__price">' + PESO + priceText(it.price) + '<small>/hr</small></div>' +
+            '<div class="bi-dialog__price">' + PESO + priceText(rateAmountValue(it)) + '<small> / ' + rateUnitSuffix(it) + '</small></div>' +
             '<div class="bi-factbox">' + factsFull(it) + '</div>' + timerPanel(it) +
             (it.disputeStatus === 'RESOLVED' || it.disputeStatus === 'AWAITING_SETTLEMENT' || (it.disputeRuling && it.disputeRuling !== 'BsonNull')
                 ? '<div class="us-dispute-res-card"><div class="us-dispute-res-card__head"><span class="us-dispute-res-card__code">' + esc(it.disputeCode || 'DISPUTE') + '</span><span class="us-dispute-res-card__ruling">' + rulingPrefix + esc(rulingLabel) + '</span></div>' +

@@ -110,7 +110,7 @@
                 }
                 <div class="rate-label">CAMPUS RENTAL RATE</div>
                 <div class="d-flex justify-content-between align-items-end">
-                    <div><span class="rate-price">₱@Model.HourlyRate.ToString("0.##")</span> <span class="text-secondary">/ hr</span></div>
+                    <div><span class="rate-price">₱@Model.RateAmount.ToString("0.00")</span> <span class="text-secondary">/ @UniShare.Services.RentalPricing.FormatUnitSuffix(Model.DurationUnitHours)</span></div>
                     <span class="state-badge">Daily rate ₱@Model.DailyRate.ToString("0.##")</span>
                 </div>
                 <div class="small my-3">

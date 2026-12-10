@@ -11,7 +11,10 @@ namespace UniShare.Services
     /// <summary>Booking persistence and state transitions for the MongoDB-backed MVC app.</summary>
     public static class BookingService
     {
-        private static readonly int[] PermittedDurationHours = { -3, 1, 2, 3, 4, 6, 8, 12, 24 };
+        private static bool IsPermittedDuration(int durationHours)
+        {
+            return durationHours == -3 || (durationHours >= 1 && durationHours <= 24);
+        }
         private static readonly string[] NonBlockingStatuses = { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED", "COMPLETED", "COMPLETE", "NO_SHOW" };
         private static readonly string[] AcceptedStatuses = { "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "RETURNED", "DISPUTED" };
         private static readonly string[] CandidateHandoverSlots = Enumerable.Range(9, 16)
@@ -21,8 +24,8 @@ namespace UniShare.Services
         {
             ExpirePending();
             if (!ObjectId.TryParse(itemId, out var parsedItemId)) throw new BookingException("The selected item is invalid.");
-            if (!PermittedDurationHours.Contains(durationHours))
-                throw new BookingException("Choose one of the available rental durations.");
+            if (!IsPermittedDuration(durationHours))
+                throw new BookingException("Choose a valid rental duration between 1 and 24 hours.", 400);
             if (!DateTime.TryParseExact(handoverTime, new[] { "hh:mm tt", "h:mm tt" }, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out var time)) throw new BookingException("Choose a valid handover time.");
             var start = DateTime.SpecifyKind(handoverDate.Date.Add(time.TimeOfDay), DateTimeKind.Local);
@@ -48,17 +51,16 @@ namespace UniShare.Services
                 throw new BookingException("This item is not available for rental.");
             if (!GetHandoverSlots(item).Any(x => string.Equals(x, handoverTime.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new BookingException("Choose one of the handover times in the owner's schedule.");
-            var is24HourOnly = item.RentalDetails != null &&
-                (item.RentalDetails.Is24HourOnly ||
-                 string.Equals(item.RentalDetails.RentalDurationMode, "24_HOURS", StringComparison.OrdinalIgnoreCase) ||
-                 item.RentalDetails.PricingUnitHours == 24);
-            if (is24HourOnly && durationHours != 24)
-                throw new BookingException("This listing is only available for 24-hour rentals.");
+            var unitHours = RentalPricing.GetDurationUnitHours(item.RentalDetails);
+            if (unitHours >= 1 && (durationHours == -3 || durationHours < unitHours || durationHours % unitHours != 0))
+                throw new BookingException(
+                    string.Format(CultureInfo.InvariantCulture, "Rental duration must be at least {0} hour{1} and in multiples of {0} hour{1}.", unitHours, unitHours == 1 ? "" : "s"),
+                    400);
             var end = RentalPricing.AddDuration(start, durationHours);
-            var rate = RentalPricing.GetHourlyRate(item.RentalDetails);
+            var rateAmount = RentalPricing.GetRateAmount(item.RentalDetails);
             if (!IsWithinListingSchedule(item, start, end))
                 throw new BookingException("Choose a day and handover time within the owner's availability schedule.");
-            if (rate <= 0) throw new BookingException("The owner has not configured a valid rental rate.");
+            if (rateAmount <= 0m) throw new BookingException("The owner has not configured a valid rental rate.");
             EnsureLockIndex();
             var lockToken = ObjectId.GenerateNewId();
             AcquireItemLock(item.ItemId, lockToken);
@@ -68,11 +70,11 @@ namespace UniShare.Services
             if (conflictEnd.HasValue)
             {
                 var afterText = conflictEnd.Value.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture);
-                throw new BookingException("This item is already booked during your selected schedule. Available after " + afterText + ".");
+                throw new BookingException("This item is already booked during your selected schedule. Available after " + afterText + ".", 409);
             }
             var now = DateTime.UtcNow;
             var bookingId = ObjectId.GenerateNewId();
-            var fee = RentalPricing.CalculateRentalFee(rate, durationHours);
+            var fee = (double)RentalPricing.CalculateRentalFee(rateAmount, unitHours, durationHours);
             var pricePerDay = item.RentalDetails != null ? item.RentalDetails.PricePerDay : 0d;
             var pickupLocation = new BsonDocument
             {
@@ -84,7 +86,7 @@ namespace UniShare.Services
                 { "bookingId", bookingId }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
                 { "itemId", item.ItemId }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
                 { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours == -3 ? "3 mins" : durationHours + " hours" },
-                { "quantity", 1 }, { "pricePerDay", pricePerDay }, { "replacementValue", item.RentalDetails == null ? 0m : item.RentalDetails.ReplacementValue }, { "totalAmount", fee }, { "estimatedFee", fee },
+                { "quantity", 1 }, { "pricePerDay", pricePerDay }, { "rateAmount", (double)rateAmount }, { "durationUnitHours", unitHours }, { "replacementValue", item.RentalDetails == null ? 0m : item.RentalDetails.ReplacementValue }, { "totalAmount", fee }, { "estimatedFee", fee },
                 { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 0 }, { "lateGraceSeconds", RentalPricing.DefaultGraceSeconds },
                 { "pickupLocation", pickupLocation }, { "purpose", (notes ?? "").Trim() },
                 { "createdAt", now }, { "updatedAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
@@ -158,7 +160,7 @@ namespace UniShare.Services
 
         public static List<string> GetUnavailableHandoverSlots(ObjectId itemId, DateTime date, int durationHours)
         {
-            if (!PermittedDurationHours.Contains(durationHours)) throw new BookingException("Choose one of the available rental durations.");
+            if (!IsPermittedDuration(durationHours)) throw new BookingException("Choose a valid rental duration between 1 and 24 hours.", 400);
             ExpirePending();
             var bookings = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("itemId", itemId)).ToList();
             var item = MongoDatabase.Items.Find(x => x.ItemId == itemId).FirstOrDefault();
@@ -265,7 +267,7 @@ namespace UniShare.Services
                 if (booking == null || IsExpired(booking, DateTime.UtcNow)) { ExpirePending(); return false; }
                 var start = Date(booking, "startDate", Date(booking, "handoverDate", DateTime.MinValue));
                 var end = Date(booking, "endDate", RentalPricing.AddDuration(start, Number(booking, "durationHours", 1)));
-                if (accept && (start <= DateTime.UtcNow || !PermittedDurationHours.Contains(Number(booking, "durationHours", 0)) ||
+                if (accept && (start <= DateTime.UtcNow || !IsPermittedDuration(Number(booking, "durationHours", 0)) ||
                     !IsWithinListingSchedule(ownedItem, start, end))) return false;
                 if (accept && HasAcceptedConflict(itemId.AsObjectId, start, end, bookingId)) return false;
                 var decisionAt = DateTime.UtcNow;
@@ -581,9 +583,16 @@ namespace UniShare.Services
             var now = DateTime.UtcNow;
             MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("itemId", itemId) & Builders<BsonDocument>.Filter.Lte("expiresAt", now));
             try { MongoDatabase.BookingLocks.InsertOne(new BsonDocument { { "bookingLockId", ObjectId.GenerateNewId() }, { "itemId", itemId }, { "token", token }, { "expiresAt", now.AddSeconds(30) } }); }
-            catch (MongoWriteException) { throw new BookingException("Another request is updating this item schedule. Please try again."); }
+            catch (MongoWriteException) { throw new BookingException("Another request is updating this item schedule. Please try again.", 409); }
         }
     }
 
-    public class BookingException : Exception { public BookingException(string message) : base(message) { } }
+    public class BookingException : Exception
+    {
+        public int StatusCode { get; }
+        public BookingException(string message, int statusCode = 400) : base(message)
+        {
+            StatusCode = statusCode;
+        }
+    }
 }

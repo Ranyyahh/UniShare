@@ -15,6 +15,8 @@
     var requestNumber = 0;
     var isLoading = false;
     var rate = Number(form.dataset.hourlyRate) || 0;
+    var rateAmount = Number(form.dataset.rateAmount) || 0;
+    var durationUnitHours = Number(form.dataset.durationUnitHours) || 1;
     var dateInput = document.getElementById('handover-date');
     var timeInput = document.getElementById('handover-time');
     var durationInput = document.getElementById('duration');
@@ -77,7 +79,7 @@
     function formatDate(date) {
         return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
     }
-    function selectedDuration() { return Number(durationInput.value) || 2; }
+    function selectedDuration() { return Number(durationInput.value) || durationUnitHours; }
     function setStatusState(text, state) {
         var statusEl = $('availability-status');
         var pillEl = $('availability-pill');
@@ -122,12 +124,22 @@
             helperEl.hidden = true;
         }
     }
+    function computeRentalFee(hours) {
+        if (rateAmount > 0) {
+            if (hours === -3) {
+                return durationUnitHours === -3 ? rateAmount : (rateAmount / Math.max(1, durationUnitHours)) * (3 / 60);
+            }
+            var unit = durationUnitHours === -3 ? (3 / 60) : Math.max(1, durationUnitHours);
+            return (hours / unit) * rateAmount;
+        }
+        var effectiveHours = hours === -3 ? (3 / 60) : hours;
+        return rate * effectiveHours;
+    }
     function updateSummary() {
         var hours = selectedDuration();
         var isThreeMins = hours === -3;
-        var effectiveHours = isThreeMins ? (3 / 60) : hours;
         var labelText = isThreeMins ? '3 mins' : (hours + ' hour' + (hours === 1 ? '' : 's'));
-        var formattedTotal = '₱' + (rate * effectiveHours).toFixed(2);
+        var formattedTotal = '₱' + computeRentalFee(hours).toFixed(2);
         $('duration-label').textContent = labelText;
         $('fee-total').textContent = formattedTotal;
         var mobileFeeEl = $('mobile-fee-total');

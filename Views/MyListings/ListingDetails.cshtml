@@ -66,8 +66,8 @@
                     <div>
                         <span class="listing-details-rate-label">Rental Rate</span>
                         <div class="listing-details-rate-value">
-                            <strong>&#8369;@Model.Price.ToString("N2")</strong>
-                            <span>/ @(Model.PerHours == -3 ? "3 mins" : Model.PerHours + " hr" + (Model.PerHours == 1 ? "" : "s"))</span>
+                            <strong>&#8369;@Model.RateAmount.ToString("N2")</strong>
+                            <span>/ @UniShare.Services.RentalPricing.FormatUnitSuffix(Model.DurationUnitHours)</span>
                         </div>
                     </div>
                     <span class="listing-details-submitted">Submitted @(Model.CreatedAt == default(DateTime) ? "-" : Model.CreatedAt.ToLocalTime().ToString("MMM d, yyyy"))</span>

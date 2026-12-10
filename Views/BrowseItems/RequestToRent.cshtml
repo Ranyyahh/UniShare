@@ -935,9 +935,20 @@
                 <span class="rental-meta-pill__label">Handover Window</span>
                 <span class="rental-meta-pill__value">@(string.IsNullOrWhiteSpace(Model.AvailableHours) ? "Choose a time below" : Model.AvailableHours)</span>
             </div>
+@{
+    var unitHours = Model.DurationUnitHours == -3 || (Model.DurationUnitHours >= 1 && Model.DurationUnitHours <= 24)
+        ? Model.DurationUnitHours
+        : (Model.Is24HourOnly ? 24 : 1);
+    var rateAmount = Model.RateAmount > 0m ? Model.RateAmount : Model.HourlyRate;
+    var unitSuffix = UniShare.Services.RentalPricing.FormatUnitSuffix(unitHours);
+    var durationChoices = unitHours == -3
+        ? new[] { -3, 1, 2, 3, 4, 6, 8, 12, 24 }
+        : Enumerable.Range(1, Math.Max(1, 24 / unitHours)).Select(k => k * unitHours).ToArray();
+    var defaultDurationLabel = unitHours == -3 ? "3 mins" : (unitHours + " hour" + (unitHours == 1 ? "" : "s"));
+}
             <div class="rental-meta-pill rental-meta-pill--rate">
                 <span class="rental-meta-pill__label">Rental Rate</span>
-                <span class="rental-meta-pill__value tabular-nums">₱@Model.HourlyRate.ToString("0.00") <span class="rental-meta-pill__unit">/ hour</span></span>
+                <span class="rental-meta-pill__value tabular-nums">₱@rateAmount.ToString("0.00") <span class="rental-meta-pill__unit">/ @unitSuffix</span></span>
             </div>
         </div>
     </div>
@@ -947,6 +958,8 @@
         id = "rental-form",
         data_availability_url = Url.Action("UnavailableHandoverSlots", "BrowseItems"),
         data_hourly_rate = Model.HourlyRate.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        data_rate_amount = rateAmount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        data_duration_unit_hours = unitHours.ToString(System.Globalization.CultureInfo.InvariantCulture),
         data_available_days = string.Join(",", Model.AvailableDays ?? new System.Collections.Generic.List<string>()),
         data_booked_windows = System.Web.Helpers.Json.Encode((Model.BookedWindows ?? new System.Collections.Generic.List<UniShare.Models.BookedWindowViewModel>()).Select(w => new { startDateTime = w.StartDateTime, endDateTime = w.EndDateTime }))
     }))
@@ -958,7 +971,7 @@
 
         @Html.AntiForgeryToken()
         <input type="hidden" name="id" value="@Model.ItemId" />
-        <input type="hidden" name="duration" id="duration" value="@(Model.Is24HourOnly ? 24 : 2)" />
+        <input type="hidden" name="duration" id="duration" value="@unitHours" />
         <input type="hidden" name="handoverDate" id="handover-date" value="@today.ToString("yyyy-MM-dd")" />
         <input type="hidden" name="handoverTime" id="handover-time" value="09:00 AM" />
 
@@ -988,20 +1001,13 @@
 
                     <div class="rental-step-row">
                         <div class="rental-step">1. Rental Duration</div>
-                        <div class="availability-hint">Paid usage period (Max. 24 hours per booking)</div>
+                        <div class="availability-hint">Minimum @(unitHours == -3 ? "3 mins" : unitHours + " hour" + (unitHours == 1 ? "" : "s")) · Max. 24 hours per booking</div>
                     </div>
                     <div class="duration-grid">
-                        @if (Model.Is24HourOnly)
+                        @foreach (var hours in durationChoices)
                         {
-                            <button type="button" class="duration-btn active" data-hours="24">24 h</button>
-                        }
-                        else
-                        {
-                            <button type="button" class="duration-btn" data-hours="-3">3m</button>
-                            foreach (var hours in new[] { 1, 2, 3, 4, 6, 8, 12, 24 })
-                            {
-                                <button type="button" class="duration-btn @(hours == 2 ? "active" : "")" data-hours="@hours">@hours h</button>
-                            }
+                            var label = hours == -3 ? "3m" : (hours + " h");
+                            <button type="button" class="duration-btn @(hours == unitHours ? "active" : "")" data-hours="@hours">@label</button>
                         }
                     </div>
 
@@ -1099,11 +1105,11 @@
                         <div class="fee-breakdown">
                             <div class="fee-row">
                                 <span>Rental Rate</span>
-                                <strong class="tabular-nums">₱@Model.HourlyRate.ToString("0.00") / hr</strong>
+                                <strong class="tabular-nums">₱@rateAmount.ToString("0.00") / @unitSuffix</strong>
                             </div>
                             <div class="fee-row">
                                 <span>Rental Duration</span>
-                                <strong id="duration-label" class="tabular-nums">@(Model.Is24HourOnly ? "24 hours" : "2 hours")</strong>
+                                <strong id="duration-label" class="tabular-nums">@defaultDurationLabel</strong>
                             </div>
                             <div class="fee-row">
                                 <span>Replacement Value</span>
@@ -1112,7 +1118,7 @@
                             <p class="small text-secondary mb-2">Not collected upfront; applies only if the item is damaged or lost.</p>
                             <div class="fee-total">
                                 <span>Estimated Rental Fee</span>
-                                <strong id="fee-total" class="tabular-nums">₱@((Model.HourlyRate * 2).ToString("0.00"))</strong>
+                                <strong id="fee-total" class="tabular-nums">₱@rateAmount.ToString("0.00")</strong>
                             </div>
                         </div>
 
@@ -1133,7 +1139,7 @@
 <div class="mobile-checkout-bar">
     <div class="mobile-checkout-bar__price">
         <span class="mobile-checkout-bar__label">Estimated Rental Fee</span>
-        <span class="mobile-checkout-bar__amount tabular-nums" id="mobile-fee-total">₱@((Model.HourlyRate * 2).ToString("0.00"))</span>
+        <span class="mobile-checkout-bar__amount tabular-nums" id="mobile-fee-total">₱@rateAmount.ToString("0.00")</span>
     </div>
     <button type="submit" form="rental-form" class="submit-btn">
         <i class="bi bi-send" aria-hidden="true"></i>

@@ -117,7 +117,7 @@
                 <div class="filter-group">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <h3 class="mb-0">Rental Rate (PHP)</h3>
-                        <span id="price-label" class="price-range-label">₱0 – ₱100 / hr</span>
+                        <span id="price-label" class="price-range-label">₱0 – ₱100</span>
                     </div>
 
                     <div class="dual-range">
@@ -183,7 +183,7 @@
             /* ===================== DATA ===================== */
             var DETAILS_URL = "@Url.Action("ItemDetails", "BrowseItems")?id=__ID__";
             var PAGE_SIZE = 8;
-            var PRICE_MIN = 0, PRICE_MAX = @(Model.Items.Count == 0 ? 100 : Math.Max(100, Math.Ceiling((double)Model.Items.Max(i => i.HourlyRate) / 100) * 100));
+            var PRICE_MIN = 0, PRICE_MAX = @(Model.Items.Count == 0 ? 100 : Math.Max(100, Math.Ceiling((double)Model.Items.Max(i => i.RateAmount) / 100) * 100));
             document.getElementById("range-min").max = PRICE_MAX;
             document.getElementById("range-max").max = PRICE_MAX;
             document.getElementById("min-price").max = PRICE_MAX;
@@ -195,7 +195,7 @@
 
             var CONDITIONS = ["Like New", "Good", "Fair", "Heavy Use"];
 
-            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, isOwner = i.IsOwner, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.HourlyRate, 0), rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, isCurrentlyRented = i.IsCurrentlyRented, availableAfter = i.AvailableAfterLabel, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl, imgs = i.ImageUrls })));
+            var ITEMS = @Html.Raw(Json.Encode(Model.Items.Select(i => new { id = i.ItemId, isOwner = i.IsOwner, name = i.ItemName, category = i.Category, campus = i.Campus, condition = i.Condition, rate = Math.Round(i.RateAmount, 2), rateAmount = Math.Round(i.RateAmount, 2), durationUnitHours = i.DurationUnitHours, rating = i.Rating, reviews = i.ReviewCount, available = i.IsAvailable, isCurrentlyRented = i.IsCurrentlyRented, availableAfter = i.AvailableAfterLabel, popular = i.BookingCount, newest = i.CreatedAtTicks, keywords = (i.ItemName + " " + i.Category + " " + i.Description), desc = i.Description, img = i.ImageUrl, imgs = i.ImageUrls })));
             var MANAGE_URL = "@Url.Action("Details", "MyListings", new { id = "__ID__" })";
 
             /* ===================== STATE ===================== */
@@ -236,7 +236,9 @@
             }
 
             function priceText(i) {
-                return "₱" + Number(i.rate).toFixed(0) + " / hr";
+                var unit = Number(i.durationUnitHours) || 1;
+                var suffix = unit === -3 ? "3 mins" : (unit === 1 ? "hr" : unit + " hrs");
+                return "₱" + Number(i.rateAmount != null ? i.rateAmount : i.rate).toFixed(2) + " / " + suffix;
             }
 
 
@@ -370,7 +372,7 @@
                 $("max-price").value = hi;
                 $("range-min").value = lo;
                 $("range-max").value = hi;
-                $("price-label").textContent = "₱" + lo + " – ₱" + hi + " / hr";
+                $("price-label").textContent = "₱" + lo + " – ₱" + hi;
                 var span = PRICE_MAX - PRICE_MIN;
                 $("range-fill").style.left = ((lo - PRICE_MIN) / span * 100) + "%";
                 $("range-fill").style.width = ((hi - lo) / span * 100) + "%";

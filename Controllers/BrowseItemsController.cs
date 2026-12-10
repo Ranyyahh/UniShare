@@ -43,6 +43,8 @@ namespace UniShare.Controllers
                 var isCurrentlyRented = isRentedStatus || snap.IsCurrentlyRented;
                 var available = !isCurrentlyRented && string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
                 var hourly = (decimal)RentalPricing.GetHourlyRate(details);
+                var rateAmount = RentalPricing.GetRateAmount(details);
+                var durationUnitHours = RentalPricing.GetDurationUnitHours(details);
                 UserDocument owner;
                 var rating = ratingMap.ContainsKey(item.OwnerId) ? ratingMap[item.OwnerId] : null;
                 var photos = MarketplaceService.GetListingImageUrls(item);
@@ -64,6 +66,8 @@ namespace UniShare.Controllers
                     AvailableAfterLabel = snap.AvailableAfterLabel,
                     HourlyRate = hourly,
                     DailyRate = (decimal)(details.DailyRate > 0 ? details.DailyRate : details.PricePerDay),
+                    RateAmount = rateAmount,
+                    DurationUnitHours = durationUnitHours,
                     OwnerName = ownerMap.TryGetValue(item.OwnerId, out owner) ? (owner.FirstName + " " + owner.LastName).Trim() : null,
                     Rating = rating == null ? (double?)null : rating.Average,
                     ReviewCount = rating == null ? 0 : rating.Count,
@@ -317,9 +321,9 @@ namespace UniShare.Controllers
             }
             catch (BookingException ex)
             {
+                Response.StatusCode = ex.StatusCode;
                 if (Request.IsAjaxRequest())
                 {
-                    Response.StatusCode = 409;
                     return Json(new { ok = false, message = ex.Message });
                 }
                 ModelState.AddModelError("", ex.Message);

@@ -50,6 +50,8 @@ namespace UniShare.Models
         public string LenderInitials { get; set; }
         public string LenderProgram { get; set; }
         public decimal PricePerHour { get; set; }
+        public decimal RateAmount { get; set; }
+        public int DurationUnitHours { get; set; } = 1;
         public decimal ReplacementValue { get; set; }
         public decimal? PaidAmount { get; set; }
         public DateTime Start { get; set; }

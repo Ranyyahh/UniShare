@@ -39,6 +39,8 @@ namespace UniShare.Models
         public string Condition { get; set; }       // e.g. "Like New"
         public decimal Price { get; set; }
         public int PerHours { get; set; } = 4;
+        public decimal RateAmount { get; set; }
+        public int DurationUnitHours { get; set; } = 4;
         public string PriceNote { get; set; }       // e.g. "₱50 whole day" or "Fixed flat rate"
         public string Location { get; set; }
         public ListingStatus Status { get; set; }

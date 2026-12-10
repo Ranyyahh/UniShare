@@ -252,6 +252,8 @@ namespace UniShare.Controllers
                     PricePerDay = (double)dailyRate,
                     DailyRate = (double)dailyRate,
                     HourlyRate = (double)(rate / unitSpan),
+                    RateAmount = rate,
+                    DurationUnitHours = unitHours,
                     PricingUnitHours = unitHours,
                     RentalDurationMode = unitHours == 24 ? "24_HOURS" : "HOURLY",
                     Is24HourOnly = unitHours == 24,
@@ -448,7 +450,11 @@ namespace UniShare.Controllers
                 .Set(x => x.RentalDetails, new ItemRentalDetailsDocument
                 {
                     PricePerDay = (double)dailyRate, DailyRate = (double)dailyRate,
-                    HourlyRate = (double)(price / unitSpan), PricingUnitHours = unitHours,
+                    HourlyRate = (double)(price / unitSpan),
+                    RateAmount = price, DurationUnitHours = unitHours,
+                    PricingUnitHours = unitHours,
+                    RentalDurationMode = unitHours == 24 ? "24_HOURS" : "HOURLY",
+                    Is24HourOnly = unitHours == 24,
                     ReplacementValue = model.ReplacementValue.GetValueOrDefault(),
                     MinimumRentalDays = 1, MaximumRentalDays = 7,
                     EnableFullDayBundle = model.EnableFullDayBundle
@@ -505,7 +511,8 @@ namespace UniShare.Controllers
                 !string.Equals(existing.Category, category, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(existing.Condition, ToStoredCondition(model.Condition), StringComparison.OrdinalIgnoreCase) ||
                 !(existing.Photos ?? new List<string>()).SequenceEqual(photos, StringComparer.OrdinalIgnoreCase) ||
-                Math.Abs(details.HourlyRate - (double)(price / unitHours)) > 0.0001 ||
+                Math.Abs(details.HourlyRate - (double)(price / (unitHours == -3 ? (3m / 60m) : Math.Max(1, unitHours)))) > 0.0001 ||
+                details.RateAmount != price || details.DurationUnitHours != unitHours ||
                 Math.Abs(details.DailyRate - (double)dailyRate) > 0.0001 ||
                 Math.Abs(details.ReplacementValue - model.ReplacementValue.GetValueOrDefault()) > 0.0001m ||
                 details.PricingUnitHours != unitHours || details.EnableFullDayBundle != model.EnableFullDayBundle ||
@@ -741,7 +748,7 @@ namespace UniShare.Controllers
 
         private static int NormalizePricingUnit(int unitHours)
         {
-            return (unitHours == -3 || unitHours > 0) ? unitHours : 4;
+            return (unitHours == -3 || (unitHours >= 1 && unitHours <= 24)) ? unitHours : 4;
         }
 
         private static decimal GetUnitDurationHours(int unitHours)
@@ -751,8 +758,7 @@ namespace UniShare.Controllers
 
         private static string FormatUnitLabel(int unitHours)
         {
-            if (unitHours == -3) return "3 mins";
-            return unitHours == 1 ? "1 hr" : unitHours + " hrs";
+            return RentalPricing.FormatUnitSuffix(unitHours);
         }
 
         private List<string> SavePhotos(IEnumerable<HttpPostedFileBase> files)

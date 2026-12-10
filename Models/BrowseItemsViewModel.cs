@@ -64,6 +64,8 @@ namespace UniShare.Models
 
         public decimal HourlyRate { get; set; }
         public decimal DailyRate { get; set; }
+        public decimal RateAmount { get; set; }
+        public int DurationUnitHours { get; set; } = 1;
         public double? Rating { get; set; }
         public int ReviewCount { get; set; }
         public bool IsAvailable { get; set; }

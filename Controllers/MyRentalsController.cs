@@ -261,6 +261,20 @@ namespace UniShare.Controllers
                 var effectiveHours = hours == -3 ? (3d / 60d) : hours;
                 hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (effectiveHours > 0 ? (double)fee / effectiveHours : 0d);
             }
+            var docDurationUnit = booking.GetValue("durationUnitHours", BsonNull.Value);
+            var durationUnitHours = docDurationUnit.IsNumeric
+                ? docDurationUnit.ToInt32()
+                : (item != null ? RentalPricing.GetDurationUnitHours(item.RentalDetails) : 1);
+            if (durationUnitHours == 0 || (durationUnitHours < 0 && durationUnitHours != -3)) durationUnitHours = 1;
+            var docRateAmount = booking.GetValue("rateAmount", BsonNull.Value);
+            var rateAmount = docRateAmount.IsNumeric
+                ? docRateAmount.ToDecimal()
+                : (item != null ? RentalPricing.GetRateAmount(item.RentalDetails) : 0m);
+            if (rateAmount <= 0m && hourlyRate > 0d)
+            {
+                var unitSpan = durationUnitHours == -3 ? (3m / 60m) : durationUnitHours;
+                rateAmount = Math.Round((decimal)hourlyRate * unitSpan, 2, MidpointRounding.AwayFromZero);
+            }
             var ownerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString());
             var noShowReported = AdminAccountabilityService.HasOpenNoShowReport(booking);
             var isDisputed = String.Equals(status, "DISPUTED", StringComparison.OrdinalIgnoreCase) || booking.Contains("disputedAt") || booking.Contains("disputeAdjudication") || booking.Contains("disputeResolvedAt");
@@ -508,7 +522,11 @@ namespace UniShare.Controllers
                 HandoverLocation = handoverLocation,
                 ItemImageUrl = item == null ? "" : MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
                 HourlyRate = (decimal)hourlyRate,
-                HourlyRateFormatted = hourlyRate > 0d ? "₱" + hourlyRate.ToString("N2") : "Rate not recorded",
+                HourlyRateFormatted = rateAmount > 0m ? "₱" + rateAmount.ToString("N2") : (hourlyRate > 0d ? "₱" + hourlyRate.ToString("N2") : "Rate not recorded"),
+                RateAmount = rateAmount,
+                DurationUnitHours = durationUnitHours,
+                RateUnitLabel = RentalPricing.FormatUnitSuffix(durationUnitHours),
+                RateDisplayFormatted = rateAmount > 0m ? RentalPricing.FormatRateDisplay(rateAmount, durationUnitHours, true) : "Rate not recorded",
                 RequestNote = booking.GetValue("notes", "").ToString(), Category = item == null ? booking.GetValue("category", "Rental item").ToString() : FirstAvailableOr("Rental item", item.Category, booking.GetValue("category", "Rental item").ToString()),
                 BorrowerHandoverConfirmed = booking.GetValue("borrowerHandoverConfirmed", booking.GetValue("handoverConfirmed", false)).ToBoolean() ||
                     new[] { "ONGOING", "ACTIVE", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "COMPLETED", "COMPLETE", "RETURNED", "DISPUTED" }.Contains(status.Trim().ToUpperInvariant()),

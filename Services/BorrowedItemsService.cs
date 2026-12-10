@@ -955,6 +955,16 @@ namespace UniShare.Services
             var effectiveHours = hours == -3 ? (3d / 60d) : hours;
             var fee = ReadNumber(doc, "estimatedFee", ReadNumber(doc, "rentalFee", ReadNumber(doc, "totalFee", price * effectiveHours)));
             if (price <= 0 && effectiveHours > 0) price = fee / effectiveHours;
+            var docDurationUnit = doc.GetValue("durationUnitHours", BsonNull.Value);
+            var durationUnitHours = docDurationUnit.IsNumeric ? docDurationUnit.ToInt32() : RentalPricing.GetDurationUnitHours(details);
+            if (durationUnitHours == 0 || (durationUnitHours < 0 && durationUnitHours != -3)) durationUnitHours = 1;
+            var docRateAmount = doc.GetValue("rateAmount", BsonNull.Value);
+            var rateAmount = docRateAmount.IsNumeric ? docRateAmount.ToDecimal() : RentalPricing.GetRateAmount(details);
+            if (rateAmount <= 0m)
+            {
+                var unitSpan = durationUnitHours == -3 ? (3m / 60m) : durationUnitHours;
+                rateAmount = Math.Round((decimal)price * unitSpan, 2, MidpointRounding.AwayFromZero);
+            }
             var borrowerName = doc.GetValue("borrowerName", "").ToString();
             var borrowerIdValue = doc.GetValue("borrowerId", doc.GetValue("renterId", BsonNull.Value));
             ObjectId parsedBorrowerId;
@@ -1062,7 +1072,7 @@ namespace UniShare.Services
                 ConversationId = conversationId,
                 OwnerId = !ratingOwnerId.Equals(ObjectId.Empty) ? ratingOwnerId.ToString() : "", ItemId = itemIdValue.IsObjectId ? itemIdValue.AsObjectId.ToString() : itemIdValue.ToString(), ItemName = itemName, Category = item == null ? doc.GetValue("category", "Other Items").ToString() : item.Category,
                 Lender = ownerName, LenderInitials = Initials(ownerName), LenderProgram = owner == null ? doc.GetValue("ownerProgram", "").ToString() : ((owner.Program ?? "") + (string.IsNullOrWhiteSpace(owner.YearLevel) ? "" : " " + owner.YearLevel)),
-                PricePerHour = (decimal)price, PaidAmount = (decimal)fee, Start = start.ToLocalTime(), End = end.ToLocalTime(), PickupPoint = doc.GetValue("handoverLocation", location).ToString(),
+                PricePerHour = (decimal)price, RateAmount = rateAmount, DurationUnitHours = durationUnitHours, PaidAmount = (decimal)fee, Start = start.ToLocalTime(), End = end.ToLocalTime(), PickupPoint = doc.GetValue("handoverLocation", location).ToString(),
                 PaymentMethod = "Cash",
                 PaymentStatus = payStatusLabel,
                 RefundedAmount = refundedAmt,

@@ -2601,6 +2601,7 @@
         setText('ongoingLocation', rental.ItemLocation);
         setThumb('ongoingItemThumb', rental.ItemImageUrl, rental.ItemName);
         setText('ongoingFeeValue', rental.HourlyRateFormatted);
+        setRateUnitLabel('ongoingFeeValue', rental);
         setText('ongoingBorrowerInitials', rental.BorrowerInitials);
         setText('ongoingBorrowerName', rental.BorrowerName);
         setText('ongoingBorrowerProgram', rental.BorrowerProgram);
@@ -2769,6 +2770,16 @@
         return 'Owner: ' + rental.OwnerName + (rental.OwnerProgram ? ' \u2022 ' + rental.OwnerProgram : '');
     }
 
+    function setRateUnitLabel(valueElId, rental) {
+        var valEl = document.getElementById(valueElId);
+        if (!valEl || !valEl.parentElement) return;
+        var labelEl = valEl.parentElement.querySelector('.rm-fee-label');
+        if (!labelEl) return;
+        var unit = Number(rental.DurationUnitHours) || 1;
+        var unitSuffix = rental.RateUnitLabel || (unit === -3 ? '3 mins' : (unit === 1 ? 'hr' : unit + ' hrs'));
+        labelEl.textContent = '/ ' + unitSuffix;
+    }
+
     // Fills the item card + borrower row that the Overdue / Return modals share.
     function fillRentalSummary(prefix, rental) {
         setText(prefix + 'RequestId', rental.RequestId);
@@ -2778,6 +2789,7 @@
         setText(prefix + 'Location', rental.ItemLocation);
         setThumb(prefix + 'ItemThumb', rental.ItemImageUrl, rental.ItemName);
         setText(prefix + 'HourlyRate', rental.HourlyRateFormatted);
+        setRateUnitLabel(prefix + 'HourlyRate', rental);
         var counterparty = resolveCounterparty(rental);
         setText(prefix + 'BorrowerInitials', counterparty.initials);
         setText(prefix + 'BorrowerName', counterparty.name);

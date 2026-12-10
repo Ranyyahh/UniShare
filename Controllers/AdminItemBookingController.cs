@@ -30,12 +30,8 @@ namespace UniShare.Controllers
                     var location = item.Location ?? new ItemLocationDocument();
                     var submitted = item.CreatedAt == default(DateTime) ? "" :
                         item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
-                    var unitHours = (details.PricingUnitHours == -3 || details.PricingUnitHours > 0) ? details.PricingUnitHours : 24;
-                    var unitLabel = unitHours == -3 ? "3 mins" : unitHours + " hrs";
-                    var rawRate = unitHours == -3 && details.HourlyRate > 0d
-                        ? details.HourlyRate * (3d / 60d)
-                        : RentalPricing.GetHourlyRate(details);
-                    var rate = (double.IsNaN(rawRate) || double.IsInfinity(rawRate) || rawRate < 0d) ? 0m : Math.Round((decimal)rawRate, 2, MidpointRounding.AwayFromZero);
+                    var unitHours = RentalPricing.GetDurationUnitHours(details);
+                    var rate = RentalPricing.GetRateAmount(details);
                     return new
                     {
                         id = item.ItemId.ToString(),
@@ -46,7 +42,9 @@ namespace UniShare.Controllers
                         status = (item.ApprovalStatus ?? "PENDING").ToLowerInvariant(),
                         active = string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
                                  string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ? "active" : "inactive",
-                        price = "\u20B1" + rate.ToString("0.##", CultureInfo.InvariantCulture) + " / " + unitLabel,
+                        rateAmount = rate,
+                        durationUnitHours = unitHours,
+                        price = RentalPricing.FormatRateDisplay(rate, unitHours),
                         replacementValue = "\u20B1" + ((decimal)details.ReplacementValue).ToString("N2", CultureInfo.InvariantCulture),
                         accessories = item.Accessories ?? "None specified",
                         meta = "Submitted " + submitted,

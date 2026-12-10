@@ -52,6 +52,10 @@ namespace UniShare.Models
         public double DurationHours { get; set; }
         public decimal HourlyRate { get; set; }
         public string HourlyRateFormatted { get; set; }
+        public decimal RateAmount { get; set; }
+        public int DurationUnitHours { get; set; } = 1;
+        public string RateUnitLabel { get; set; }
+        public string RateDisplayFormatted { get; set; }
         public string HandoverDateFormatted { get; set; }
         public string HandoverTimeFormatted { get; set; }
         public DateTime ExpectedReturnDate { get; set; }
