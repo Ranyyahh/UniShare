@@ -29,12 +29,12 @@
             </button>
             <button type="button" class="ara-btn-secondary" id="araPrintBtn">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" /></svg>
-                <span>Print Summary</span>
+                <span>Export Report</span>
             </button>
         </div>
     </header>
 
-    @* 1. Unified Filter Bar + Quick Date Presets *@
+    @* 1. Global Filter Bar *@
     <section class="admin-reports__filters" aria-label="Report filters">
         <div class="ara-presets" role="group" aria-label="Date range presets">
             <button type="button" class="ara-preset-btn" data-ara-preset="7d">7D</button>
@@ -44,19 +44,13 @@
             <button type="button" class="ara-preset-btn" data-ara-preset="all">All Time</button>
         </div>
         <label>
-            Report
-            <select id="reportType">
-                <option value="all">All reports</option>
-                <option value="rentals">Rentals</option>
-                <option value="bookings">Bookings</option>
-                <option value="payments">Payments</option>
-                <option value="item-performance">Item performance</option>
-                <option value="late-returns">Late returns</option>
-                <option value="disputes">Disputes</option>
+            Campus
+            <select id="reportCampus">
+                <option value="">All Campuses</option>
             </select>
         </label>
         <label>
-            Trend Period
+            Trend Grouping
             <select id="reportPeriod">
                 <option value="monthly">Monthly</option>
                 <option value="weekly">Weekly</option>
@@ -71,62 +65,68 @@
 
     <div id="reportError" class="admin-reports__error" role="alert" hidden></div>
 
-    @* 2. Upgraded 6 Platform Overview KPI Cards *@
+    @* 2. Top 5-Card KPI Summary Strip *@
     <section aria-labelledby="summaryTitle">
         <h2 id="summaryTitle">Platform Overview</h2>
-        <div class="admin-reports__cards">
+        <div class="admin-reports__cards ara-kpi-grid">
+            <article class="admin-report-card ara-kpi--emerald">
+                <div class="ara-kpi__top">
+                    <span>Total Rental Revenue</span>
+                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg></span>
+                </div>
+                <strong id="kpiRevenue" class="tabular-nums">—</strong>
+                <div class="ara-kpi__foot">
+                    <span class="ara-delta" id="kpiRevenueDelta"></span>
+                    <small id="kpiRevenueSub">Paid &amp; completed bookings</small>
+                </div>
+            </article>
+
             <article class="admin-report-card ara-kpi--blue">
                 <div class="ara-kpi__top">
-                    <span>Rentals</span>
-                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg></span>
+                    <span>Completed Rentals &amp; Rate</span>
+                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12" /></svg></span>
                 </div>
-                <strong id="totalRentals">—</strong>
-                <small>Bookings plus legacy rental records</small>
+                <strong id="kpiCompleted" class="tabular-nums">—</strong>
+                <div class="ara-kpi__foot">
+                    <span class="ara-delta" id="kpiCompletedDelta"></span>
+                    <small id="kpiCompletedSub">Completion rate</small>
+                </div>
             </article>
 
             <article class="admin-report-card ara-kpi--cyan">
                 <div class="ara-kpi__top">
-                    <span>Bookings</span>
-                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg></span>
+                    <span>Active Listings</span>
+                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg></span>
                 </div>
-                <strong id="totalBookings">—</strong>
-                <small>Unique records from bookings</small>
-            </article>
-
-            <article class="admin-report-card ara-kpi--emerald">
-                <div class="ara-kpi__top">
-                    <span>Payments</span>
-                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg></span>
+                <strong id="kpiActiveListings" class="tabular-nums">—</strong>
+                <div class="ara-kpi__foot">
+                    <span class="ara-delta ara-delta--neutral" id="kpiActiveListingsDelta">Inventory</span>
+                    <small id="kpiActiveListingsSub">Approved marketplace items</small>
                 </div>
-                <strong id="totalPayments">—</strong>
-                <small>Payment ledger records</small>
             </article>
 
             <article class="admin-report-card ara-kpi--amber">
                 <div class="ara-kpi__top">
-                    <span>Late Returns</span>
+                    <span>Late Return Rate</span>
                     <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg></span>
                 </div>
-                <strong id="totalLateReturns">—</strong>
-                <small>Past due beyond grace period</small>
+                <strong id="kpiLateRate" class="tabular-nums">—</strong>
+                <div class="ara-kpi__foot">
+                    <span class="ara-delta" id="kpiLateRateDelta"></span>
+                    <small id="kpiLateRateSub">Returned past grace period</small>
+                </div>
             </article>
 
             <article class="admin-report-card ara-kpi--rose">
                 <div class="ara-kpi__top">
-                    <span>Disputes</span>
+                    <span>Open / Resolved Disputes</span>
                     <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg></span>
                 </div>
-                <strong id="totalDisputes">—</strong>
-                <small>Dispute records &amp; unlinked cases</small>
-            </article>
-
-            <article class="admin-report-card ara-kpi--indigo">
-                <div class="ara-kpi__top">
-                    <span>Items with Activity</span>
-                    <span class="ara-kpi__icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg></span>
+                <strong id="kpiDisputes" class="tabular-nums">—</strong>
+                <div class="ara-kpi__foot">
+                    <span class="ara-delta ara-delta--neutral" id="kpiDisputesDelta">Cases</span>
+                    <small id="kpiDisputesSub">Active &amp; settled filings</small>
                 </div>
-                <strong id="totalItems">—</strong>
-                <small>Items represented in filtered rentals</small>
             </article>
         </div>
     </section>
@@ -136,42 +136,42 @@
         <h2 id="analyticsTitle">Analytics &amp; Distributions</h2>
         <article class="admin-chart-card" data-status-domains="rentals">
             <h3>Rental Transactions Over Time</h3>
-            <p>Booking records grouped by selected trend period</p>
+            <p>Completed and active booking volume across the selected period</p>
             <div class="admin-chart" id="rentalChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="bookings">
             <h3>Bookings by Status</h3>
-            <p>Filtered booking records with percentage share</p>
-            <div class="admin-chart" id="bookingStatusChart" aria-live="polite">Loading…</div>
+            <p>Lifecycle distribution across filtered booking requests</p>
+            <div class="admin-chart admin-chart--compact" id="bookingStatusChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="payments">
             <h3>Payments by Status</h3>
-            <p>Filtered payment ledger records</p>
-            <div class="admin-chart" id="paymentStatusChart" aria-live="polite">Loading…</div>
+            <p>Settlement status across recorded rental payments</p>
+            <div class="admin-chart admin-chart--compact" id="paymentStatusChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="late-returns">
-            <h3>Late Returns by Status</h3>
-            <p>Calculated late and currently overdue returns</p>
-            <div class="admin-chart" id="lateStatusChart" aria-live="polite">Loading…</div>
+            <h3>Late Returns</h3>
+            <p>On-time vs. late and overdue return breakdown</p>
+            <div class="admin-chart admin-chart--compact" id="lateStatusChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="disputes">
             <h3>Disputes by Status</h3>
-            <p>Filtered dispute records, including unlinked legacy cases</p>
-            <div class="admin-chart" id="disputeStatusChart" aria-live="polite">Loading…</div>
+            <p>Full workflow distribution from filing to resolution</p>
+            <div class="admin-chart admin-chart--compact" id="disputeStatusChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="listings">
             <h3>Item Listing Status</h3>
-            <p>Approval distribution across all listings</p>
+            <p>Approval distribution across marketplace listings</p>
             <div class="admin-chart" id="statusChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="item-performance">
             <h3>Most Rented Items</h3>
-            <p>Transactions with non-cancelled outcomes</p>
+            <p>Top items ranked by completed and active rentals</p>
             <div class="admin-chart" id="itemsChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card" data-status-domains="rentals">
             <h3>User Activity Overview</h3>
-            <p id="activityNote">Transactions by renter and item owner</p>
+            <p id="activityNote">Borrowing vs. lending volume for top participants</p>
             <div class="admin-chart" id="activityChart" aria-live="polite">Loading…</div>
         </article>
     </section>
@@ -179,26 +179,82 @@
     @* 4. Bottom Analytics Row (2-Column Bento Grid: Category Performance + Top Performing Items & Campuses) *@
     <section class="ara-bento-row" aria-label="Category and item leaderboard">
         <article class="admin-chart-card">
-            <h3>Rentals &amp; Revenue by Category</h3>
-            <p>Rental count and PHP revenue across QCU marketplace categories</p>
+            <div class="ara-card-head">
+                <div>
+                    <h3>Rentals &amp; Revenue by Category</h3>
+                    <p>Performance grouped strictly by marketplace item category</p>
+                </div>
+                <div class="ara-segmented" id="araCategoryModeToggle" role="group" aria-label="Category metric">
+                    <button type="button" class="ara-seg-btn is-active" data-cat-mode="both">Dual</button>
+                    <button type="button" class="ara-seg-btn" data-cat-mode="count">Bookings</button>
+                    <button type="button" class="ara-seg-btn" data-cat-mode="revenue">Revenue (&#8369;)</button>
+                </div>
+            </div>
             <div class="admin-chart" id="categoryChart" aria-live="polite">Loading…</div>
         </article>
         <article class="admin-chart-card">
-            <h3>Top Performing Items &amp; Campuses</h3>
-            <p>Ranked leaderboard of top rented items, categories, and revenue generated</p>
+            <div class="ara-card-head">
+                <div>
+                    <h3>Top Performing Items &amp; Campuses</h3>
+                    <p>Ranked leaderboard of top rented items, campus hubs, and revenue</p>
+                </div>
+                <div class="ara-segmented" id="araLeaderboardSortToggle" role="group" aria-label="Sort leaderboard">
+                    <button type="button" class="ara-seg-btn is-active" data-lb-sort="bookings">Sort by Bookings</button>
+                    <button type="button" class="ara-seg-btn" data-lb-sort="revenue">Sort by Revenue</button>
+                </div>
+            </div>
             <div class="ara-leaderboard-wrap" id="topItemsLeaderboard">Loading…</div>
         </article>
     </section>
 
-    @* 5. Report Tables *@
-    <section class="admin-report-tables" aria-labelledby="reportsTitle">
-        <h2 id="reportsTitle">Report Records</h2>
-        <article class="admin-report-table" data-report-section="rentals"><h3>Rentals</h3><p>Bookings and legacy rental records, deduplicated by booking ID or request ID.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Date</th><th>Request</th><th>Item</th><th>Status</th><th>Estimated fee</th><th>Source</th></tr></thead><tbody id="rentalsRows"></tbody></table></div></article>
-        <article class="admin-report-table" data-report-section="bookings"><h3>Bookings</h3><p>Source: bookings collection; date uses createdAt, requestedAt, then startDate.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Date</th><th>Request</th><th>Item</th><th>Status</th><th>Estimated fee</th></tr></thead><tbody id="bookingsRows"></tbody></table></div></article>
-        <article class="admin-report-table" data-report-section="payments"><h3>Payments</h3><p>Source: payments collection; date uses paidAt when present, otherwise createdAt.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Date</th><th>Request</th><th>Item</th><th>Status</th><th>Amount</th><th>Payment ID</th></tr></thead><tbody id="paymentsRows"></tbody></table></div></article>
-        <article class="admin-report-table" data-report-section="item-performance"><h3>Item Performance</h3><p>Source: bookings plus unmatched legacy rentals, grouped by item. Completed fees use a paid payment when recorded; otherwise they use the booking estimate.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Item</th><th>Bookings</th><th>Completed</th><th>Completed rental fees</th></tr></thead><tbody id="itemPerformanceRows"></tbody></table></div></article>
-        <article class="admin-report-table" data-report-section="late-returns"><h3>Late Returns</h3><p>Source: bookings/rentals, returns, and lateFees; due date includes the recorded grace period.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Due</th><th>Returned</th><th>Request</th><th>Item</th><th>Status</th><th>Late fee</th></tr></thead><tbody id="lateReturnsRows"></tbody></table></div></article>
-        <article class="admin-report-table" data-report-section="disputes"><h3>Disputes</h3><p>Source: disputes; disputed bookings without a dispute document appear as legacy cases.</p><div class="admin-report-table__scroll"><table><thead><tr><th>Date</th><th>Request</th><th>Item</th><th>Status</th><th>Category</th><th>Details</th></tr></thead><tbody id="disputesRows"></tbody></table></div></article>
+    @* 5. Unified Tabbed Report Records Workspace *@
+    <section class="admin-report-tables" id="araRecordsWorkspace" aria-labelledby="reportsTitle">
+        <div class="ara-records-shell admin-report-table">
+            <div class="ara-records-top">
+                <div>
+                    <h2 id="reportsTitle">Report Records</h2>
+                    <p id="araActiveTabDesc" class="ara-records-desc">Deduplicated booking and rental lifecycle records.</p>
+                </div>
+                <div class="ara-records-tabs" role="tablist" aria-label="Report record categories">
+                    <button type="button" class="ara-tab-btn is-active" role="tab" aria-selected="true" data-ara-tab="rentals">
+                        <span>Bookings &amp; Rentals</span>
+                        <span class="ara-tab-count" id="tabCountRentals">0</span>
+                    </button>
+                    <button type="button" class="ara-tab-btn" role="tab" aria-selected="false" data-ara-tab="payments">
+                        <span>Payments</span>
+                        <span class="ara-tab-count" id="tabCountPayments">0</span>
+                    </button>
+                    <button type="button" class="ara-tab-btn" role="tab" aria-selected="false" data-ara-tab="item-performance">
+                        <span>Item Performance</span>
+                        <span class="ara-tab-count" id="tabCountPerf">0</span>
+                    </button>
+                    <button type="button" class="ara-tab-btn" role="tab" aria-selected="false" data-ara-tab="late-returns">
+                        <span>Late Returns</span>
+                        <span class="ara-tab-count" id="tabCountLate">0</span>
+                    </button>
+                    <button type="button" class="ara-tab-btn" role="tab" aria-selected="false" data-ara-tab="disputes">
+                        <span>Disputes</span>
+                        <span class="ara-tab-count" id="tabCountDisputes">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="ara-records-toolbar">
+                <div class="ara-search-box">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                    <input type="search" id="araTableSearch" placeholder="Search reference, item, category, or details..." aria-label="Search report records" />
+                </div>
+                <div class="ara-status-chips" id="araStatusChips" role="group" aria-label="Quick status filters"></div>
+            </div>
+
+            <div class="admin-report-table__scroll">
+                <table id="araActiveTable">
+                    <thead id="araTableHead"></thead>
+                    <tbody id="araTableBody"></tbody>
+                </table>
+            </div>
+            <nav class="admin-report-table__pagination" id="araTablePagination" aria-label="Table pagination" hidden></nav>
+        </div>
     </section>
 </main>
 

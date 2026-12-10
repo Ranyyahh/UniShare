@@ -621,3 +621,267 @@
         grid-template-columns: 1fr;
     }
 }
+
+
+/* Compact Status Chart Cards */
+.admin-chart--compact {
+    min-height: 110px;
+}
+
+.admin-chart--compact svg {
+    height: auto;
+}
+
+/* KPI Delta Badges & 5-Card Strip */
+.ara-kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+    .ara-kpi-grid {
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    }
+}
+
+.ara-kpi__foot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: auto;
+}
+
+.ara-delta {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.ara-delta--up { color: #34D399; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.3); }
+.ara-delta--down { color: #FDA4AF; background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.3); }
+.ara-delta--neutral { color: #94A3B8; background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.22); }
+
+/* Chart Header + Segmented Toggle */
+.ara-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.ara-card-head h3 {
+    margin: 0 0 4px;
+}
+
+.ara-card-head p {
+    margin: 0;
+    font-size: 12px;
+    color: #94A3B8;
+}
+
+.ara-segmented {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    background: #0B1120;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+}
+
+.ara-seg-btn {
+    border: 0;
+    background: transparent;
+    color: #94A3B8;
+    font-size: 11.5px;
+    font-weight: 650;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ara-seg-btn:hover { color: #F8FAFC; background: #1E293B; }
+.ara-seg-btn.is-active { color: #FFFFFF; background: #3B82F6; }
+
+/* Tabbed Report Records Workspace */
+.ara-records-shell {
+    padding: 22px;
+}
+
+.ara-records-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.ara-records-top h2 {
+    margin: 0 0 4px;
+}
+
+.ara-records-desc {
+    margin: 0;
+    color: #94A3B8;
+    font-size: 12.5px;
+}
+
+.ara-records-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 4px;
+    background: #0B1120;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+}
+
+.ara-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 0;
+    background: transparent;
+    color: #94A3B8;
+    font-size: 12.5px;
+    font-weight: 650;
+    padding: 7px 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ara-tab-btn:hover { color: #F8FAFC; background: #1E293B; }
+.ara-tab-btn.is-active { color: #FFFFFF; background: #2563EB; }
+
+.ara-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.12);
+    color: #E2E8F0;
+    font-variant-numeric: tabular-nums;
+}
+
+.ara-tab-btn.is-active .ara-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #FFFFFF;
+}
+
+.ara-records-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.ara-search-box {
+    position: relative;
+    flex: 1 1 260px;
+    max-width: 380px;
+}
+
+.ara-search-box svg {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #64748B;
+    pointer-events: none;
+}
+
+.ara-search-box input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px 0 36px;
+    border: 1px solid rgba(51, 65, 85, 0.85);
+    border-radius: 10px;
+    background: #1E293B;
+    color: #F8FAFC;
+    font-size: 12.5px;
+}
+
+.ara-search-box input:focus {
+    outline: none;
+    border-color: #3B82F6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.ara-status-chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.ara-chip-btn {
+    border: 1px solid rgba(51, 65, 85, 0.85);
+    background: #1E293B;
+    color: #94A3B8;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 140ms ease;
+}
+
+.ara-chip-btn:hover { color: #F8FAFC; border-color: #3B82F6; }
+.ara-chip-btn.is-active { color: #FFFFFF; background: rgba(59, 130, 246, 0.25); border-color: #3B82F6; }
+
+.ara-sort-btn {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    cursor: pointer;
+    padding: 0;
+}
+
+.ara-sort-btn:hover { color: #FFFFFF; }
+
+.ara-num {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+}
+
+.ara-copy-ref {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #1E293B;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #93C5FD;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ara-copy-ref:hover {
+    border-color: #3B82F6;
+    color: #FFFFFF;
+}
+
+.ara-pill--muted {
+    color: #94A3B8;
+    border-color: rgba(100, 116, 139, 0.35);
+    background: rgba(100, 116, 139, 0.14);
+}

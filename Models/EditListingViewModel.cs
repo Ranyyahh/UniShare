@@ -15,6 +15,10 @@ namespace UniShare.Models
 
         // ----- Read-only display data (not posted) -----
         public ListingStatus Status { get; set; }
+        public string AvailabilityStatus { get; set; }
+        public bool IsDamaged => string.Equals(AvailabilityStatus, "DAMAGED", System.StringComparison.OrdinalIgnoreCase);
+        public bool IsAvailabilityLocked { get; set; }
+        public string AvailabilityLockReason { get; set; }
         public bool HasActiveRental => Status == ListingStatus.Rented;
         public string CoverImageUrl { get; set; }
         public string PriceSummary { get; set; }              // e.g. "₱25 / 4 hrs (₱50 whole day)", used by the delete dialog

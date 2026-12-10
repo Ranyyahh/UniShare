@@ -378,6 +378,9 @@ namespace UniShare.Controllers
             if (!ModelState.IsValid)
             {
                 model.Status = original.Status;
+                model.AvailabilityStatus = original.AvailabilityStatus;
+                model.IsAvailabilityLocked = original.IsAvailabilityLocked;
+                model.AvailabilityLockReason = original.AvailabilityLockReason;
                 model.CoverImageUrl = original.CoverImageUrl;
                 model.PriceSummary = original.PriceSummary;
                 model.ExistingPhotos = original.ExistingPhotos.Where(p => kept.Contains(p.Id)).ToList();
@@ -406,7 +409,23 @@ namespace UniShare.Controllers
             var unitHours = NormalizePricingUnit(model.PricingUnitHours);
             var unitSpan = GetUnitDurationHours(unitHours);
             var dailyRate = model.EnableFullDayBundle ? price * 2 : price * 24 / unitSpan;
-            var requiresReview = string.Equals(existing.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase) ||
+            var restoringFromDamaged = string.Equals(existing.AvailabilityStatus, "DAMAGED", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(model.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
+            if (restoringFromDamaged)
+            {
+                var lockReason = GetDamagedAvailabilityLockReason(existing.ItemId);
+                if (!string.IsNullOrEmpty(lockReason))
+                {
+                    DeletePhotos(addedPhotos);
+                    ModelState.AddModelError("AvailabilityStatus", lockReason);
+                    model.AvailabilityStatus = existing.AvailabilityStatus;
+                    model.IsAvailabilityLocked = true;
+                    model.AvailabilityLockReason = lockReason;
+                    return View("~/Views/MyListings/EditListing.cshtml", model);
+                }
+            }
+            var requiresReview = restoringFromDamaged ||
+                string.Equals(existing.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase) ||
                 (string.Equals(existing.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
                  HasImportantChanges(existing, model, category.Name, newPhotos, price, unitHours, dailyRate));
 
@@ -442,6 +461,10 @@ namespace UniShare.Controllers
                     HandoverLocation = SafeTrim(model.HandoverLocation).Length > 0 ? SafeTrim(model.HandoverLocation) : SafeTrim(model.Campus)
                 })
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
+            if (restoringFromDamaged)
+            {
+                update = update.Set(x => x.AvailabilityStatus, "AVAILABLE");
+            }
             if (requiresReview)
             {
                 update = update.Set(x => x.ApprovalStatus, "PENDING")
@@ -552,6 +575,39 @@ namespace UniShare.Controllers
             };
         }
 
+        private static string GetDamagedAvailabilityLockReason(ObjectId itemId)
+        {
+            var bookingIds = MongoDatabase.Bookings
+                .Find(Builders<BsonDocument>.Filter.Eq("itemId", itemId))
+                .Project(Builders<BsonDocument>.Projection.Include("bookingId"))
+                .ToList()
+                .Select(b => b.GetValue("bookingId", BsonNull.Value))
+                .Where(v => v.IsObjectId)
+                .Select(v => v.AsObjectId)
+                .ToList();
+            if (bookingIds.Count == 0) return null;
+
+            var disputes = MongoDatabase.Disputes
+                .Find(Builders<BsonDocument>.Filter.In("bookingId", bookingIds))
+                .ToList();
+            foreach (var d in disputes)
+            {
+                var status = d.GetValue("status", "").ToString().Trim().ToUpperInvariant();
+                if (status == "OPEN" || status == "UNDER_REVIEW" || status == "PENDING" || status == "AWAITING_SETTLEMENT")
+                {
+                    return "Availability is locked until the open dispute on this item is resolved.";
+                }
+                var settlementType = d.GetValue("settlementType", "").ToString().Trim().ToUpperInvariant();
+                var ruling = d.GetValue("ruling", "").ToString().Trim().ToUpperInvariant();
+                var settlementStatus = d.GetValue("settlementStatus", "").ToString().Trim().ToUpperInvariant();
+                if ((settlementType == "NOT_RETURNED" || ruling == "NOT_RETURNED") && settlementStatus != "SETTLED")
+                {
+                    return "Availability is locked until the NOT_RETURNED replacement settlement is marked SETTLED.";
+                }
+            }
+            return null;
+        }
+
         private static bool HasBlockingBooking(ObjectId itemId)
         {
             return GetActiveBookingLockInfo(itemId).IsLocked;
@@ -645,6 +701,9 @@ namespace UniShare.Controllers
             }
 
             bool fullDay = item.PriceNote != null && item.PriceNote.IndexOf("whole day", StringComparison.OrdinalIgnoreCase) >= 0;
+            var availabilityLockReason = string.Equals(document.AvailabilityStatus, "DAMAGED", StringComparison.OrdinalIgnoreCase)
+                ? GetDamagedAvailabilityLockReason(document.ItemId)
+                : null;
 
             return new EditListingViewModel
             {
@@ -667,6 +726,9 @@ namespace UniShare.Controllers
                 HandoverLocation = document.Location != null && !string.IsNullOrWhiteSpace(document.Location.HandoverLocation)
                     ? document.Location.HandoverLocation : NormalizeCampus(document.Location != null ? document.Location.Campus : null),
                 Status = item.Status,
+                AvailabilityStatus = document.AvailabilityStatus,
+                IsAvailabilityLocked = !string.IsNullOrEmpty(availabilityLockReason),
+                AvailabilityLockReason = availabilityLockReason,
                 CoverImageUrl = item.ImageUrl,
                 PriceSummary = $"\u20B1{item.Price:0.##} / {FormatUnitLabel(item.PerHours)} ({(fullDay ? "\u20B1" + (item.Price * 2).ToString("0.##") + " whole day" : item.PriceNote)})",
                 ExistingPhotos = (document.Photos ?? new List<string>()).Select((photo, index) => new ListingPhotoViewModel

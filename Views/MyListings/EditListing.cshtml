@@ -222,6 +222,29 @@
                 </div>
 
                 @* Replacement Value *@
+                @if (Model.IsDamaged)
+                {
+                    <div>
+                        <label for="AvailabilityStatus" class="text-sm font-semibold text-slate-100">Listing Availability</label>
+                        @if (Model.IsAvailabilityLocked)
+                        {
+                            <input type="hidden" name="AvailabilityStatus" value="DAMAGED" />
+                            <select id="AvailabilityStatus" disabled class="@inputCls mt-2 py-3 opacity-60 cursor-not-allowed">
+                                <option value="DAMAGED" selected>Damaged (Locked)</option>
+                            </select>
+                            <p class="mt-1.5 text-xs text-amber-300 font-medium">@Model.AvailabilityLockReason</p>
+                        }
+                        else
+                        {
+                            <select id="AvailabilityStatus" name="AvailabilityStatus" class="@inputCls mt-2 py-3">
+                                <option value="DAMAGED" selected>Damaged (Hidden from Browse Items)</option>
+                                <option value="AVAILABLE">Available (Repaired/Replaced &mdash; submit for admin review)</option>
+                            </select>
+                            <p class="mt-1.5 text-xs text-slate-400">Switching back to Available will submit the updated listing for admin verification before it reappears in Browse Items.</p>
+                        }
+                        @Html.ValidationMessage("AvailabilityStatus", new { @class = errCls })
+                    </div>
+                }
                 <div>
                     <label for="ReplacementValue" class="text-sm font-semibold text-slate-100">Declared Replacement Value</label>
                     <div class="mt-3 pt-5 relative">
