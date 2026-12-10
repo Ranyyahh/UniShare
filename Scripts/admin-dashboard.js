@@ -52,11 +52,20 @@
 
     function dateRangeIso(rangeKey) {
         var now = new Date();
-        var to = now.toISOString().slice(0, 10);
+        var to = localDateIso(now);
         if (rangeKey === 'all') return { from: '', to: '' };
-        var days = rangeKey === '7d' ? 6 : (rangeKey === '90d' ? 89 : 29);
-        var start = new Date(now.getTime() - days * 86400000);
-        return { from: start.toISOString().slice(0, 10), to: to };
+        var days = rangeKey === '7d' ? 6 : (rangeKey === '90d' ? 89 : (rangeKey === '1y' ? 364 : 29));
+        var start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+        return { from: localDateIso(start), to: to };
+    }
+
+    function localDateIso(date) {
+        var year = date.getFullYear();
+        var month = date.getMonth() + 1;
+        var day = date.getDate();
+        if (month < 10) month = '0' + month;
+        if (day < 10) day = '0' + day;
+        return year + '-' + month + '-' + day;
     }
 
     function destroyChart(instance) {
@@ -171,7 +180,7 @@
         }
 
         if (!series.length) {
-            showEmpty(stage, 'No activity recorded for this range', 'Try expanding the timeframe switcher above to 90D or All Time.');
+            showEmpty(stage, 'No activity recorded for this range', 'Try expanding the timeframe switcher above to 90D, 1Y, or All Time.');
             return;
         }
 
@@ -298,11 +307,19 @@
             ];
             centerLabel = 'Listings';
         } else {
+            var bookingCounts = {};
+            var bookingStatuses = state.analyticsData && state.analyticsData.bookingStatuses;
+            var hasRangeBookingStatuses = Array.isArray(bookingStatuses);
+            if (hasRangeBookingStatuses) {
+                bookingStatuses.forEach(function (entry) {
+                    bookingCounts[String(entry.status || '').toLowerCase()] = Number(entry.count || 0);
+                });
+            }
             items = [
-                { label: 'Completed', value: serverBookings.completed, color: '#10B981' },
-                { label: 'Ongoing / Active', value: serverBookings.ongoing + serverBookings.accepted, color: '#06B6D4' },
-                { label: 'Pending', value: serverBookings.pending, color: '#F59E0B' },
-                { label: 'Overdue / Cancelled', value: serverBookings.overdue + serverBookings.cancelled, color: '#F43F5E' }
+                { label: 'Completed', value: hasRangeBookingStatuses ? Number(bookingCounts.completed || 0) : serverBookings.completed, color: '#10B981' },
+                { label: 'Ongoing / Active', value: hasRangeBookingStatuses ? Number(bookingCounts['ongoing / active'] || 0) : serverBookings.ongoing + serverBookings.accepted, color: '#06B6D4' },
+                { label: 'Pending', value: hasRangeBookingStatuses ? Number(bookingCounts.pending || 0) : serverBookings.pending, color: '#F59E0B' },
+                { label: 'Overdue / Cancelled', value: hasRangeBookingStatuses ? Number(bookingCounts['overdue / cancelled'] || 0) : serverBookings.overdue + serverBookings.cancelled, color: '#F43F5E' }
             ];
             centerLabel = 'Bookings';
         }

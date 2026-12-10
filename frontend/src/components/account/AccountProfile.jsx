@@ -5,6 +5,28 @@ import useAccountProfile from '../../hooks/useAccountProfile.js';
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp)$/i;
+const PROGRAM_OPTIONS = ['BSA', 'BSIT', 'BSECE', 'BSIE', 'BSCpE', 'BSIS', 'BECEd', 'BSEntrep'];
+const YEAR_OPTIONS = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Irregular'];
+
+function getSectionPrefix(program, yearLevel) {
+  if (yearLevel === 'Irregular') return 'IRREG';
+  const year = (yearLevel || '').match(/^([1-4])/);
+  return program && year ? `${program.trim().toUpperCase()}-${year[1]}` : '';
+}
+
+function getSectionLetter(section, prefix) {
+  if (!section || !prefix || prefix === 'IRREG') return '';
+  const value = section.trim().toUpperCase();
+  const suffix = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+  return (suffix.match(/[A-Z]/) || [''])[0];
+}
+
+function formatSection(section, program, yearLevel) {
+  const prefix = getSectionPrefix(program, yearLevel);
+  if (!prefix) return (section || '').trim().toUpperCase();
+  if (prefix === 'IRREG') return prefix;
+  return prefix + getSectionLetter(section, prefix);
+}
 
 function getAntiForgeryToken() {
   const input = document.querySelector('#account-antiforgery-source input[name="__RequestVerificationToken"]')
@@ -195,7 +217,7 @@ export default function AccountProfile({ root }) {
     setFormState({
       program: profile.program || '',
       yearLevel: profile.yearLevel || '',
-      section: profile.section || '',
+      section: formatSection(profile.section || '', profile.program || '', profile.yearLevel || ''),
       phone: profile.phone || ''
     });
   }, [profile]);
@@ -321,6 +343,15 @@ export default function AccountProfile({ root }) {
 
     if (formState.phone && !/^\d{11}$/.test(formState.phone.trim())) {
       setProfileFeedback({ type: 'error', text: 'Contact number must be exactly 11 digits.' });
+      return;
+    }
+    if (!formState.program || !formState.yearLevel) {
+      setProfileFeedback({ type: 'error', text: 'Choose your course and year level.' });
+      return;
+    }
+    const sectionPrefix = getSectionPrefix(formState.program, formState.yearLevel);
+    if (sectionPrefix !== 'IRREG' && !getSectionLetter(formState.section, sectionPrefix)) {
+      setProfileFeedback({ type: 'error', text: 'Add your section letter, for example BSIT-4A.' });
       return;
     }
 
@@ -549,26 +580,36 @@ export default function AccountProfile({ root }) {
 
                   <label className="account-profile-field account-profile-field--editable" htmlFor="account-program">
                     <span className="account-field-label">Course / program</span>
-                    <input
+                    <select
                       id="account-program"
-                      type="text"
-                      maxLength={80}
-                      placeholder="Not available"
+                      required
                       value={formState.program}
-                      onChange={(e) => setFormState((prev) => ({ ...prev, program: e.target.value }))}
-                    />
+                      onChange={(e) => setFormState((prev) => {
+                        const program = e.target.value;
+                        return { ...prev, program, section: formatSection(prev.section, program, prev.yearLevel) };
+                      })}
+                    >
+                      <option value="">Choose course</option>
+                      {formState.program && !PROGRAM_OPTIONS.includes(formState.program) && <option value={formState.program}>{formState.program}</option>}
+                      {PROGRAM_OPTIONS.map((program) => <option key={program} value={program}>{program}</option>)}
+                    </select>
                   </label>
 
                   <label className="account-profile-field account-profile-field--editable" htmlFor="account-year-level">
                     <span className="account-field-label">Year level</span>
-                    <input
+                    <select
                       id="account-year-level"
-                      type="text"
-                      maxLength={40}
-                      placeholder="Not available"
+                      required
                       value={formState.yearLevel}
-                      onChange={(e) => setFormState((prev) => ({ ...prev, yearLevel: e.target.value }))}
-                    />
+                      onChange={(e) => setFormState((prev) => {
+                        const yearLevel = e.target.value;
+                        return { ...prev, yearLevel, section: formatSection(prev.section, prev.program, yearLevel) };
+                      })}
+                    >
+                      <option value="">Choose year level</option>
+                      {formState.yearLevel && !YEAR_OPTIONS.includes(formState.yearLevel) && <option value={formState.yearLevel}>{formState.yearLevel}</option>}
+                      {YEAR_OPTIONS.map((year) => <option key={year} value={year}>{year}</option>)}
+                    </select>
                   </label>
 
                   <label className="account-profile-field account-profile-field--editable" htmlFor="account-section">
@@ -576,11 +617,33 @@ export default function AccountProfile({ root }) {
                     <input
                       id="account-section"
                       type="text"
-                      maxLength={40}
-                      placeholder="Not available"
+                      maxLength={getSectionPrefix(formState.program, formState.yearLevel).length + 1 || 40}
+                      placeholder={getSectionPrefix(formState.program, formState.yearLevel) || 'Choose course and year first'}
+                      disabled={!getSectionPrefix(formState.program, formState.yearLevel) || formState.yearLevel === 'Irregular'}
+                      aria-describedby="account-section-hint"
                       value={formState.section}
-                      onChange={(e) => setFormState((prev) => ({ ...prev, section: e.target.value }))}
+                      onChange={(e) => setFormState((prev) => {
+                        const prefix = getSectionPrefix(prev.program, prev.yearLevel);
+                        if (!prefix || prefix === 'IRREG') return prev;
+                        return { ...prev, section: formatSection(e.target.value, prev.program, prev.yearLevel) };
+                      })}
+                      onKeyDown={(e) => {
+                        const prefix = getSectionPrefix(formState.program, formState.yearLevel);
+                        if (!prefix || prefix === 'IRREG') return;
+                        const start = e.currentTarget.selectionStart || 0;
+                        const end = e.currentTarget.selectionEnd || 0;
+                        if ((e.key === 'Backspace' && start <= prefix.length && end <= prefix.length)
+                          || (e.key === 'Delete' && start < prefix.length && start === end)) e.preventDefault();
+                      }}
+                      onFocus={(e) => {
+                        const prefix = getSectionPrefix(formState.program, formState.yearLevel);
+                        if (prefix && prefix !== 'IRREG' && e.currentTarget.selectionStart < prefix.length) {
+                          const input = e.currentTarget;
+                          window.setTimeout(() => input.setSelectionRange(input.value.length, input.value.length), 0);
+                        }
+                      }}
                     />
+                    <span className="account-profile-field__hint" id="account-section-hint">{formState.yearLevel === 'Irregular' ? 'Irregular students use IRREG.' : 'Add your section letter, for example BSIT-4A.'}</span>
                   </label>
 
                   <label className="account-profile-field account-profile-field--editable" htmlFor="account-phone">

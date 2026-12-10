@@ -16,6 +16,7 @@ namespace UniShare.Models
     {
         [StringLength(80)] public string Program { get; set; }
         [StringLength(40)] public string YearLevel { get; set; }
+        [RegularExpression(@"^(?:[A-Za-z]{2,8}-[1-4][A-Za-z]|IRREG)$", ErrorMessage = "Use the format BSIT-4A or IRREG.")]
         [StringLength(40)] public string Section { get; set; }
         [RegularExpression(@"^$|^\d{11}$", ErrorMessage = "Contact number must be 11 digits.")]
         [StringLength(20)] public string Phone { get; set; }

@@ -519,14 +519,23 @@
                 input.from.value = '';
                 input.to.value = '';
             } else {
-                var days = key === '7d' ? 6 : (key === '90d' ? 89 : 29);
-                var start = new Date(now.getTime() - days * 86400000);
-                input.from.value = start.toISOString().slice(0, 10);
-                input.to.value = now.toISOString().slice(0, 10);
+                var days = key === '7d' ? 6 : (key === '90d' ? 89 : (key === '1y' ? 364 : 29));
+                var start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+                input.from.value = localDateIso(start);
+                input.to.value = localDateIso(now);
             }
             load();
         });
     });
+
+    function localDateIso(date) {
+        var year = date.getFullYear();
+        var month = date.getMonth() + 1;
+        var day = date.getDate();
+        if (month < 10) month = '0' + month;
+        if (day < 10) day = '0' + day;
+        return year + '-' + month + '-' + day;
+    }
 
     var exportBtn = document.getElementById('araExportCsvBtn');
     if (exportBtn) exportBtn.addEventListener('click', exportReportCsv);

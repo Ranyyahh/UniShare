@@ -91,7 +91,7 @@ namespace UniShare.Controllers
                 var rentalsByDate = rentalRows.Where(x => !String.IsNullOrEmpty(x["date"].ToString()))
                     .Select(x => new { date = DateTime.ParseExact(x["date"].ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture), row = x })
                     .GroupBy(x => Bucket(x.date, selectedPeriod))
-                    .OrderBy(x => x.Key).Select(x => new { label = x.Key.ToString("yyyy-MM-dd"), count = x.Count() }).ToList();
+                    .OrderBy(x => x.Key).Select(x => new { label = x.Key.ToString(selectedPeriod == "yearly" ? "yyyy" : "yyyy-MM-dd"), count = x.Count() }).ToList();
                 var topItems = rentalRows.Where(x => !ExcludedStatuses.Contains(x["status"].ToString().ToUpperInvariant()))
                     .GroupBy(x => x["itemKey"].ToString(), StringComparer.OrdinalIgnoreCase)
                     .Select(g => new { name = itemNames.ContainsKey(g.Key) ? itemNames[g.Key] : g.First()["item"].ToString(), count = g.Count() }).OrderByDescending(x => x.count).ThenBy(x => x.name).Take(10).ToList();
@@ -111,7 +111,7 @@ namespace UniShare.Controllers
                     rows = new { rentals = rentalRows, bookings = bookingRows, payments = paymentRows,
                         itemPerformance = performance, lateReturns = lateRows, disputes = disputes },
                     rentalsByDate, listingStatuses, topItems, activity,
-                    bookingStatuses = StatusCounts(bookingRows), paymentStatuses = StatusCounts(paymentRows),
+                    bookingStatuses = BookingStatusCounts(bookingRows), paymentStatuses = StatusCounts(paymentRows),
                     lateReturnStatuses = StatusCounts(lateRows), disputeStatuses = StatusCounts(disputes),
                     statusOptions, period = selectedPeriod
                 }, JsonRequestBehavior.AllowGet);
@@ -214,6 +214,7 @@ namespace UniShare.Controllers
                 var grace = Math.Max(0, Math.Min(60, Number(doc, "lateGraceMinutes", fee == null ? 30 : Number(fee, "graceMinutes", 30))));
                 var threshold = due.Value.AddMinutes(grace);
                 var currentStatus = Status(doc);
+                if (IsCancelledStatus(currentStatus)) continue;
                 var lateFlag = returnDoc == null ? BsonNull.Value : returnDoc.GetValue("lateReturn", BsonNull.Value);
                 var explicitlyLate = lateFlag.IsBoolean && lateFlag.AsBoolean;
                 var isLate = explicitlyLate || (returned.HasValue ? returned.Value > threshold : (currentStatus == "OVERDUE" || (currentStatus == "ONGOING" || currentStatus == "ACTIVE" || currentStatus == "RETURN_REQUESTED" || currentStatus == "RETURN PENDING") && DateTime.Now > threshold));
@@ -261,6 +262,28 @@ namespace UniShare.Controllers
         {
             return rows.GroupBy(x => x["status"].ToString(), StringComparer.OrdinalIgnoreCase)
                 .OrderBy(x => x.Key).Select(x => (object)new { status = x.Key, count = x.Count() }).ToList();
+        }
+
+        private static List<object> BookingStatusCounts(IEnumerable<Dictionary<string, object>> rows)
+        {
+            return rows.GroupBy(x => BookingStatusBucket(x["status"].ToString()), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x.Key).Select(x => (object)new { status = x.Key, count = x.Count() }).ToList();
+        }
+
+        private static string BookingStatusBucket(string status)
+        {
+            var value = (status ?? "").Trim().ToUpperInvariant().Replace('_', ' ');
+            if (new[] { "COMPLETED", "COMPLETE", "RETURNED" }.Contains(value)) return "Completed";
+            if (new[] { "ONGOING", "ACTIVE", "ACCEPTED", "APPROVED", "RETURN REQUESTED", "RETURN PENDING" }.Contains(value)) return "Ongoing / Active";
+            if (new[] { "PENDING", "REQUESTED" }.Contains(value)) return "Pending";
+            if (value == "OVERDUE" || IsCancelledStatus(value)) return "Overdue / Cancelled";
+            return String.IsNullOrWhiteSpace(value) ? "Unknown" : "Other";
+        }
+
+        private static bool IsCancelledStatus(string status)
+        {
+            var value = (status ?? "").Trim().ToUpperInvariant();
+            return new[] { "CANCELLED", "CANCELED", "DECLINED", "REJECTED", "EXPIRED", "FAILED" }.Contains(value);
         }
 
         private static List<Dictionary<string, object>> FilterRows(IEnumerable<Dictionary<string, object>> rows, DateTime? from, DateTime? to, string status)

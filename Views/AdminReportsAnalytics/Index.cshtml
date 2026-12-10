@@ -1,7 +1,7 @@
 @{
     ViewBag.Title = "Reports & Analytics";
     ViewBag.ShowAdminSidebar = true;
-    var reportFrom = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd");
+    var reportFrom = DateTime.Today.AddDays(-29).ToString("yyyy-MM-dd");
     var reportTo = DateTime.Today.ToString("yyyy-MM-dd");
 }
 
@@ -40,6 +40,7 @@
             <button type="button" class="ara-preset-btn" data-ara-preset="7d">7D</button>
             <button type="button" class="ara-preset-btn is-active" data-ara-preset="30d">30D</button>
             <button type="button" class="ara-preset-btn" data-ara-preset="90d">90D</button>
+            <button type="button" class="ara-preset-btn" data-ara-preset="1y">1Y</button>
             <button type="button" class="ara-preset-btn" data-ara-preset="all">All Time</button>
         </div>
         <label>

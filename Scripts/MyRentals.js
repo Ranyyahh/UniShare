@@ -1295,6 +1295,8 @@
             btn.hidden = !canConfirm;
             btn.disabled = !canConfirm;
         });
+        var acceptedFooter = document.querySelector('#modalAccepted .rm-accepted-actions');
+        if (acceptedFooter) acceptedFooter.classList.toggle('has-payment-confirmation', canConfirm);
     }
 
     async function confirmCashPayment(rental, triggerBtn) {
@@ -1466,8 +1468,20 @@
             elements.btnAcceptedReportNoShow.hidden = !rental.CanReportNoShow || !!rental.NoShowReported;
             elements.btnAcceptedReportNoShow.disabled = !rental.CanReportNoShow || !!rental.NoShowReported;
         }
+        var acceptedAuxActions = document.getElementById('acceptedAuxActions');
+        if (acceptedAuxActions) acceptedAuxActions.hidden = !rental.CanReportNoShow || !!rental.NoShowReported;
         if (elements.acceptedNoShowNotice) {
             elements.acceptedNoShowNotice.hidden = !rental.NoShowReported;
+        }
+        var chatBtn = document.getElementById('btnAcceptedOpenChat');
+        if (chatBtn) {
+            var counterparty = resolveCounterparty(rental);
+            chatBtn.href = buildChatUrl(rental);
+            chatBtn.setAttribute('data-conversation-id', rental.ConversationId || '');
+            chatBtn.setAttribute('data-booking-id', rental.BookingObjectId || '');
+            chatBtn.setAttribute('data-user-id', counterparty.id);
+            chatBtn.setAttribute('data-item-id', rental.ItemId || '');
+            chatBtn.textContent = counterparty.chatLabel;
         }
         renderAcceptedNoShowCounterPanel(rental);
     }
@@ -1566,16 +1580,6 @@
                         if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error('Could not submit counter-report.', 'Error');
                     });
             });
-        }
-        var chatBtn = document.getElementById('btnAcceptedOpenChat');
-        if (chatBtn) {
-            var counterparty = resolveCounterparty(rental);
-            chatBtn.href = buildChatUrl(rental);
-            chatBtn.setAttribute('data-conversation-id', rental.ConversationId || '');
-            chatBtn.setAttribute('data-booking-id', rental.BookingObjectId || '');
-            chatBtn.setAttribute('data-user-id', counterparty.id);
-            chatBtn.setAttribute('data-item-id', rental.ItemId || '');
-            chatBtn.textContent = counterparty.chatLabel;
         }
     }
 
