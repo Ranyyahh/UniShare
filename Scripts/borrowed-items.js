@@ -444,12 +444,44 @@
         var overdueGateCard = overdueSettlementCardHTML(it, overdueDue);
         var overdueBlocked = overdueDue > 0 && !it.overduePaymentConfirmed;
         if ((it.status === 'Pending' || it.status === 'Accepted') && it.noShowReported) {
-            actions = '<div class="bi-notice bi-notice--danger bi-notice--block">' + SVG_ALERT + ' A no-show report has been submitted and is awaiting administrator review.</div>';
+            var nsIsRep = !!it.isDisputeReporter;
+            var nsRepRole = it.disputeReporterRole || (nsIsRep ? 'Borrower' : 'Lender');
+            var nsRepBadge = nsIsRep ? 'Reported by You (' + nsRepRole + ')' : 'Reported by ' + nsRepRole + (it.disputeReporterName ? ' \u00b7 ' + esc(it.disputeReporterName) : '');
+            var nsCounterHtml = '';
+            if (it.respondentStatement) {
+                var nsRespEv = (it.respondentEvidence || []).map(function (u, idx) {
+                    return '<a class="bi-ev-thumb" href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Counter evidence ' + (idx + 1) + '" /></a>';
+                }).join('');
+                nsCounterHtml = '<div class="bi-counter-box">' +
+                    '<div class="bi-counter-box__head"><strong>' + (nsIsRep ? 'Accused Party Counter-Report' : 'Your Counter-Report') + '</strong>' +
+                    (it.respondentSubmittedAt ? '<small>Submitted ' + esc(it.respondentSubmittedAt) + '</small>' : '') + '</div>' +
+                    '<p>' + esc(it.respondentStatement) + '</p>' +
+                    (nsRespEv ? '<div class="bi-ev-grid">' + nsRespEv + '</div>' : '') +
+                    '</div>';
+            } else if (!nsIsRep) {
+                nsCounterHtml = '<form class="bi-counter-form" id="bi-counter-form" data-id="' + it.id + '">' +
+                    '<h4 class="bi-h4" style="margin-bottom:6px;">Contest No-Show Report (Counter-Report)</h4>' +
+                    '<label class="bi-field" style="margin:0 0 10px;">Your Statement<textarea name="statement" rows="3" maxlength="1000" required placeholder="Explain your side of the meetup, chat coordination, or arrival timeline..."></textarea></label>' +
+                    '<div class="bi-field" style="margin:0 0 12px;"><span>Supporting Evidence (optional, up to 5 photos)</span>' +
+                    '<label class="bi-dropzone" id="bi-counter-dropzone" for="bi-counter-photos">' +
+                    '<input id="bi-counter-photos" class="bi-file-hidden" type="file" name="evidenceFiles" accept="image/jpeg,image/png" multiple />' +
+                    '<span class="bi-dropzone__title">Click to upload or drag &amp; drop chat/meetup screenshots</span>' +
+                    '<span class="bi-dropzone__help">JPG or PNG, up to 5 photos (5 MB each)</span></label>' +
+                    '<div class="bi-photo-previews" id="bi-counter-previews" hidden></div></div>' +
+                    '<div class="bi-modal-actions" style="margin-top:8px; padding-top:10px;"><button type="submit" class="us-btn us-btn--primary" id="bi-counter-submit">Submit Counter-Report</button></div>' +
+                    '</form>';
+            }
+            actions = '<div class="bi-dispute-box">' +
+                '<div class="bi-dispute-box__head"><strong>No-Show Report Under Admin Review</strong><span class="bi-rep-badge">' + nsRepBadge + '</span></div>' +
+                '<div class="bi-dispute-box__meta"><span>Category: <strong>NO_SHOW</strong></span>' + (it.disputeSubmittedAt ? '<span>Submitted: <strong>' + esc(it.disputeSubmittedAt) + '</strong></span>' : '') + '</div>' +
+                '<p class="bi-dispute-box__desc">' + esc(it.dispute || 'A no-show report has been submitted and is awaiting administrator review.') + '</p>' +
+                '</div>' + nsCounterHtml;
         } else if ((it.status === 'Pending' || it.status === 'Accepted') && it.borrowerHandoverConfirmed) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your handover confirmation is saved. The rental starts after the lender confirms.</div>' +
                 (it.canReportNoShow ? '<div class="bi-modal-actions" style="margin-top:10px;"><button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button></div>' : '');
         } else if (it.status === 'Pending' && !it.canConfirmHandover) {
-            actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your request is waiting for the lender to approve it.</div>';
+            actions = '<div class="bi-notice bi-notice--block">' + SVG_CLOCK + ' Your request is waiting for the lender to approve it.</div>' +
+                '<div class="bi-modal-actions" style="margin-top:10px;display:flex;justify-content:flex-end;"><button type="button" class="us-btn us-btn--danger" data-act="cancel" data-id="' + it.id + '">Cancel Request</button></div>';
         } else if (isAwaiting(it)) {
             actions = '<div class="bi-modal-actions">' +
                 (it.canReportNoShow ? '<button type="button" class="us-btn us-btn--danger" data-act="noshow" data-id="' + it.id + '">' + SVG_ALERT + ' Report No-Show</button>' : '') +
@@ -1073,10 +1105,20 @@
         if (noshowBtn) {
             noshowBtn.hidden = !it.canReportNoShow || !!it.noShowReported;
         }
+        syncConfirmHandoverState();
+    }
+
+    function syncConfirmHandoverState() {
         var submitBtn = $('bi-confirm-submit');
+        var condSelect = $('bi-confirm-condition');
+        var hint = $('bi-confirm-condition-hint');
+        var hasCondition = !!(condSelect && condSelect.value);
         if (submitBtn) {
-            submitBtn.disabled = false;
+            submitBtn.disabled = !hasCondition;
             submitBtn.innerHTML = '<span aria-hidden="true">&#10003;</span><span>Confirm Handover</span>';
+        }
+        if (hint) {
+            hint.hidden = hasCondition;
         }
     }
 
@@ -1105,9 +1147,15 @@
                 submitBtn.innerHTML = '<span aria-hidden="true">&#10003;</span><span>Confirm Handover</span>';
             }
         }
+        var condSelect = $('bi-confirm-condition');
+        var selectedCond = condSelect ? condSelect.value : '';
+        if (!selectedCond) {
+            syncConfirmHandoverState();
+            return;
+        }
         if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
         postCondition(id, 'HANDOVER', 'bi-confirm-form', function () {
-            postAction(root.getAttribute('data-handover-url'), { id: id, received: true }, function (result) {
+            postAction(root.getAttribute('data-handover-url'), { id: id, received: true, condition: selectedCond }, function (result) {
                 restoreBtn();
                 it.borrowerHandoverConfirmed = true; it.canConfirmHandover = false;
                 it.handover = !!it.ownerHandoverConfirmed;
@@ -1249,6 +1297,20 @@
             if (typeof resetRateLenderUI === 'function') resetRateLenderUI();
             openDialog($('bi-rate'));
         }
+        else if (name === 'cancel') {
+            var cancelIt = byId(id);
+            if (!cancelIt || cancelIt.status !== 'Pending' || cancelIt.canConfirmHandover) {
+                toast('Only pending requests awaiting approval can be cancelled.');
+                return;
+            }
+            state.pendingId = id;
+            if ($('bi-cancel-form')) $('bi-cancel-form').reset();
+            if ($('bi-cancel-item')) $('bi-cancel-item').textContent = cancelIt.name;
+            if ($('bi-cancel-lender')) $('bi-cancel-lender').textContent = cancelIt.lender;
+            var cancelSubmit = $('bi-cancel-submit');
+            if (cancelSubmit) { cancelSubmit.disabled = false; cancelSubmit.textContent = 'Confirm Cancellation'; }
+            openDialog($('bi-cancel'));
+        }
         else if (name === 'history') {
             buildTransactionHistory();
             openDialog($('bi-history'));
@@ -1291,6 +1353,9 @@
     });
 
     $('bi-confirm-form').addEventListener('submit', function (e) { e.preventDefault(); doHandover(state.pendingId); });
+    if ($('bi-confirm-condition')) {
+        $('bi-confirm-condition').addEventListener('change', syncConfirmHandoverState);
+    }
     if ($('bi-confirm-noshow')) {
         $('bi-confirm-noshow').addEventListener('click', function () {
             var id = state.pendingId;
@@ -1304,6 +1369,36 @@
         var f = e.target;
         doDispute(state.pendingId, f.elements.reason.value, f.elements.details.value.trim(), f.elements.evidenceFiles);
     });
+    if ($('bi-cancel-form')) {
+        $('bi-cancel-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            var it = byId(state.pendingId);
+            if (!it || it.status !== 'Pending' || it.canConfirmHandover) {
+                closeDialog($('bi-cancel'));
+                return;
+            }
+            var submitBtn = $('bi-cancel-submit');
+            var reasonEl = $('bi-cancel-reason');
+            var reason = reasonEl ? reasonEl.value.trim() : '';
+            function restoreBtn() {
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Confirm Cancellation'; }
+            }
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Cancelling...'; }
+            postAction(root.getAttribute('data-cancel-url'), { id: it.bookingId || it.id, reason: reason }, function (result) {
+                restoreBtn();
+                it.status = 'Cancelled';
+                closeDialog($('bi-cancel'));
+                if (detail && detail.open) closeDialog(detail);
+                render();
+                if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.success === 'function') {
+                    window.UniShareUI.toast.success(result.message);
+                } else {
+                    toast(result.message);
+                }
+            }, restoreBtn);
+        });
+    }
+
     if ($('bi-noshow-form')) {
         $('bi-noshow-form').addEventListener('submit', function (e) {
             e.preventDefault();

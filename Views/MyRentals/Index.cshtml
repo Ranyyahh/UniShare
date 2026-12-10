@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyRentals.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyRentals.css")).Ticks)" />
 }
 
-<div class="my-rentals-page" data-messages-url="@Url.Action("Index", "Messages")" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-settlement-proof-url="@Url.Action("SubmitSettlementProof", "BorrowedItems")" data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")" data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")" data-overdue-proof-url="@Url.Action("SubmitOverduePaymentProof", "BorrowedItems")" data-overdue-confirm-url="@Url.Action("ConfirmOverduePayment", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")" data-borrower-review-url="@Url.Action("SubmitBorrowerReview", "MyRentals")">
+<div class="my-rentals-page" data-current-user-id="@User.Identity.Name" data-messages-url="@Url.Action("Index", "Messages")" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-settlement-proof-url="@Url.Action("SubmitSettlementProof", "BorrowedItems")" data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")" data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")" data-overdue-proof-url="@Url.Action("SubmitOverduePaymentProof", "BorrowedItems")" data-overdue-confirm-url="@Url.Action("ConfirmOverduePayment", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")" data-borrower-review-url="@Url.Action("SubmitBorrowerReview", "MyRentals")">
     @Html.AntiForgeryToken()
     <!-- A. Page Header -->
     <header class="my-rentals-header">
@@ -1345,7 +1345,7 @@
                         <label class="rm-condition-field" for="ownerHandoverCondition">Condition
                             <select id="ownerHandoverCondition" required aria-describedby="ownerHandoverConditionWarning"><option value="" selected disabled>Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select>
                         </label>
-                        <p class="rm-condition-warning" id="ownerHandoverConditionWarning" role="note">Required before confirming handover. Please inspect the item with the borrower and record its current condition.</p>
+                        <p class="rm-condition-warning" id="ownerHandoverConditionWarning" role="note">Select item handover condition to enable confirmation</p>
                         <label class="rm-condition-field" for="ownerHandoverNotes">Notes
                             <textarea id="ownerHandoverNotes" maxlength="1000" rows="3" placeholder="Describe the item's condition or included accessories"></textarea>
                         </label>
@@ -1367,13 +1367,14 @@
                     <svg class="rm-notice-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 1.5 17h17L10 2zm0 5.5v4m0 2.5h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
                     <span>A <strong>No-Show Report</strong> has been filed for this handover and is pending administrator review.</span>
                 </div>
+                <div id="acceptedNoShowCounterContainer" hidden style="margin-top:12px;"></div>
             </div>
             <footer class="my-rentals-modal__footer rm-accepted-actions">
                 <div class="rm-accepted-actions__secondary">
-                    <a class="my-rentals-btn rm-accepted-actions__message" id="btnAcceptedOpenChat" data-open-chat="true" data-conversation-id="" data-booking-id="" data-user-id="" data-item-id="" href="@Url.Action("Index", "Messages")" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;">Message Borrower</a>
+                    <a class="my-rentals-btn rm-accepted-actions__message" id="btnAcceptedOpenChat" data-open-chat="true" data-conversation-id="" data-booking-id="" data-user-id="" data-item-id="" href="@Url.Action("Index", "Messages")" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;">Open Chat</a>
                     <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnAcceptedConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
                 </div>
-                <button type="button" class="my-rentals-btn rm-btn-accept rm-accepted-actions__primary" id="btnAcceptedConfirmHandover"><span aria-hidden="true">&#10003;</span><span>Confirm Handover</span></button>
+                <button type="button" class="my-rentals-btn rm-btn-accept rm-accepted-actions__primary" id="btnAcceptedConfirmHandover" disabled><span aria-hidden="true">&#10003;</span><span>Confirm Handover</span></button>
                 <div class="rm-accepted-actions__aux">
                     <button type="button" class="my-rentals-btn rm-btn-report-dispute" id="btnAcceptedReportNoShow" hidden>
                         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2 1.5 13.5h13L8 2zm0 4.5v3m0 2h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>

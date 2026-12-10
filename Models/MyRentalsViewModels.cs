@@ -43,6 +43,7 @@ namespace UniShare.Models
         public string BackAction { get; set; }
         public string BackController { get; set; }
         public string OwnerName { get; set; }
+        public string OwnerInitials { get; set; }
         public string OwnerProgram { get; set; }
         public string ItemLocation { get; set; }
         public string HandoverLocation { get; set; }

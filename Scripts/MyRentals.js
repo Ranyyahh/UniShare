@@ -208,6 +208,56 @@
         return (parts[0].charAt(0) + (parts.length > 1 ? parts[parts.length - 1].charAt(0) : '')).toUpperCase();
     }
 
+    function getCurrentUserId() {
+        var pageEl = document.querySelector('.my-rentals-page');
+        return pageEl ? String(pageEl.getAttribute('data-current-user-id') || '').replace(/^\s+|\s+$/g, '') : '';
+    }
+
+    function isLenderRole(rental) {
+        if (!rental) return true;
+        var currentUserId = getCurrentUserId();
+        var ownerId = String(rental.OwnerId || '').replace(/^\s+|\s+$/g, '');
+        var borrowerId = String(rental.BorrowerId || '').replace(/^\s+|\s+$/g, '');
+        if (currentUserId) {
+            if (borrowerId && currentUserId === borrowerId && (!ownerId || currentUserId !== ownerId)) {
+                return false;
+            }
+            if (ownerId && currentUserId === ownerId && (!borrowerId || currentUserId !== borrowerId)) {
+                return true;
+            }
+        }
+        if (typeof rental.CanManageRequest === 'boolean') {
+            return rental.CanManageRequest;
+        }
+        return true;
+    }
+
+    function resolveCounterparty(rental) {
+        var lenderView = isLenderRole(rental);
+        if (lenderView) {
+            var borrowerName = (rental && rental.BorrowerName) || '';
+            return {
+                isLenderView: true,
+                role: 'Borrower',
+                id: (rental && rental.BorrowerId) || '',
+                name: borrowerName,
+                initials: (rental && rental.BorrowerInitials) || initialsOf(borrowerName),
+                program: (rental && rental.BorrowerProgram) || '',
+                chatLabel: 'Message Borrower'
+            };
+        }
+        var ownerName = (rental && rental.OwnerName) || '';
+        return {
+            isLenderView: false,
+            role: 'Owner',
+            id: (rental && rental.OwnerId) || '',
+            name: ownerName,
+            initials: (rental && rental.OwnerInitials) || initialsOf(ownerName),
+            program: (rental && rental.OwnerProgram) || '',
+            chatLabel: 'Message Owner'
+        };
+    }
+
     function parseFromDom() {
         var rows = document.querySelectorAll('.my-rentals-row');
         var list = [];
@@ -565,7 +615,7 @@
                 '</td>' +
                 '<td class="td-action text-right">' +
                 (item.Status === 'Accepted'
-                    ? '<a class="my-rentals-btn-chat" data-open-chat="true" data-conversation-id="' + esc(item.ConversationId || '') + '" data-booking-id="' + esc(item.BookingObjectId || '') + '" data-user-id="' + esc(item.CanManageRequest ? (item.BorrowerId || '') : (item.OwnerId || '')) + '" data-item-id="' + esc(item.ItemId || '') + '" style="text-decoration:none;margin-right:6px;display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:0.85rem;font-weight:600;cursor:pointer;" href="' + esc(buildChatUrl(item)) + '">Open Chat</a>'
+                    ? '<a class="my-rentals-btn-chat" data-open-chat="true" data-conversation-id="' + esc(item.ConversationId || '') + '" data-booking-id="' + esc(item.BookingObjectId || '') + '" data-user-id="' + esc(resolveCounterparty(item).id) + '" data-item-id="' + esc(item.ItemId || '') + '" style="text-decoration:none;margin-right:6px;display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;font-size:0.85rem;font-weight:600;cursor:pointer;" href="' + esc(buildChatUrl(item)) + '">Open Chat</a>'
                     : '') +
                 '<button type="button" class="my-rentals-btn-view" data-request-id="' + esc(item.RequestId) + '" aria-label="View details for ' + esc(item.RequestId) + '">' +
                 'View Details' +
@@ -1313,6 +1363,8 @@
         flow.returnFocus = null;
 
         fillStatusModal('accepted', rental);
+        var condSelect = document.getElementById('ownerHandoverCondition');
+        if (condSelect) condSelect.value = '';
         renderHandoverVerification(rental);
         syncPaymentUI(rental);
 
@@ -1340,6 +1392,23 @@
         foot.className = 'rm-verify-foot ' + (confirmed ? 'is-confirmed' : 'is-awaiting');
     }
 
+    function syncAcceptedHandoverButtonState(rental) {
+        var btn = elements.btnAcceptedConfirmHandover;
+        if (!btn) return;
+        var isOwner = isLenderRole(rental);
+        var currentPartyDone = !!(rental && (isOwner ? rental.OwnerHandoverConfirmed : rental.BorrowerHandoverConfirmed));
+        var condSelect = document.getElementById('ownerHandoverCondition');
+        var warningEl = document.getElementById('ownerHandoverConditionWarning');
+        var hasCondition = !isOwner || !!(condSelect && condSelect.value);
+        btn.disabled = currentPartyDone || !hasCondition;
+        if (warningEl) {
+            warningEl.hidden = currentPartyDone || hasCondition;
+            if (!warningEl.hidden) {
+                warningEl.textContent = 'Select item handover condition to enable confirmation';
+            }
+        }
+    }
+
     function renderHandoverVerification(rental) {
         var ownerDone = !!rental.OwnerHandoverConfirmed;
         var borrowerDone = !!rental.BorrowerHandoverConfirmed;
@@ -1349,18 +1418,24 @@
         progress.textContent = count + ' of 2 Verified';
         progress.className = 'rm-verify-progress' + (count === 1 ? ' is-partial' : '');
 
+        var isOwner = isLenderRole(rental);
+        var isBorrower = !isOwner;
+
         var notice = document.getElementById('acceptedHandoverNoticeText');
         if (notice) {
             notice.textContent = ownerDone && borrowerDone
                 ? 'Both parties confirmed. The rental is active and its timer has started.'
                 : ownerDone
-                    ? 'Owner confirmed. Waiting for the borrower to confirm in their Borrowed Items page.'
+                    ? (isBorrower
+                        ? 'Owner confirmed. Confirm your physical handover below to start the rental.'
+                        : 'Owner confirmed. Waiting for the borrower to confirm.')
                     : borrowerDone
-                        ? 'Borrower confirmed. Waiting for the owner to confirm the handover.'
+                        ? (isBorrower
+                            ? 'You confirmed. Waiting for the owner to confirm the handover.'
+                            : 'Borrower confirmed. Waiting for the owner to confirm the handover.')
                         : 'The rental timer will only start after both parties confirm the physical handover in person.';
         }
 
-        var isOwner = !!rental.CanManageRequest;
         var currentPartyDone = isOwner ? ownerDone : borrowerDone;
 
         renderVerificationParty('Owner', rental.OwnerName, ownerDone, rental.OwnerHandoverConfirmedAt, isOwner ? 'Your confirmation required' : 'Waiting for the owner');
@@ -1373,13 +1448,13 @@
 
         // Each party can confirm only once; after that the button stays disabled (no duplicate confirmations)
         var btn = elements.btnAcceptedConfirmHandover;
-        btn.disabled = currentPartyDone;
         btn.innerHTML = currentPartyDone
             ? '<span aria-hidden="true">&#10003;</span><span>Handover Confirmed</span>'
             : '<span aria-hidden="true">&#10003;</span><span>Confirm Handover</span>';
         btn.title = currentPartyDone
             ? (isOwner ? 'You have already confirmed. Waiting for the borrower to confirm.' : 'You have already confirmed. Waiting for the owner to confirm.')
             : '';
+        syncAcceptedHandoverButtonState(rental);
         if (typeof renderHandoverPhotoPreviews === 'function') renderHandoverPhotoPreviews();
         var cancelButton = elements.btnAcceptedCancelRental;
         cancelButton.hidden = !rental.CanManageRequest;
@@ -1394,14 +1469,113 @@
         if (elements.acceptedNoShowNotice) {
             elements.acceptedNoShowNotice.hidden = !rental.NoShowReported;
         }
+        renderAcceptedNoShowCounterPanel(rental);
+    }
+
+    function renderAcceptedNoShowCounterPanel(rental) {
+        var box = document.getElementById('acceptedNoShowCounterContainer');
+        if (!box) return;
+        if (!rental || !rental.NoShowReported) {
+            box.innerHTML = '';
+            box.hidden = true;
+            return;
+        }
+        box.hidden = false;
+        var isRep = !!rental.IsDisputeReporter;
+        var repRole = rental.DisputeReporterRole || (isRep ? 'Lender' : 'Borrower');
+        var repLabel = isRep ? 'Reported by You (' + repRole + ')' : 'Reported by ' + repRole + (rental.DisputeReporterName ? ' \u00b7 ' + rental.DisputeReporterName : '');
+        var html = '<div class="rm-dispute-card" style="margin-bottom:10px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+            '<span style="font-size:12px;font-weight:700;color:#fca5a5;">No-Show Claim (' + esc(repLabel) + ')</span>' +
+            (rental.DisputeSubmittedAtFormatted ? '<span style="font-size:11px;color:#94a3b8;">' + esc(rental.DisputeSubmittedAtFormatted) + '</span>' : '') +
+            '</div>' +
+            '<p style="margin:0;font-size:13px;color:#e2e8f0;line-height:1.45;">' + esc(rental.DisputeDescription || 'No-show report submitted.') + '</p>' +
+            '</div>';
+
+        if (rental.RespondentStatement) {
+            var evHtml = (rental.RespondentEvidenceUrls || []).map(function (u, idx) {
+                return '<a class="rm-dispute-thumb" href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Counter evidence ' + (idx + 1) + '" /></a>';
+            }).join('');
+            html += '<div class="rm-dispute-card">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+                '<span style="font-size:12px;font-weight:700;color:#93c5fd;">' + (isRep ? 'Accused Party Counter-Report' : 'Your Counter-Report') + '</span>' +
+                (rental.RespondentSubmittedAtFormatted ? '<span style="font-size:11px;color:#94a3b8;">Submitted ' + esc(rental.RespondentSubmittedAtFormatted) + '</span>' : '') +
+                '</div>' +
+                '<p style="margin:0;font-size:13px;color:#e2e8f0;line-height:1.45;">' + esc(rental.RespondentStatement) + '</p>' +
+                (evHtml ? '<div class="rm-dispute-evidence" style="margin-top:8px;">' + evHtml + '</div>' : '') +
+                '</div>';
+            box.innerHTML = html;
+            return;
+        }
+
+        if (!isRep) {
+            html += '<form id="acceptedNoShowCounterForm" class="rm-dispute-card" style="display:flex;flex-direction:column;gap:10px;">' +
+                '<div style="font-size:13px;font-weight:700;color:#f8fafc;">Submit Counter-Report</div>' +
+                '<textarea id="acceptedNoShowCounterText" class="rm-textarea" rows="3" maxlength="1000" required placeholder="Contest the no-show claim with meetup details or chat coordination..."></textarea>' +
+                '<div>' +
+                '<input id="acceptedNoShowCounterPhotos" type="file" accept="image/jpeg,image/png" multiple style="font-size:12px;color:#cbd5e1;" />' +
+                '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Optional: upload up to 5 chat or meetup screenshots (JPG/PNG).</div>' +
+                '</div>' +
+                '<div style="display:flex;justify-content:flex-end;">' +
+                '<button type="submit" id="btnSubmitAcceptedNoShowCounter" class="my-rentals-btn my-rentals-btn-primary" style="padding:8px 14px;font-size:12px;">Submit Counter-Report</button>' +
+                '</div>' +
+                '</form>';
+        }
+        box.innerHTML = html;
+
+        var form = document.getElementById('acceptedNoShowCounterForm');
+        if (form) {
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var textEl = document.getElementById('acceptedNoShowCounterText');
+                var fileEl = document.getElementById('acceptedNoShowCounterPhotos');
+                var submitBtn = document.getElementById('btnSubmitAcceptedNoShowCounter');
+                var statement = textEl ? textEl.value.trim() : '';
+                if (!statement) return;
+                var files = fileEl && fileEl.files ? fileEl.files : [];
+                if (files.length > 5) {
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error('Upload up to 5 photos only.', 'Too Many Photos');
+                    return;
+                }
+                var root = document.querySelector('.my-rentals-page');
+                var url = root ? root.getAttribute('data-counter-url') : '';
+                var token = document.querySelector('input[name="__RequestVerificationToken"]');
+                var fd = new FormData();
+                if (token) fd.append('__RequestVerificationToken', token.value);
+                fd.append('id', rental.BookingObjectId || '');
+                fd.append('statement', statement);
+                for (var i = 0; i < files.length; i++) fd.append('evidenceFiles', files[i], files[i].name);
+
+                if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting...'; }
+                fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: fd })
+                    .then(function (r) { return r.json(); })
+                    .then(function (res) {
+                        if (!res || !res.ok) {
+                            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Counter-Report'; }
+                            if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error((res && res.message) || 'Could not submit counter-report.', 'Error');
+                            return;
+                        }
+                        rental.RespondentStatement = res.respondentStatement || statement;
+                        rental.RespondentSubmittedAtFormatted = res.respondentSubmittedAtFormatted || '';
+                        rental.RespondentEvidenceUrls = res.respondentEvidenceUrls || [];
+                        renderAcceptedNoShowCounterPanel(rental);
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Counter-report submitted.', 'Submitted');
+                    })
+                    .catch(function () {
+                        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Counter-Report'; }
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error('Could not submit counter-report.', 'Error');
+                    });
+            });
+        }
         var chatBtn = document.getElementById('btnAcceptedOpenChat');
         if (chatBtn) {
+            var counterparty = resolveCounterparty(rental);
             chatBtn.href = buildChatUrl(rental);
             chatBtn.setAttribute('data-conversation-id', rental.ConversationId || '');
             chatBtn.setAttribute('data-booking-id', rental.BookingObjectId || '');
-            chatBtn.setAttribute('data-user-id', rental.CanManageRequest ? (rental.BorrowerId || '') : (rental.OwnerId || ''));
+            chatBtn.setAttribute('data-user-id', counterparty.id);
             chatBtn.setAttribute('data-item-id', rental.ItemId || '');
-            chatBtn.textContent = rental.CanManageRequest ? 'Message Borrower' : 'Message Owner';
+            chatBtn.textContent = counterparty.chatLabel;
         }
     }
 
@@ -1417,14 +1591,18 @@
         var itemId = chatTrigger.getAttribute('data-item-id') || '';
         var targetUrl = chatTrigger.getAttribute('href') || '';
         if (!targetUrl || targetUrl === '#') {
-            targetUrl = buildChatUrl({
-                ConversationId: convId,
-                BookingObjectId: bookingId,
-                BorrowerId: userId,
-                OwnerId: userId,
-                ItemId: itemId,
-                CanManageRequest: true
-            });
+            var pageEl = document.querySelector('.my-rentals-page');
+            var baseUrl = (pageEl && pageEl.getAttribute('data-messages-url')) || '/Messages';
+            if (convId) {
+                targetUrl = baseUrl + '?conversationId=' + encodeURIComponent(convId);
+            } else {
+                var params = new URLSearchParams({
+                    userId: userId,
+                    itemId: itemId,
+                    bookingId: bookingId
+                });
+                targetUrl = baseUrl + '?' + params.toString();
+            }
         }
         if (typeof endFlow === 'function') {
             try { endFlow(false); } catch (err) { }
@@ -1439,7 +1617,8 @@
         if (rental.ConversationId) {
             return baseUrl + '?conversationId=' + encodeURIComponent(rental.ConversationId);
         }
-        var otherUserId = rental.CanManageRequest ? (rental.BorrowerId || '') : (rental.OwnerId || '');
+        var counterparty = resolveCounterparty(rental);
+        var otherUserId = counterparty.id || '';
         var params = new URLSearchParams({
             userId: otherUserId,
             itemId: rental.ItemId || '',
@@ -1563,15 +1742,17 @@
     // and the rental timer starts from that moment.
     function confirmHandover() {
         var rental = flow.rental;
-        var isOwner = !!(rental && rental.CanManageRequest);
+        var isOwner = isLenderRole(rental);
         var currentPartyDone = !!(rental && (isOwner ? rental.OwnerHandoverConfirmed : rental.BorrowerHandoverConfirmed));
         if (!rental || rental.Status !== 'Accepted' || currentPartyDone) {
             return;
         }
         function submitHandoverConfirmation() {
+            var condSelect = document.getElementById('ownerHandoverCondition');
+            var selectedCond = condSelect ? condSelect.value : '';
             postRentalAction('data-handover-url', rental.BookingObjectId, function (result) {
                 if (!result || !result.ok) {
-                    elements.btnAcceptedConfirmHandover.disabled = false;
+                    syncAcceptedHandoverButtonState(rental);
                     if (window.UniShareUI && window.UniShareUI.toast) {
                         window.UniShareUI.toast.error(result && result.message ? result.message : 'Handover confirmation could not be saved.', 'Handover Error');
                     }
@@ -1591,7 +1772,7 @@
                 }
                 renderHandoverVerification(rental);
                 if (result.ownerConfirmed && result.borrowerConfirmed) window.location.reload();
-            });
+            }, { condition: selectedCond });
         }
         elements.btnAcceptedConfirmHandover.disabled = true;
         if (!isOwner) {
@@ -2593,9 +2774,10 @@
         setText(prefix + 'Location', rental.ItemLocation);
         setThumb(prefix + 'ItemThumb', rental.ItemImageUrl, rental.ItemName);
         setText(prefix + 'HourlyRate', rental.HourlyRateFormatted);
-        setText(prefix + 'BorrowerInitials', rental.BorrowerInitials);
-        setText(prefix + 'BorrowerName', rental.BorrowerName);
-        setText(prefix + 'BorrowerProgram', rental.BorrowerProgram);
+        var counterparty = resolveCounterparty(rental);
+        setText(prefix + 'BorrowerInitials', counterparty.initials);
+        setText(prefix + 'BorrowerName', counterparty.name);
+        setText(prefix + 'BorrowerProgram', counterparty.program);
         setText(prefix + 'HandoverDate', rental.HandoverDateFormatted);
         setText(prefix + 'HandoverTime', rental.HandoverTimeFormatted);
         setText(prefix + 'Duration', rental.Duration);
@@ -2646,7 +2828,7 @@
         var proofUrl = rental.OverduePaymentProofUrl ? normalizeEvidenceUrl(rental.OverduePaymentProofUrl) : '';
         var oStatus = String(rental.OverduePaymentStatus || (rental.OverduePaymentConfirmed ? 'CONFIRMED' : (proofUrl ? 'PROOF_SUBMITTED' : 'UNSUBMITTED'))).toUpperCase();
         var confirmed = oStatus === 'CONFIRMED' || !!rental.OverduePaymentConfirmed;
-        var isLender = !!rental.CanManageRequest;
+        var isLender = isLenderRole(rental);
 
         if (!proofUrl && !confirmed && fee <= 0 && oStatus === 'UNSUBMITTED') {
             box.innerHTML = '';
@@ -2851,7 +3033,7 @@
         flow.returnFocus = null;
 
         fillRentalSummary('return', rental);
-        var isOwner = !!rental.CanManageRequest;
+        var isOwner = isLenderRole(rental);
         elements.ownerReturnConditionPanel.hidden = !isOwner;
         elements.borrowerReturnWaiting.hidden = isOwner;
         document.getElementById('returnOwnerFinalConfirmation').hidden = !isOwner;
@@ -3383,6 +3565,12 @@
             e.preventDefault();
             confirmHandover();
         });
+        var ownerHandoverCondEl = document.getElementById('ownerHandoverCondition');
+        if (ownerHandoverCondEl) {
+            ownerHandoverCondEl.addEventListener('change', function () {
+                syncAcceptedHandoverButtonState(flow.rental);
+            });
+        }
         ['btnAcceptedConfirmPayment', 'btnOngoingConfirmPayment', 'btnOverdueConfirmPayment', 'btnReturnConfirmPayment'].forEach(function (btnId) {
             var payBtn = document.getElementById(btnId);
             if (payBtn) {

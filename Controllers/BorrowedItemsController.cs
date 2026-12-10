@@ -33,12 +33,17 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult ConfirmHandover(string id, bool received)
+        public ActionResult ConfirmHandover(string id, bool received, string condition)
         {
             if (!received) return Json(new { ok = false, message = "Confirm that you received the item before continuing." });
             ObjectId borrowerId;
             if (!ObjectId.TryParse(User.Identity.Name, out borrowerId)) return Json(new { ok = false, message = "Please sign in again." });
-            return Run(() => BorrowedItemsService.ConfirmHandover(borrowerId, id), "Your handover confirmation has been recorded.", "This handover is no longer awaiting your confirmation.");
+            if (!BorrowedItemsService.IsValidHandoverCondition(condition) && !BorrowedItemsService.HasRecordedHandoverCondition(id, borrowerId))
+            {
+                Response.StatusCode = 400;
+                return Json(new { ok = false, message = "Select an item handover condition before confirming handover." });
+            }
+            return Run(() => BorrowedItemsService.ConfirmHandover(borrowerId, id, condition), "Your handover confirmation has been recorded.", "This handover is no longer awaiting your confirmation.");
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -99,6 +104,44 @@ namespace UniShare.Controllers
                 Response.StatusCode = result.StatusCode > 0 ? result.StatusCode : 400;
             }
             return Json(new { ok = result.Success, message = result.Message });
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult CancelRequest(string id, string reason)
+        {
+            ObjectId borrowerId;
+            if (!ObjectId.TryParse(User.Identity.Name, out borrowerId))
+            {
+                Response.StatusCode = 401;
+                return Json(new { ok = false, message = "Please sign in again." });
+            }
+
+            ObjectId recordId;
+            if (!ObjectId.TryParse(id, out recordId))
+            {
+                Response.StatusCode = 400;
+                return Json(new { ok = false, message = "Invalid booking reference." });
+            }
+
+            var bookingId = recordId;
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", recordId)).FirstOrDefault();
+            if (booking == null)
+            {
+                var rental = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", recordId)).FirstOrDefault();
+                if (rental != null && rental.GetValue("bookingId", BsonNull.Value).IsObjectId)
+                {
+                    bookingId = rental["bookingId"].AsObjectId;
+                }
+            }
+
+            var cancelled = BookingService.CancelWithReason(bookingId, borrowerId, reason);
+            if (!cancelled)
+            {
+                Response.StatusCode = 400;
+                return Json(new { ok = false, message = "Only pending requests that have not been approved or started can be cancelled." });
+            }
+
+            return Json(new { ok = true, message = "Your rental request has been cancelled and the slot has been released.", status = "Cancelled" });
         }
 
         [HttpPost, ValidateAntiForgeryToken]

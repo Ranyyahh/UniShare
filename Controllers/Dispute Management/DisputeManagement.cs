@@ -46,20 +46,22 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult UpdateDispute(string id, string decision, string notes, string adjudication = null, bool applyDamageFine = false, decimal? damageFineAmount = null)
+        public ActionResult UpdateDispute(string id, string decision, string notes, string adjudication = null, bool applyDamageFine = false, decimal? damageFineAmount = null, string overrideReason = null)
         {
             ObjectId adminId;
             if (!ObjectId.TryParse(User.Identity.Name, out adminId)) return new HttpStatusCodeResult(401);
             try
             {
-                var saved = AdminAccountabilityService.UpdateDispute(id, adminId, decision, notes, adjudication, applyDamageFine, damageFineAmount);
+                var saved = AdminAccountabilityService.UpdateDispute(id, adminId, decision, notes, adjudication, applyDamageFine, damageFineAmount, overrideReason);
                 var normDecision = (decision ?? "").Trim().ToUpperInvariant();
                 var okMsg = normDecision == "ISSUE_RULING"
                     ? "Admin ruling issued."
                     : (normDecision == "RESOLVED" ? "Dispute case resolved and closed." : "Dispute decision saved.");
                 var failMsg = normDecision == "RESOLVED"
                     ? "Cannot resolve yet. Settlement must be confirmed received, or an account restriction must be applied on the delinquent payer after the 72-hour deadline."
-                    : "This dispute is no longer in a valid state for that action.";
+                    : (normDecision == "ISSUE_RULING"
+                        ? "Ruling not issued. Not-returned disputes ruled for the lender need a replacement fee above ₱0.00, or a documented override reason (10+ characters)."
+                        : "This dispute is no longer in a valid state for that action.");
                 TempData[saved ? "Success" : "Error"] = saved ? okMsg : failMsg;
             }
             catch (MongoException) { TempData["Error"] = "The dispute could not be saved because the database is unavailable."; }

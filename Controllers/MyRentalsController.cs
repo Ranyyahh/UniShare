@@ -23,10 +23,9 @@ namespace UniShare.Controllers
             BorrowedItemsService.RefreshOverdue(userId);
             var model = new MyRentalsViewModel
             {
-                Rentals = BookingService.ForRenter(userId).Select(x => MapBooking(x, userId))
-                    .Concat(BookingService.ForOwner(userId)
+                Rentals = BookingService.ForOwner(userId)
                     .Where(x => x.GetValue("borrowerId", BsonNull.Value).ToString() != userId.ToString())
-                    .Select(x => MapBooking(x, userId)))
+                    .Select(x => MapBooking(x, userId))
                     .OrderByDescending(x => x.RequestDate).ToList(),
                 IncomingRequests = BookingService.ForOwner(userId)
                     .Where(x => new[] { "PENDING", "REQUESTED" }.Contains(x.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
@@ -167,10 +166,15 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult ConfirmHandover(string id)
+        public ActionResult ConfirmHandover(string id, string condition)
         {
             ObjectId userId;
             if (!ObjectId.TryParse(User.Identity.Name, out userId)) return Json(new { ok = false, message = "Please sign in again." });
+            if (!BorrowedItemsService.IsValidHandoverCondition(condition) && !BorrowedItemsService.HasRecordedHandoverCondition(id, userId))
+            {
+                Response.StatusCode = 400;
+                return Json(new { ok = false, message = "Select an item handover condition before confirming handover." });
+            }
             var booking = BookingService.GetForParticipant(id, userId);
             var saved = false;
             if (booking != null)
@@ -180,8 +184,8 @@ namespace UniShare.Controllers
                 var isOwner = ownerValue.IsObjectId && ownerValue.AsObjectId == userId;
                 var isBorrower = (borrowerValue.IsObjectId && borrowerValue.AsObjectId == userId) ||
                                  (borrowerValue.IsString && string.Equals(borrowerValue.AsString, userId.ToString(), StringComparison.OrdinalIgnoreCase));
-                if (isOwner) saved = BorrowedItemsService.ConfirmHandoverByOwner(userId, id);
-                else if (isBorrower) saved = BorrowedItemsService.ConfirmHandover(userId, id);
+                if (isOwner) saved = BorrowedItemsService.ConfirmHandoverByOwner(userId, id, condition);
+                else if (isBorrower) saved = BorrowedItemsService.ConfirmHandover(userId, id, condition);
             }
             booking = BookingService.GetForParticipant(id, userId);
             var handoverValue = booking == null ? BsonNull.Value : booking.GetValue("handoverAt", BsonNull.Value);
@@ -258,9 +262,10 @@ namespace UniShare.Controllers
                 hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (effectiveHours > 0 ? (double)fee / effectiveHours : 0d);
             }
             var ownerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString());
+            var noShowReported = AdminAccountabilityService.HasOpenNoShowReport(booking);
             var isDisputed = String.Equals(status, "DISPUTED", StringComparison.OrdinalIgnoreCase) || booking.Contains("disputedAt") || booking.Contains("disputeAdjudication") || booking.Contains("disputeResolvedAt");
             BsonDocument disputeDoc = null;
-            if (isDisputed)
+            if (isDisputed || noShowReported)
             {
                 var bookingObjectId = booking.GetValue("bookingId", BsonNull.Value);
                 if (bookingObjectId.IsObjectId)
@@ -486,6 +491,7 @@ namespace UniShare.Controllers
                 OwnerReturnCondition = booking.GetValue("ownerReturnCondition", "").ToString(),
                 OwnerReturnConditionNotes = booking.GetValue("ownerReturnConditionNotes", "").ToString(),
                 OwnerName = ownerName,
+                OwnerInitials = string.Concat(ownerName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0]))),
                 DisputeCategory = disputeCategory,
                 DisputeDescription = disputeDescription,
                 DisputeStatus = !string.IsNullOrWhiteSpace(dispStatusFromHelper) ? dispStatusFromHelper : (disputeDoc != null && disputeDoc.GetValue("status", BsonNull.Value).IsString ? disputeDoc["status"].AsString.Trim().ToUpperInvariant() : ""),

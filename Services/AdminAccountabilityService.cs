@@ -154,7 +154,7 @@ namespace UniShare.Services
             return doc == null ? null : ToDispute(doc);
         }
 
-        public static bool UpdateDispute(string id, ObjectId adminId, string decision, string notes, string adjudication = null, bool applyDamageFine = false, decimal? damageFineAmount = null)
+        public static bool UpdateDispute(string id, ObjectId adminId, string decision, string notes, string adjudication = null, bool applyDamageFine = false, decimal? damageFineAmount = null, string overrideReason = null)
         {
             ObjectId disputeId;
             var status = (decision ?? "").Trim().ToUpperInvariant();
@@ -289,7 +289,19 @@ namespace UniShare.Services
                 var rulingUsed = NormalizeAdjudication(adjudication, notes);
                 if (String.IsNullOrEmpty(rulingUsed)) return false;
 
-                var fineEligible = IsItemDamage(ReadString(dispute, "category")) &&
+                var disputeCategory = ReadString(dispute, "category");
+                var notReturned = IsNotReturned(disputeCategory);
+                overrideReason = (overrideReason ?? "").Trim();
+                // Not-returned disputes always carry a replacement fee when ruled for the lender; only a documented override may waive it.
+                if (notReturned && rulingUsed == "FAVOR_LENDER")
+                {
+                    var hasPositiveFine = replacementValue > 0m && (!damageFineAmount.HasValue || damageFineAmount.Value > 0m);
+                    if (!hasPositiveFine && overrideReason.Length < 10) return false;
+                    if (hasPositiveFine) applyDamageFine = true;
+                }
+                if (overrideReason.Length > 0)
+                    notes = (String.IsNullOrWhiteSpace(notes) ? "" : notes.Trim() + " ") + "Override reason: " + overrideReason;
+                var fineEligible = (IsItemDamage(disputeCategory) || notReturned) &&
                     (rulingUsed == "FAVOR_LENDER" || rulingUsed == "MUTUAL_ACCORD") && applyDamageFine && replacementValue > 0m;
                 var requestedFine = damageFineAmount.HasValue && damageFineAmount.Value > 0m
                     ? damageFineAmount.Value
@@ -394,14 +406,14 @@ namespace UniShare.Services
                         MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value), bookingRulingUpdate);
                         MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value), bookingRulingUpdate);
 
-                        if (fullReplacementAssessed && booking != null)
+                        if ((fullReplacementAssessed || (notReturned && fineEligible)) && booking != null)
                         {
                             var itemValue = booking.GetValue("itemId", BsonNull.Value);
                             if (itemValue.IsObjectId)
                             {
                                 MongoDatabase.Items.UpdateOne(
                                     x => x.ItemId == itemValue.AsObjectId,
-                                    Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "DAMAGED").Set(x => x.UpdatedAt, now));
+                                    Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, notReturned ? "UNAVAILABLE" : "DAMAGED").Set(x => x.UpdatedAt, now));
                             }
                         }
                     }
@@ -859,6 +871,35 @@ namespace UniShare.Services
                 { "subjectUserId", subjectId }, { "reason", reason.Trim() }, { "status", "PENDING" }, { "reportedAt", now },
                 { "evidenceUrls", new BsonArray() }, { "reviewedBy", BsonNull.Value }, { "reviewedAt", BsonNull.Value }, { "createdAt", now }
             });
+            var existingOpenDispute = MongoDatabase.Disputes.Find(
+                Builders<BsonDocument>.Filter.Eq("bookingId", parsedBookingId) &
+                Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses)).FirstOrDefault();
+            if (existingOpenDispute == null)
+            {
+                var disputeId = ObjectId.GenerateNewId();
+                var disputeCode = "DSP-" + disputeId.ToString().Substring(19).ToUpperInvariant();
+                MongoDatabase.Disputes.InsertOne(new BsonDocument
+                {
+                    { "disputeId", disputeId },
+                    { "disputeCode", disputeCode },
+                    { "bookingId", parsedBookingId },
+                    { "itemId", booking.GetValue("itemId", BsonNull.Value) },
+                    { "itemName", itemName },
+                    { "reporterId", reporterId },
+                    { "reportedByUserId", reporterId },
+                    { "respondentId", subjectId },
+                    { "accusedUserId", subjectId },
+                    { "category", "NO_SHOW" },
+                    { "reason", "NO_SHOW" },
+                    { "details", reason.Trim() },
+                    { "evidenceUrls", new BsonArray() },
+                    { "status", "OPEN" },
+                    { "noShowIncidentId", incidentId },
+                    { "createdAt", now },
+                    { "updatedAt", now },
+                    { "events", new BsonArray { new BsonDocument { { "type", "DISPUTE_OPENED" }, { "actorId", reporterId }, { "createdAt", now }, { "notes", reason.Trim() } } } }
+                });
+            }
             WriteAudit(reporterId, "NO_SHOW_REPORTED", "NO_SHOW_INCIDENT", incidentId, new BsonDocument { { "bookingId", parsedBookingId }, { "subjectUserId", subjectId } });
             NotificationService.Create(
                 reporterId,
@@ -1413,8 +1454,8 @@ namespace UniShare.Services
 
             var ownerId = ReadObjectId(booking, "ownerId");
             var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
-            var reporterId = ReadObjectId(dispute, "reporterId");
-            var expectedRespondentId = ReadObjectId(dispute, "respondentId");
+            var reporterId = ReadObjectId(dispute, "reporterId") ?? ReadObjectId(dispute, "reportedByUserId");
+            var expectedRespondentId = ReadObjectId(dispute, "respondentId") ?? ReadObjectId(dispute, "accusedUserId");
             if (!expectedRespondentId.HasValue && reporterId.HasValue)
             {
                 expectedRespondentId = ownerId.HasValue && reporterId.Value == ownerId.Value ? borrowerId : ownerId;
@@ -1448,6 +1489,8 @@ namespace UniShare.Services
                 .Set("counterStatement", trimmed)
                 .Set("respondentSubmittedAt", now)
                 .Set("respondentEvidenceUrls", new BsonArray(normalizedUrls.Select(x => (BsonValue)x)))
+                .Set("counterEvidenceUrls", new BsonArray(normalizedUrls.Select(x => (BsonValue)x)))
+                .Set("status", "UNDER_REVIEW")
                 .Set("updatedAt", now)
                 .Push("events", new BsonDocument
                 {
@@ -1463,6 +1506,17 @@ namespace UniShare.Services
                 noStatementFilter,
                 update);
             if (result.ModifiedCount != 1) return false;
+
+            var linkedIncidentId = ReadObjectId(dispute, "noShowIncidentId");
+            if (linkedIncidentId.HasValue)
+            {
+                MongoDatabase.NoShowIncidents.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("noShowIncidentId", linkedIncidentId.Value),
+                    Builders<BsonDocument>.Update
+                        .Set("counterStatement", trimmed)
+                        .Set("counterEvidenceUrls", new BsonArray(normalizedUrls.Select(x => (BsonValue)x)))
+                        .Set("respondentSubmittedAt", now));
+            }
 
             var itemName = ReadString(booking, "itemName", ReadString(dispute, "itemName", "your rental item"));
             WriteAudit(respondentId, "COUNTER_STATEMENT_SUBMITTED", "DISPUTE", disputeId, new BsonDocument
@@ -2228,6 +2282,15 @@ namespace UniShare.Services
                 return Math.Round(adj == "MUTUAL_ACCORD" ? baseFee * 0.5m : baseFee, 2, MidpointRounding.AwayFromZero);
             }
             return 0m;
+        }
+
+        /// <summary>True when the dispute category denotes an item that was never returned.</summary>
+        private static bool IsNotReturned(string category)
+        {
+            if (String.IsNullOrWhiteSpace(category)) return false;
+            var norm = category.Replace("_", " ").Replace("-", " ").Trim();
+            return norm.IndexOf("NOT RETURNED", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   norm.IndexOf("NOTRETURNED", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private static bool IsItemDamage(string category)

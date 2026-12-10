@@ -326,15 +326,55 @@ namespace UniShare.Services
 
         public static bool Cancel(ObjectId bookingId, ObjectId renterId)
         {
-            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.Eq("borrowerId", renterId) &
-                Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" });
+            return CancelWithReason(bookingId, renterId, null);
+        }
+
+        public static bool CancelWithReason(ObjectId bookingId, ObjectId renterId, string reason)
+        {
+            var borrowerFilter = Builders<BsonDocument>.Filter.Eq("borrowerId", renterId) |
+                                 Builders<BsonDocument>.Filter.Eq("renterId", renterId) |
+                                 Builders<BsonDocument>.Filter.Eq("borrowerId", renterId.ToString()) |
+                                 Builders<BsonDocument>.Filter.Eq("renterId", renterId.ToString());
+            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                         borrowerFilter &
+                         Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" });
+            var booking = MongoDatabase.Bookings.Find(filter).FirstOrDefault();
+            if (booking == null) return false;
+
             var now = DateTime.UtcNow;
-            var cancelled = MongoDatabase.Bookings.UpdateOne(filter, Builders<BsonDocument>.Update.Set("status", "CANCELLED").Set("cancelledAt", now).Set("updatedAt", now)).ModifiedCount == 1;
+            var trimmedReason = (reason ?? "").Trim();
+            if (trimmedReason.Length > 300) trimmedReason = trimmedReason.Substring(0, 300);
+
+            var update = Builders<BsonDocument>.Update
+                .Set("status", "CANCELLED")
+                .Set("cancelledAt", now)
+                .Set("updatedAt", now);
+            if (!string.IsNullOrWhiteSpace(trimmedReason))
+            {
+                update = update.Set("cancellationReason", trimmedReason);
+            }
+
+            var cancelled = MongoDatabase.Bookings.UpdateOne(filter, update).ModifiedCount == 1;
             if (cancelled)
             {
-                MongoDatabase.Payments.UpdateMany(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
+                MongoDatabase.Rentals.UpdateMany(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" }),
+                    update);
+                MongoDatabase.Payments.UpdateMany(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
                     Builders<BsonDocument>.Update.Set("voidedAt", now).Set("voidReason", "BOOKING_CANCELLED").Set("updatedAt", now));
-                AdminAccountabilityService.LogActivity(renterId, "BOOKING_CANCELLED", "BOOKING", bookingId, new BsonDocument());
+                AdminAccountabilityService.LogActivity(renterId, "BOOKING_CANCELLED", "BOOKING", bookingId, new BsonDocument { { "reason", trimmedReason } });
+
+                var ownerValue = booking.GetValue("ownerId", BsonNull.Value);
+                ObjectId ownerId = ObjectId.Empty;
+                if (ownerValue.IsObjectId) ownerId = ownerValue.AsObjectId;
+                else if (ownerValue.IsString) ObjectId.TryParse(ownerValue.AsString, out ownerId);
+                if (ownerId != ObjectId.Empty)
+                {
+                    var itemName = booking.GetValue("itemName", "your item").ToString();
+                    var msg = "A borrower cancelled their pending rental request for \"" + itemName + "\". The time slot is now available again.";
+                    NotificationService.Create(ownerId, "BOOKING_CANCELLED", "Rental Request Cancelled", msg, "/MyRentals");
+                }
             }
             return cancelled;
         }

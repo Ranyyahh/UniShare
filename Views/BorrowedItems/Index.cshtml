@@ -123,6 +123,7 @@
      data-overdue-proof-url="@Url.Action("SubmitOverduePaymentProof", "BorrowedItems")"
      data-overdue-confirm-url="@Url.Action("ConfirmOverduePayment", "BorrowedItems")"
      data-noshow-url="@Url.Action("Report", "NoShowReports")"
+     data-cancel-url="@Url.Action("CancelRequest", "BorrowedItems")"
      data-rate-url="@Url.Action("Rate", "BorrowedItems")">
     @Html.AntiForgeryToken()
 
@@ -303,7 +304,8 @@
 
                 <div class="bi-condition-card">
                     <label class="bi-check"><input type="checkbox" name="received" value="true" required /> <span>I received the item and it matches the listing.</span></label>
-                    <label class="bi-field">Handover condition<select name="condition" required><option value="">Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
+                    <label class="bi-field">Handover condition<select name="condition" id="bi-confirm-condition" required><option value="">Select the item's condition</option><option value="LIKE_NEW">Like New</option><option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="HEAVY_USE">Heavy Use</option></select></label>
+                    <p id="bi-confirm-condition-hint" style="margin:6px 0 0;font-size:12px;color:#f59e0b;">Select item handover condition to enable confirmation</p>
                     <label class="bi-field">Notes<textarea name="conditionNotes" rows="3" maxlength="1000" placeholder="Describe the item's condition or included accessories..."></textarea></label>
                     <div class="bi-field">
                         <span>Condition photos</span>
@@ -323,7 +325,7 @@
                 <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
                 <span class="bi-accept-foot__group">
                     <button type="button" class="us-btn us-btn--danger" id="bi-confirm-noshow" hidden>Report No-Show</button>
-                    <button type="submit" class="us-btn us-btn--primary" id="bi-confirm-submit"><span aria-hidden="true">&#10003;</span><span>Confirm Handover</span></button>
+                    <button type="submit" class="us-btn us-btn--primary" id="bi-confirm-submit" disabled><span aria-hidden="true">&#10003;</span><span>Confirm Handover</span></button>
                 </span>
             </footer>
         </form>
@@ -544,6 +546,41 @@
             <footer class="bi-modal-actions us-mfoot">
                 <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
                 <button type="submit" class="us-btn us-btn--primary" id="bi-rate-submit">Submit Review</button>
+            </footer>
+        </form>
+    </dialog>
+
+    @* ===== Cancel Pending Request modal ===== *@
+    <dialog class="bi-dialog us-review-modal" id="bi-cancel" aria-labelledby="bi-cancel-title">
+        <form id="bi-cancel-form">
+            <header class="us-mhead">
+                <div class="us-mhead__left">
+                    <span class="us-mhead__icon us-mhead__icon--danger" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                    </span>
+                    <div class="us-mhead__copy">
+                        <span class="us-mhead__eyebrow">PENDING REQUEST</span>
+                        <h2 id="bi-cancel-title" class="us-mhead__title">Cancel Rental Request</h2>
+                        <p class="us-mhead__sub">Withdraw your request before lender approval.</p>
+                    </div>
+                </div>
+                <button type="button" class="bi-x us-mhead__close" data-close aria-label="Close">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                </button>
+            </header>
+            <div class="us-review-modal__body">
+                <div class="us-mcontext">
+                    <span>Item: <strong id="bi-cancel-item"></strong> &middot; Lender: <strong id="bi-cancel-lender"></strong></span>
+                </div>
+                <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.5;">Cancelling this pending request will immediately release the reserved time slot for other students.</p>
+                <div>
+                    <label class="us-review-field-label" for="bi-cancel-reason"><span>Reason for Cancellation (Optional)</span></label>
+                    <textarea id="bi-cancel-reason" name="reason" class="us-review-textarea" rows="3" maxlength="300" placeholder="Change of schedule, found another item, etc..."></textarea>
+                </div>
+            </div>
+            <footer class="bi-modal-actions us-mfoot">
+                <button type="button" class="us-btn us-btn--ghost" data-close>Keep Request</button>
+                <button type="submit" class="us-btn us-btn--danger" id="bi-cancel-submit">Confirm Cancellation</button>
             </footer>
         </form>
     </dialog>

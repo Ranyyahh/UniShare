@@ -41,6 +41,7 @@ $(document).ready(function () {
             data: { id: disputeId },
             success: function (result) {
                 $("#modalContent").html(result);
+                applyNotReturnedDefaults();
                 isAjaxLoading = false;
             },
             error: function () {
@@ -101,17 +102,40 @@ $(document).ready(function () {
             return;
         }
 
+        var notReturned = $box.attr("data-not-returned") === "true";
+        if (notReturned && ruling === "FAVOR_LENDER") $toggle.prop("checked", true);
+
         $amount.attr("max", replacement.toFixed(2));
         if (!$amount.data("touched")) $amount.val(defaultAmount.toFixed(2));
         $amountWrap.prop("hidden", !$toggle.prop("checked"));
+        syncOverrideReason(ruling);
+    }
+
+    /** Shows the override-reason box only when a not-returned Favor Lender ruling would carry a zero replacement fee. */
+    function syncOverrideReason(ruling) {
+        var $box = $("#dmDamageFineBox");
+        var $wrap = $("#dmOverrideWrap");
+        if (!$wrap.length) return;
+        var amount = $("#dmApplyDamageFine").prop("checked") ? (parseFloat($("#dmDamageFineAmount").val()) || 0) : 0;
+        $wrap.prop("hidden", !($box.attr("data-not-returned") === "true" && ruling === "FAVOR_LENDER" && amount <= 0));
+    }
+
+    /** For NOT_RETURNED disputes, preselects Favor Lender and prefills the replacement fee. */
+    function applyNotReturnedDefaults() {
+        var $box = $("#dmDamageFineBox");
+        if (!$box.length || $box.attr("data-not-returned") !== "true") return;
+        var $chip = $(".dm-outcome-chip[data-dm-adjudication='FAVOR_LENDER']");
+        if ($chip.length) $chip.trigger("click");
     }
 
     $(document).on("change", "#dmApplyDamageFine", function () {
         $("#dmDamageFineAmountWrap").prop("hidden", !this.checked);
+        syncOverrideReason(($("#dmAdjudicationInput").val() || "").trim());
     });
 
     $(document).on("input", "#dmDamageFineAmount", function () {
         $(this).data("touched", true);
+        syncOverrideReason(($("#dmAdjudicationInput").val() || "").trim());
     });
 
     $(document).on("change blur", "#dmDamageFineAmount", function () {
@@ -158,6 +182,19 @@ $(document).ready(function () {
                     );
                 }
                 return false;
+            }
+            if (ruling === "FAVOR_LENDER" && $("#dmDamageFineBox").attr("data-not-returned") === "true") {
+                var fee = $("#dmApplyDamageFine").prop("checked") ? (parseFloat($("#dmDamageFineAmount").val()) || 0) : 0;
+                if (fee <= 0 && ($("#dmOverrideReason").val() || "").trim().length < 10) {
+                    e.preventDefault();
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.warning(
+                            "A not-returned item ruled for the lender needs a replacement fee above \u20b10.00, or a documented override reason.",
+                            "Replacement Fee Required"
+                        );
+                    }
+                    return false;
+                }
             }
             e.preventDefault();
             var label = ruling === "FAVOR_BORROWER" ? "Favor Borrower (Refund / Void Payment)"

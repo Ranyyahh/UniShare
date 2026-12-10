@@ -83,7 +83,23 @@ namespace UniShare.Services
             return rental == null ? null : Map(rental, borrowerId, false);
         }
 
-        public static bool ConfirmHandover(ObjectId borrowerId, string recordId)
+        public static bool IsValidHandoverCondition(string condition)
+        {
+            var normalized = NormalizeConditionGrade(condition);
+            return new[] { "LIKE_NEW", "GOOD", "FAIR", "HEAVY_USE", "DAMAGED" }.Contains(normalized);
+        }
+
+        public static bool HasRecordedHandoverCondition(string recordId, ObjectId actorId)
+        {
+            ObjectId id;
+            if (!TryResolveRecordObjectId(recordId, out id)) return false;
+            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", id) &
+                         Builders<BsonDocument>.Filter.Eq("recordedBy", actorId) &
+                         Builders<BsonDocument>.Filter.Eq("phase", "HANDOVER");
+            return MongoDatabase.ConditionRecords.Find(filter).Limit(1).Any();
+        }
+
+        public static bool ConfirmHandover(ObjectId borrowerId, string recordId, string condition = null)
         {
             EnsureLifecycleIndexes();
             BsonDocument doc; bool isBooking;
@@ -94,13 +110,18 @@ namespace UniShare.Services
             var borrowerAlreadyConfirmed = doc.GetValue("borrowerHandoverConfirmed", doc.GetValue("handoverConfirmed", false)).ToBoolean();
             var idField = isBooking ? "bookingId" : "rentalId";
             var now = DateTime.UtcNow;
+            var normalizedCond = IsValidHandoverCondition(condition) ? NormalizeConditionGrade(condition) : "";
             if (borrowerAlreadyConfirmed)
             {
-                SaveHandover(doc, borrowerId, "BORROWER", now);
+                SaveHandover(doc, borrowerId, "BORROWER", now, normalizedCond);
                 ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
                 return true;
             }
             var update = Builders<BsonDocument>.Update.Set("borrowerHandoverConfirmed", true).Set("borrowerHandoverConfirmedAt", now).Set("updatedAt", now);
+            if (!string.IsNullOrEmpty(normalizedCond))
+            {
+                update = update.Set("borrowerHandoverCondition", normalizedCond);
+            }
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
             var borrowerFilter = Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId) |
                 Builders<BsonDocument>.Filter.Eq("renterId", borrowerId) |
@@ -111,13 +132,13 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")) & notYetConfirmed, update).ModifiedCount == 1;
             if (!changed) return false;
             UpdateLinkedRental(doc, borrowerId, update);
-            SaveHandover(doc, borrowerId, "BORROWER", now);
+            SaveHandover(doc, borrowerId, "BORROWER", now, normalizedCond);
             AdminAccountabilityService.LogActivity(borrowerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "BORROWER" } });
             ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
             return true;
         }
 
-        public static bool ConfirmHandoverByOwner(ObjectId ownerId, string recordId)
+        public static bool ConfirmHandoverByOwner(ObjectId ownerId, string recordId, string condition = null)
         {
             EnsureLifecycleIndexes();
             ObjectId id;
@@ -131,15 +152,20 @@ namespace UniShare.Services
             if (doc == null) return false;
             var now = DateTime.UtcNow;
             var idField = isBooking ? "bookingId" : "rentalId";
+            var normalizedCond = IsValidHandoverCondition(condition) ? NormalizeConditionGrade(condition) : "";
             if (doc.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True)
             {
-                SaveHandover(doc, ownerId, "OWNER", now);
+                SaveHandover(doc, ownerId, "OWNER", now, normalizedCond);
                 ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
                 return true;
             }
             if (!allowedStatuses.Contains(Status(doc))) return false;
 
             var update = Builders<BsonDocument>.Update.Set("ownerHandoverConfirmed", true).Set("ownerHandoverConfirmedAt", now).Set("updatedAt", now);
+            if (!string.IsNullOrEmpty(normalizedCond))
+            {
+                update = update.Set("ownerHandoverCondition", normalizedCond);
+            }
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
             var ownerNotConfirmed = Builders<BsonDocument>.Filter.Ne("ownerHandoverConfirmed", true);
             var result = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq(idField, id) & ownerFilter & allowed & ownerNotConfirmed, update);
@@ -149,7 +175,7 @@ namespace UniShare.Services
                 return latest != null && latest.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True;
             }
             UpdateLinkedRental(doc, ownerId, update);
-            SaveHandover(doc, ownerId, "OWNER", now);
+            SaveHandover(doc, ownerId, "OWNER", now, normalizedCond);
             AdminAccountabilityService.LogActivity(ownerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "OWNER" } });
             ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
             return true;
@@ -356,19 +382,23 @@ namespace UniShare.Services
             return value == "DAMAGED" ? "DAMAGED" : "";
         }
 
-        private static void SaveHandover(BsonDocument booking, ObjectId actorId, string role, DateTime at)
+        private static void SaveHandover(BsonDocument booking, ObjectId actorId, string role, DateTime at, string condition = null)
         {
             var bookingId = booking.GetValue("bookingId", BsonNull.Value);
             if (!bookingId.IsObjectId) return;
             var confirmedField = role == "OWNER" ? "ownerConfirmed" : "borrowerConfirmed";
             var borrowerValue = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
-            MongoDatabase.Handovers.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
-                Builders<BsonDocument>.Update.SetOnInsert("handoverId", ObjectId.GenerateNewId()).SetOnInsert("bookingId", bookingId)
+            var update = Builders<BsonDocument>.Update.SetOnInsert("handoverId", ObjectId.GenerateNewId()).SetOnInsert("bookingId", bookingId)
                     .SetOnInsert("ownerId", booking.GetValue("ownerId", BsonNull.Value)).SetOnInsert("borrowerId", borrowerValue)
                     .SetOnInsert("handoverType", "PICKUP").SetOnInsert("status", "PENDING")
                     .SetOnInsert("scheduledAt", booking.GetValue("handoverDate", booking.GetValue("startDate", BsonNull.Value)))
                     .Set(confirmedField, true).Set(role == "OWNER" ? "ownerConfirmedAt" : "borrowerConfirmedAt", at)
-                    .Set("updatedAt", at).SetOnInsert("createdAt", at), new UpdateOptions { IsUpsert = true });
+                    .Set("updatedAt", at).SetOnInsert("createdAt", at);
+            if (!string.IsNullOrEmpty(condition))
+            {
+                update = update.Set(role == "OWNER" ? "ownerCondition" : "borrowerCondition", condition);
+            }
+            MongoDatabase.Handovers.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId), update, new UpdateOptions { IsUpsert = true });
         }
 
         private static bool TryResolveRecordObjectId(string recordId, out ObjectId id)
@@ -941,12 +971,13 @@ namespace UniShare.Services
             var period = start.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture) + " – " + end.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture);
             var tx = doc.GetValue("transactionId", doc.GetValue("requestId", "#UNI-" + idValue.ToString().Substring(Math.Max(0, idValue.ToString().Length - 6)).ToUpperInvariant())).ToString();
             var theme = status == "DISPUTED" ? "mint" : status == "COMPLETED" || status == "COMPLETE" ? "peach" : "indigo";
-            string disputeCategory = null, disputeStatus = null, disputeSubmittedAt = null, respondentStatement = null, respondentSubmittedAt = null;
+            string disputeCategory = null, disputeStatus = null, disputeSubmittedAt = null, respondentStatement = null, respondentSubmittedAt = null, disputeDetails = null;
             string reporterRole = null, reporterName = null;
             bool isDisputeReporter = false;
+            var noShowReported = AdminAccountabilityService.HasOpenNoShowReport(doc);
             var disputeEvidenceUrls = new List<string>();
             var respondentEvidenceUrls = new List<string>();
-            if (status == "DISPUTED")
+            if (status == "DISPUTED" || noShowReported)
             {
                 ObjectId bookingOid;
                 if (ObjectId.TryParse(bookingId, out bookingOid))
@@ -959,6 +990,7 @@ namespace UniShare.Services
                     {
                         disputeCategory = disputeDoc.GetValue("category", "").ToString();
                         disputeStatus = disputeDoc.GetValue("status", "OPEN").ToString();
+                        disputeDetails = ReadStringValue(disputeDoc, "details");
                         var created = ReadDate(disputeDoc, "createdAt");
                         if (created.HasValue) disputeSubmittedAt = created.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
                         var repVal = disputeDoc.GetValue("reporterId", BsonNull.Value);
@@ -1068,12 +1100,12 @@ namespace UniShare.Services
                 BorrowerHandoverConfirmed = borrowerHandoverConfirmed, OwnerHandoverConfirmed = ownerHandoverConfirmed,
                 CanConfirmHandover = (AwaitingHandover.Contains(status) || legacyAcceptedPending) && !borrowerHandoverConfirmed && !handoverConfirmed,
                 CanReportNoShow = AdminAccountabilityService.CanReportNoShow(doc),
-                NoShowReported = AdminAccountabilityService.HasOpenNoShowReport(doc),
+                NoShowReported = noShowReported,
                 Rating = ReadNullableInt(doc, "itemRating"), ItemRating = ReadNullableDouble(doc, "itemRating"), OwnerRating = ownerRating,
                 Review = doc.GetValue("review", "").ToString(),
                 CanReview = canReview,
                 HasReviewed = hasReviewed,
-                DisputeReason = ReadStringValue(doc, "disputeReason") ?? "",
+                DisputeReason = disputeDetails ?? ReadStringValue(doc, "disputeReason") ?? "",
                 DisputeCategory = disputeCategory ?? ReadStringValue(doc, "disputeCategory") ?? "",
                 DisputeStatus = !string.IsNullOrWhiteSpace(dispStatusFromHelper) ? dispStatusFromHelper : (disputeStatus ?? "OPEN"),
                 DisputeSubmittedAtFormatted = disputeSubmittedAt ?? (disputeAt.HasValue ? disputeAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : ""),

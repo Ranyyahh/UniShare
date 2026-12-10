@@ -173,7 +173,8 @@
         // Keep drawer rendering resilient
     }
     var totalAtStake = rentalFee + replacementValue;
-    var isItemDamage = !String.IsNullOrWhiteSpace(details.Category) && details.Category.IndexOf("DAMAGE", StringComparison.OrdinalIgnoreCase) >= 0;
+    var isNotReturned = !String.IsNullOrWhiteSpace(details.Category) && details.Category.Replace("_", " ").IndexOf("NOT RETURNED", StringComparison.OrdinalIgnoreCase) >= 0;
+    var isItemDamage = isNotReturned || (!String.IsNullOrWhiteSpace(details.Category) && details.Category.IndexOf("DAMAGE", StringComparison.OrdinalIgnoreCase) >= 0);
 }
 
 <div class="dm-drawer__shell">
@@ -476,7 +477,7 @@
 
                 if (isItemDamage && isPreRuling)
                 {
-                    <div id="dmDamageFineBox" class="dm-damage-fine" data-item-damage="true" data-replacement-value="@replacementValue.ToString(CultureInfo.InvariantCulture)" hidden>
+                    <div id="dmDamageFineBox" class="dm-damage-fine" data-item-damage="true" data-not-returned="@(isNotReturned ? "true" : "false")" data-replacement-value="@replacementValue.ToString(CultureInfo.InvariantCulture)" hidden>
                         <label class="dm-damage-fine__toggle">
                             <input type="checkbox" id="dmApplyDamageFine" name="applyDamageFine" value="true" />
                             <span>
@@ -492,6 +493,13 @@
                             </div>
                             <small>Replacement value cap: &#8369;@replacementValue.ToString("N2")</small>
                         </div>
+                        @if (isNotReturned)
+                        {
+                            <div id="dmOverrideWrap" class="dm-damage-fine__amount" hidden>
+                                <label for="dmOverrideReason">Override reason (required to rule for the lender with a ₱0.00 fee)</label>
+                                <textarea id="dmOverrideReason" name="overrideReason" class="dm-textarea" maxlength="500" placeholder="e.g. Item confirmed returned on site..."></textarea>
+                            </div>
+                        }
                     </div>
                 }
 
