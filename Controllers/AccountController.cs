@@ -18,10 +18,20 @@ namespace UniShare.Controllers
     {
         [HttpGet] public ActionResult Login(string returnUrl, string status)
         {
+            Response.Cache.SetCacheability(HttpCacheability.NoCache);
+            Response.Cache.SetNoStore();
+            Response.Cache.SetRevalidation(HttpCacheRevalidation.AllCaches);
+
+            if (User != null && User.Identity != null && User.Identity.IsAuthenticated && String.IsNullOrWhiteSpace(status))
+            {
+                return RedirectToSignedInLanding(returnUrl);
+            }
+
             ViewBag.ReturnUrl = returnUrl;
             ViewBag.AccountStatusMessage = status == "pending" ? "Your account is still under administrator review." :
                 status == "rejected" ? "Your registration was not approved. Please contact UniShare administration for assistance." :
-                status == "deactivated" ? "This account has been deactivated. Please contact UniShare administration for assistance." : null;
+                status == "deactivated" ? "This account has been deactivated. Please contact UniShare administration for assistance." :
+                status == "session-expired" ? "Your sign-in form expired. Please sign in again." : null;
             return View();
         }
 
@@ -174,10 +184,7 @@ namespace UniShare.Controllers
                     DateTime.Now.Add(model.RememberMe ? TimeSpan.FromDays(14) : TimeSpan.FromHours(8)), model.RememberMe, role);
                 Response.Cookies.Add(new HttpCookie(FormsAuthentication.FormsCookieName, FormsAuthentication.Encrypt(ticket))
                 { Path = FormsAuthentication.FormsCookiePath, HttpOnly = true, Secure = Request.IsSecureConnection, SameSite = SameSiteMode.Lax });
-                if (!String.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)) return Redirect(returnUrl);
-                if (role == "ADMIN") return RedirectToAction("Index", "AdminDashboard");
-                if (user.VerificationStatus == "APPROVED") return RedirectToAction("Index", "Dashboard");
-                return RedirectToAction("Status", "Verification");
+                return RedirectToSignedInLanding(returnUrl, role, user.VerificationStatus);
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException)
             {
@@ -651,6 +658,67 @@ namespace UniShare.Controllers
             if (String.IsNullOrEmpty(name)) return;
             var path = Server.MapPath("~/App_Data/Verification/" + Path.GetFileName(name));
             if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        }
+
+        private ActionResult RedirectToSignedInLanding(string returnUrl = null, string role = null, string verificationStatus = null)
+        {
+            if (!String.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
+                return Redirect(returnUrl);
+
+            if (String.IsNullOrWhiteSpace(role) && User != null && User.IsInRole("ADMIN"))
+                role = "ADMIN";
+
+            if (String.Equals(role, "ADMIN", StringComparison.OrdinalIgnoreCase))
+                return RedirectToAction("Index", "AdminDashboard");
+
+            if (String.IsNullOrWhiteSpace(verificationStatus) && Session != null)
+                verificationStatus = Session["VerificationStatus"] as string;
+
+            if (String.IsNullOrWhiteSpace(verificationStatus) && User != null && User.Identity != null)
+            {
+                ObjectId userId;
+                if (ObjectId.TryParse(User.Identity.Name, out userId))
+                {
+                    try
+                    {
+                        var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
+                        if (user != null)
+                        {
+                            verificationStatus = user.VerificationStatus;
+                            if (Session != null)
+                            {
+                                Session["UserStatus"] = user.Status;
+                                Session["VerificationStatus"] = user.VerificationStatus;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            if (String.Equals(verificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase))
+                return RedirectToAction("Index", "Dashboard");
+
+            return RedirectToAction("Status", "Verification");
+        }
+
+        protected override void OnException(ExceptionContext filterContext)
+        {
+            if (!filterContext.ExceptionHandled && filterContext.Exception is HttpAntiForgeryException)
+            {
+                filterContext.ExceptionHandled = true;
+                if (User != null && User.Identity != null && User.Identity.IsAuthenticated)
+                {
+                    var returnUrl = filterContext.HttpContext.Request["ReturnUrl"] ?? filterContext.HttpContext.Request["returnUrl"];
+                    filterContext.Result = RedirectToSignedInLanding(returnUrl);
+                    return;
+                }
+
+                filterContext.Result = RedirectToAction("Login", new { status = "session-expired" });
+                return;
+            }
+
+            base.OnException(filterContext);
         }
 
     }

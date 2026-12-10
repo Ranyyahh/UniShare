@@ -79,6 +79,22 @@
                     }
                 });
             });
+
+            var loginForm = document.querySelector('.login-form');
+            if (loginForm) {
+                loginForm.addEventListener('submit', function (e) {
+                    if (loginForm.dataset.submitted === 'true') {
+                        e.preventDefault();
+                        return;
+                    }
+                    loginForm.dataset.submitted = 'true';
+                    var submitBtn = loginForm.querySelector('button[type="submit"]');
+                    if (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.textContent = 'Signing In...';
+                    }
+                });
+            }
         })();
     </script>
 }
