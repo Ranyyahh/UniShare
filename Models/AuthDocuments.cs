@@ -11,8 +11,9 @@ namespace UniShare.Models
     [BsonIgnoreExtraElements]
     public class UserDocument
     {
-        [BsonId] public ObjectId Id { get; set; }
-        [BsonElement("userId")] public ObjectId UserId { get; set; }
+        [BsonId] public ObjectId MongoId { get; set; }
+        [BsonElement("userId")] public ObjectId Id { get; set; }
+        [BsonIgnore] public ObjectId UserId { get { return Id; } set { Id = value; } }
         [BsonElement("schoolEmail")] public string SchoolEmail { get; set; }
         [BsonElement("firstName")] public string FirstName { get; set; }
         [BsonElement("lastName")] public string LastName { get; set; }

@@ -245,7 +245,7 @@ namespace UniShare.Controllers
                 regFormPath = SaveDocument(model.RegistrationFormDocument, userId, "reg-form");
                 MongoDatabase.Users.InsertOne(new UserDocument
                 {
-                    Id = userId, SchoolEmail = email,
+                    UserId = userId, SchoolEmail = email,
                     FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(), Birthdate = birthdate,
                     Phone = phone, Section = section, StudentIdNumber = model.StudentIdNumber.Trim(),
                     Program = model.Program.Trim(), YearLevel = model.YearLevel,

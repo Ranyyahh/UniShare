@@ -13,8 +13,26 @@ namespace UniShare.Services
             var uri = Environment.GetEnvironmentVariable("MONGODB_URI") ?? ConfigurationManager.AppSettings["MongoDbUri"] ?? "mongodb://127.0.0.1:27017";
             var client = new MongoClient(uri);
             var dbName = Environment.GetEnvironmentVariable("MONGODB_DATABASE") ?? ConfigurationManager.AppSettings["MongoDbName"] ?? "UniShare";
-            return client.GetDatabase(dbName);
+            var database = client.GetDatabase(dbName);
+            BackfillUserIds(database);
+            return database;
         });
+
+        private static void BackfillUserIds(IMongoDatabase database)
+        {
+            var users = database.GetCollection<BsonDocument>("users");
+            var missingUserId = Builders<BsonDocument>.Filter.Exists("userId", false) |
+                                Builders<BsonDocument>.Filter.Eq("userId", BsonNull.Value) |
+                                Builders<BsonDocument>.Filter.Eq("userId", ObjectId.Empty);
+            foreach (var user in users.Find(missingUserId).ToList())
+            {
+                var mongoId = user.GetValue("_id", BsonNull.Value);
+                if (!mongoId.IsObjectId || mongoId.AsObjectId == ObjectId.Empty) continue;
+                users.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("_id", mongoId) & missingUserId,
+                    Builders<BsonDocument>.Update.Set("userId", mongoId));
+            }
+        }
 
         public static IMongoCollection<UserDocument> Users { get { return Database.Value.GetCollection<UserDocument>("users"); } }
         public static IMongoCollection<VerificationApplicationDocument> Verifications { get { return Database.Value.GetCollection<VerificationApplicationDocument>("verificationApplications"); } }
