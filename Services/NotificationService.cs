@@ -16,12 +16,15 @@ namespace UniShare.Services
         {
             try
             {
-                MongoDatabase.Notifications.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
+                MongoDatabase.EnsureIndex(MongoDatabase.Notifications, new CreateIndexModel<BsonDocument>(
                     Builders<BsonDocument>.IndexKeys.Ascending("userId").Descending("createdAt"),
                     new CreateIndexOptions { Name = "userId_createdAt_idx" }));
-                MongoDatabase.Notifications.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
+                MongoDatabase.EnsureIndex(MongoDatabase.Notifications, new CreateIndexModel<BsonDocument>(
                     Builders<BsonDocument>.IndexKeys.Ascending("userId").Ascending("dedupeKey"),
                     new CreateIndexOptions { Name = "userId_dedupeKey_idx" }));
+                MongoDatabase.EnsureIndex(MongoDatabase.NotificationReads, new CreateIndexModel<BsonDocument>(
+                    Builders<BsonDocument>.IndexKeys.Ascending("userId").Ascending("eventKey"),
+                    new CreateIndexOptions { Unique = true, Name = "userEventRead" }));
             }
             catch (MongoException) { }
             return true;

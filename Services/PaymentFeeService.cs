@@ -11,8 +11,8 @@ namespace UniShare.Services
         private static readonly string[] ClosedBookingStatuses = { "CANCELLED", "CANCELED", "DECLINED", "REJECTED", "EXPIRED" };
         private static readonly Lazy<bool> IndexesReady = new Lazy<bool>(() =>
         {
-            MongoDatabase.Payments.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingId_unique" }));
-            MongoDatabase.LateFees.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingId_unique" }));
+            MongoDatabase.EnsureIndex(MongoDatabase.Payments, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingIdUnique" }));
+            MongoDatabase.EnsureIndex(MongoDatabase.LateFees, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingIdUnique" }));
             return true;
         });
 
@@ -73,24 +73,25 @@ namespace UniShare.Services
                 var payerOid = ReadObjectId(borrowerId);
                 if (!payerOid.HasValue) return false;
                 var fee = Number(booking, "estimatedFee", Number(booking, "rentalFee", Number(booking, "totalFee", 0d)));
-                var doc = new BsonDocument
-                {
-                    { "paymentId", ObjectId.GenerateNewId() },
-                    { "bookingId", id },
-                    { "payerId", payerOid.Value },
-                    { "ownerId", ownerId },
-                    { "paymentMethod", "CASH" },
-                    { "amount", (decimal)fee },
-                    { "status", "PAID" },
-                    { "paidAt", now },
-                    { "confirmedBy", ownerId },
-                    { "confirmedAt", now },
-                    { "createdAt", now },
-                    { "updatedAt", now }
-                };
-                MongoDatabase.Payments.InsertOne(doc);
-                payment = doc;
-                changed = true;
+                var upsertResult = MongoDatabase.Payments.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", id) &
+                    Builders<BsonDocument>.Filter.Nin("status", new[] { "PAID", "VOIDED", "REFUNDED", "DISPUTED" }),
+                    Builders<BsonDocument>.Update
+                        .SetOnInsert("paymentId", ObjectId.GenerateNewId())
+                        .SetOnInsert("bookingId", id)
+                        .SetOnInsert("payerId", payerOid.Value)
+                        .SetOnInsert("ownerId", ownerId)
+                        .SetOnInsert("amount", (decimal)fee)
+                        .Set("paymentMethod", "CASH")
+                        .Set("status", "PAID")
+                        .Set("paidAt", now)
+                        .Set("confirmedBy", ownerId)
+                        .Set("confirmedAt", now)
+                        .SetOnInsert("createdAt", now)
+                        .Set("updatedAt", now),
+                    new UpdateOptions { IsUpsert = true });
+                changed = upsertResult.ModifiedCount == 1 || upsertResult.UpsertedId != null;
+                payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
             }
             else
             {

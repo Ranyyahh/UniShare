@@ -3,6 +3,26 @@
 @{
     ViewBag.Title = "My Listings";
 }
+@functions {
+    private static string FormatBookingStatus(string status)
+    {
+        var normalized = (status ?? "ACTIVE").Trim().ToUpperInvariant();
+        if (normalized == "ONGOING" || normalized == "IN_PROGRESS") return "Ongoing";
+        if (normalized == "RETURN_REQUESTED") return "Return Requested";
+        if (normalized == "ACCEPTED") return "Accepted";
+        if (normalized == "DISPUTED") return "Disputed";
+
+        var words = normalized.Replace('_', ' ').Replace('-', ' ')
+            .Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < words.Length; i++)
+        {
+            words[i] = words[i].Length == 1
+                ? words[i]
+                : char.ToUpperInvariant(words[i][0]) + words[i].Substring(1).ToLowerInvariant();
+        }
+        return string.Join(" ", words);
+    }
+}
 @section Styles {
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyListings.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyListings.css")).Ticks)" />
 }
@@ -123,7 +143,7 @@
                                         @if (item.IsEditLocked)
                                         {
                                             <button type="button" class="my-listings-edit-btn is-locked" disabled aria-disabled="true" title="Locked while a rental or request is in progress." style="opacity:0.5;cursor:not-allowed;pointer-events:none;background:#1e293b;color:#94a3b8;border:1px solid #334155;border-radius:8px;padding:6px 12px;font-size:0.85rem;font-weight:600;">Edit</button>
-                                            <span class="my-listings-lock-note" title="Locked while a rental or request is in progress." style="display:inline-flex;align-items:center;gap:4px;font-size:0.75rem;color:#cbd5e1;background:#0f172a;border:1px solid #334155;border-radius:999px;padding:2px 8px;">Locked (@(item.BlockingBookingStatus ?? "ACTIVE"))</span>
+                                            <span class="my-listings-lock-note" title="Locked while a rental or request is in progress." style="display:inline-flex;align-items:center;gap:4px;font-size:0.75rem;color:#cbd5e1;background:#0f172a;border:1px solid #334155;border-radius:999px;padding:2px 8px;">Locked (@FormatBookingStatus(item.BlockingBookingStatus))</span>
                                         }
                                         else
                                         {

@@ -3481,19 +3481,6 @@
     text-overflow: ellipsis;
 }
 
-#btnAcceptedCancelRental {
-    background: rgba(239, 68, 68, 0.10);
-    border: 1px solid rgba(239, 68, 68, 0.30);
-    color: #f87171;
-}
-
-#btnAcceptedCancelRental:hover:not(:disabled) {
-    background: rgba(239, 68, 68, 0.20);
-    border-color: rgba(248, 113, 113, 0.45);
-    color: #fca5a5;
-    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.18);
-}
-
 #btnAcceptedConfirmHandover {
     display: inline-flex;
     align-items: center;
@@ -3501,27 +3488,61 @@
     gap: 8px;
 }
 
-/* Keep the accepted booking actions on a consistent two-column grid. */
-#modalAccepted .my-rentals-modal__footer.rm-footer-split {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/* Accepted booking actions: secondary choices, primary completion, then a quiet destructive action. */
+#modalAccepted .rm-accepted-actions {
+    display: flex;
+    flex-direction: column;
     align-items: stretch;
-    justify-content: initial !important;
+    justify-content: initial;
     gap: 10px;
 }
 
-#modalAccepted .rm-footer-group {
-    display: contents;
+#modalAccepted .rm-accepted-actions__secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
 }
 
-#modalAccepted .my-rentals-modal__footer > .my-rentals-btn,
-#modalAccepted .rm-footer-group .my-rentals-btn {
+#modalAccepted .rm-accepted-actions__aux {
+    display: flex;
+    justify-content: center;
+}
+
+#modalAccepted .rm-accepted-actions__secondary .my-rentals-btn,
+#modalAccepted .rm-accepted-actions__aux .my-rentals-btn,
+#modalAccepted .rm-accepted-actions__primary {
     width: 100%;
     min-width: 0;
-    height: 42px;
+    min-height: 42px;
     padding: 0 12px;
     gap: 6px;
     white-space: nowrap;
+}
+
+#modalAccepted .rm-accepted-actions__primary {
+    min-height: 46px;
+}
+
+#modalAccepted .rm-btn-cancel-ghost {
+    align-self: center;
+    min-height: 30px;
+    padding: 4px 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #fb7185;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#modalAccepted .rm-btn-cancel-ghost:hover:not(:disabled),
+#modalAccepted .rm-btn-cancel-ghost:focus-visible:not(:disabled) {
+    background: rgba(244, 63, 94, 0.10);
+    border-color: transparent;
+    color: #fda4af;
+}
+
+#modalAccepted .rm-accepted-actions [hidden] {
+    display: none !important;
 }
 
 .rm-condition-help {

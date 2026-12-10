@@ -13,34 +13,22 @@ namespace UniShare.Services
     {
         private static readonly Lazy<bool> IndexesReady = new Lazy<bool>(() =>
         {
-            // Create the new unique index, including bookingId.
-            MongoDatabase.Conversations.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
+            MongoDatabase.EnsureIndex(MongoDatabase.Conversations, new CreateIndexModel<BsonDocument>(
                 Builders<BsonDocument>.IndexKeys
                     .Ascending("itemId")
                     .Ascending("participantA")
-                    .Ascending("participantB")
-                    .Ascending("bookingId"),
+                    .Ascending("participantB"),
                 new CreateIndexOptions
                 {
                     Unique = true,
-                    Name = "item_participants_booking_unique"
+                    Name = "itemParticipantsUnique"
                 }));
 
-            // Remove the old index after the new one exists.
-            var conversationIndexes = MongoDatabase.Conversations.Indexes.List().ToList();
-
-            if (conversationIndexes.Any(x =>
-                x.GetValue("name", "").AsString == "item_participants_unique"))
-            {
-                MongoDatabase.Conversations.Indexes.DropOne("item_participants_unique");
-            }
-
-            // Message indexes remain unchanged.
-            MongoDatabase.Messages.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
+            MongoDatabase.EnsureIndex(MongoDatabase.Messages, new CreateIndexModel<BsonDocument>(
                 Builders<BsonDocument>.IndexKeys.Ascending("conversationId").Ascending("createdAt"),
                 new CreateIndexOptions { Name = "conversationCreated" }));
 
-            MongoDatabase.Messages.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
+            MongoDatabase.EnsureIndex(MongoDatabase.Messages, new CreateIndexModel<BsonDocument>(
                 Builders<BsonDocument>.IndexKeys.Ascending("conversationId").Ascending("readBy"),
                 new CreateIndexOptions { Name = "conversationReadby" }));
 
@@ -74,13 +62,20 @@ namespace UniShare.Services
             var filter =
                 Builders<BsonDocument>.Filter.Eq("itemId", itemId) &
                 Builders<BsonDocument>.Filter.Eq("participantA", participants[0]) &
-                Builders<BsonDocument>.Filter.Eq("participantB", participants[1]) &
-                Builders<BsonDocument>.Filter.Eq("bookingId", bookingValue);
+                Builders<BsonDocument>.Filter.Eq("participantB", participants[1]);
 
             var found = MongoDatabase.Conversations.Find(filter).FirstOrDefault();
 
             if (found != null)
+            {
+                if (bookingId.HasValue && found.GetValue("bookingId", BsonNull.Value) != bookingValue)
+                {
+                    MongoDatabase.Conversations.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("conversationId", found["conversationId"]),
+                        Builders<BsonDocument>.Update.Set("bookingId", bookingValue).Set("updatedAt", DateTime.UtcNow));
+                }
                 return found.GetValue("conversationId").AsObjectId;
+            }
 
             var now = DateTime.UtcNow;
 
@@ -167,10 +162,30 @@ namespace UniShare.Services
         {
             EnsureIndexes();
             if (userId == ObjectId.Empty || bookingId == ObjectId.Empty) return "";
-            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
-                         (Builders<BsonDocument>.Filter.Eq("participantA", userId) |
-                          Builders<BsonDocument>.Filter.Eq("participantB", userId));
-            var doc = MongoDatabase.Conversations.Find(filter).FirstOrDefault();
+            var participantFilter = Builders<BsonDocument>.Filter.Eq("participantA", userId) |
+                                    Builders<BsonDocument>.Filter.Eq("participantB", userId);
+            var doc = MongoDatabase.Conversations.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & participantFilter).FirstOrDefault();
+            if (doc != null) return doc.GetValue("conversationId", BsonNull.Value).ToString();
+
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault();
+            if (booking == null) return "";
+            var itemVal = booking.GetValue("itemId", BsonNull.Value);
+            var ownerVal = booking.GetValue("ownerId", BsonNull.Value);
+            var borrowerVal = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
+            ObjectId itemId, ownerId, borrowerId;
+            if (!itemVal.IsObjectId) return "";
+            itemId = itemVal.AsObjectId;
+            if (ownerVal.IsObjectId) ownerId = ownerVal.AsObjectId;
+            else if (!ObjectId.TryParse(ownerVal.ToString(), out ownerId)) return "";
+            if (borrowerVal.IsObjectId) borrowerId = borrowerVal.AsObjectId;
+            else if (!ObjectId.TryParse(borrowerVal.ToString(), out borrowerId)) return "";
+            if (userId != ownerId && userId != borrowerId) return "";
+
+            var participants = new[] { ownerId, borrowerId }.OrderBy(x => x.ToString(), StringComparer.Ordinal).ToArray();
+            doc = MongoDatabase.Conversations.Find(
+                Builders<BsonDocument>.Filter.Eq("itemId", itemId) &
+                Builders<BsonDocument>.Filter.Eq("participantA", participants[0]) &
+                Builders<BsonDocument>.Filter.Eq("participantB", participants[1])).FirstOrDefault();
             return doc == null ? "" : doc.GetValue("conversationId", BsonNull.Value).ToString();
         }
         public static List<ChatConversationViewModel> GetConversations(ObjectId userId)

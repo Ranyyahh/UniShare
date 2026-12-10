@@ -17,9 +17,9 @@ namespace UniShare.Services
         private static readonly string[] AwaitingHandover = { "ACCEPTED", "APPROVED" };
         private static readonly Lazy<bool> LifecycleIndexesReady = new Lazy<bool>(() =>
         {
-            MongoDatabase.Handovers.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingId_unique" }));
-            MongoDatabase.Returns.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingId_unique" }));
-            MongoDatabase.ConditionRecords.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId").Ascending("phase").Ascending("createdAt")));
+            MongoDatabase.EnsureIndex(MongoDatabase.Handovers, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingIdUnique" }));
+            MongoDatabase.EnsureIndex(MongoDatabase.Returns, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingIdUnique" }));
+            MongoDatabase.EnsureIndex(MongoDatabase.ConditionRecords, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId").Ascending("phase").Ascending("createdAt")));
             return true;
         });
 
@@ -46,8 +46,7 @@ namespace UniShare.Services
         public static BorrowedItem GetDetails(ObjectId borrowerId, string recordId)
         {
             RefreshOverdue(borrowerId);
-            ObjectId id;
-            if (!ObjectId.TryParse(recordId, out id)) return null;
+            if (!ObjectId.TryParse(recordId, out var id)) return null;
             var booking = FindOwned(MongoDatabase.Bookings, "bookingId", id, borrowerId);
             if (booking != null) return Map(booking, borrowerId, true);
             var rental = FindOwned(MongoDatabase.Rentals, "rentalId", id, borrowerId);
@@ -57,14 +56,19 @@ namespace UniShare.Services
         public static bool ConfirmHandover(ObjectId borrowerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            BsonDocument doc; bool isBooking;
-            if (!TryFind(borrowerId, recordId, out doc, out isBooking)) return false;
+            if (!TryFind(borrowerId, recordId, out var doc, out var isBooking)) return false;
             var status = Status(doc);
             var canConfirmLegacyPending = status == "PENDING" && (doc.Contains("approvedAt") || doc.Contains("acceptedAt"));
-            if (!AwaitingHandover.Contains(status) && !canConfirmLegacyPending) return false;
+            if (!AwaitingHandover.Contains(status) && status != "ACTIVE" && !canConfirmLegacyPending) return false;
             var borrowerAlreadyConfirmed = doc.GetValue("borrowerHandoverConfirmed", doc.GetValue("handoverConfirmed", false)).ToBoolean();
-            if (borrowerAlreadyConfirmed) return false;
+            var idField = isBooking ? "bookingId" : "rentalId";
             var now = DateTime.UtcNow;
+            if (borrowerAlreadyConfirmed)
+            {
+                SaveHandover(doc, "BORROWER", now);
+                ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
+                return true;
+            }
             var update = Builders<BsonDocument>.Update.Set("borrowerHandoverConfirmed", true).Set("borrowerHandoverConfirmedAt", now).Set("updatedAt", now);
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
             var borrowerFilter = Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId) |
@@ -72,12 +76,11 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId.ToString()) |
                 Builders<BsonDocument>.Filter.Eq("renterId", borrowerId.ToString());
             var notYetConfirmed = Builders<BsonDocument>.Filter.Ne("borrowerHandoverConfirmed", true);
-            var idField = isBooking ? "bookingId" : "rentalId";
             var changed = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq(idField, doc[idField]) & borrowerFilter &
                 Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")) & notYetConfirmed, update).ModifiedCount == 1;
             if (!changed) return false;
             UpdateLinkedRental(doc, borrowerId, update);
-            SaveHandover(doc, borrowerId, "BORROWER", now);
+            SaveHandover(doc, "BORROWER", now);
             AdminAccountabilityService.LogActivity(borrowerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "BORROWER" } });
             ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
             return true;
@@ -86,8 +89,7 @@ namespace UniShare.Services
         public static bool ConfirmHandoverByOwner(ObjectId ownerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            ObjectId id;
-            if (!ObjectId.TryParse(recordId, out id)) return false;
+            if (!TryResolveRecordObjectId(recordId, out var id)) return false;
             var ownerFilter = Builders<BsonDocument>.Filter.Eq("ownerId", ownerId);
             var allowedStatuses = new[] { "ACCEPTED", "APPROVED", "ONGOING", "ACTIVE" };
             var allowed = Builders<BsonDocument>.Filter.In("status", allowedStatuses);
@@ -95,13 +97,18 @@ namespace UniShare.Services
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", id) & ownerFilter).FirstOrDefault();
             if (doc == null) return false;
-            if (doc.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True) return true;
+            var now = DateTime.UtcNow;
+            var idField = isBooking ? "bookingId" : "rentalId";
+            if (doc.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True)
+            {
+                SaveHandover(doc, "OWNER", now);
+                ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
+                return true;
+            }
             if (!allowedStatuses.Contains(Status(doc))) return false;
 
-            var now = DateTime.UtcNow;
             var update = Builders<BsonDocument>.Update.Set("ownerHandoverConfirmed", true).Set("ownerHandoverConfirmedAt", now).Set("updatedAt", now);
             var collection = isBooking ? MongoDatabase.Bookings : MongoDatabase.Rentals;
-            var idField = isBooking ? "bookingId" : "rentalId";
             var ownerNotConfirmed = Builders<BsonDocument>.Filter.Ne("ownerHandoverConfirmed", true);
             var result = collection.UpdateOne(Builders<BsonDocument>.Filter.Eq(idField, id) & ownerFilter & allowed & ownerNotConfirmed, update);
             if (result.ModifiedCount != 1)
@@ -110,7 +117,7 @@ namespace UniShare.Services
                 return latest != null && latest.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True;
             }
             UpdateLinkedRental(doc, ownerId, update);
-            SaveHandover(doc, ownerId, "OWNER", now);
+            SaveHandover(doc, "OWNER", now);
             AdminAccountabilityService.LogActivity(ownerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "OWNER" } });
             ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
             return true;
@@ -155,17 +162,25 @@ namespace UniShare.Services
 
             if (bookingId.IsObjectId)
             {
-                MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
-                    Builders<BsonDocument>.Filter.Eq("borrowerHandoverConfirmed", true) &
-                    Builders<BsonDocument>.Filter.Eq("ownerHandoverConfirmed", true), update);
+                if (isBooking)
+                {
+                    MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                        Builders<BsonDocument>.Filter.Eq("borrowerHandoverConfirmed", true) &
+                        Builders<BsonDocument>.Filter.Eq("ownerHandoverConfirmed", true), update);
+                }
+                else
+                {
+                    MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                        Builders<BsonDocument>.Filter.Eq("borrowerHandoverConfirmed", true) &
+                        Builders<BsonDocument>.Filter.Eq("ownerHandoverConfirmed", true), update);
+                }
             }
         }
 
         public static bool RequestReturn(ObjectId borrowerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            BsonDocument doc; bool isBooking;
-            if (!TryFind(borrowerId, recordId, out doc, out isBooking) || (Status(doc) != "ONGOING" && Status(doc) != "OVERDUE") || !doc.GetValue("handoverConfirmed", false).ToBoolean()) return false;
+            if (!TryFind(borrowerId, recordId, out var doc, out var isBooking) || (Status(doc) != "ONGOING" && Status(doc) != "OVERDUE") || !doc.GetValue("handoverConfirmed", false).ToBoolean()) return false;
             var now = DateTime.UtcNow;
             UpdateRecord(doc, isBooking, borrowerId, Builders<BsonDocument>.Update.Set("status", "RETURN_REQUESTED").Set("returnRequestedAt", now).Set("updatedAt", now));
             UpdateLinkedRental(doc, borrowerId, Builders<BsonDocument>.Update.Set("status", "RETURN_REQUESTED").Set("returnRequestedAt", now).Set("updatedAt", now));
@@ -184,8 +199,7 @@ namespace UniShare.Services
         public static bool ConfirmReturnByOwner(ObjectId ownerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            ObjectId id;
-            if (!ObjectId.TryParse(recordId, out id)) return false;
+            if (!TryResolveRecordObjectId(recordId, out var id)) return false;
             var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
@@ -216,10 +230,9 @@ namespace UniShare.Services
         public static bool RecordCondition(ObjectId actorId, string recordId, string phase, string condition, string notes, IList<string> photos)
         {
             EnsureLifecycleIndexes();
-            ObjectId id;
             phase = (phase ?? "").Trim().ToUpperInvariant();
             condition = NormalizeConditionGrade(condition);
-            if (!ObjectId.TryParse(recordId, out id) || (phase != "HANDOVER" && phase != "RETURN") ||
+            if (!TryResolveRecordObjectId(recordId, out var id) || (phase != "HANDOVER" && phase != "RETURN") ||
                 !new[] { "LIKE_NEW", "GOOD", "FAIR", "HEAVY_USE", "DAMAGED" }.Contains(condition) ||
                 (notes ?? "").Length > 1000 || photos == null || photos.Count > 5) return false;
             var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
@@ -287,18 +300,37 @@ namespace UniShare.Services
             return value == "DAMAGED" ? "DAMAGED" : "";
         }
 
-        private static void SaveHandover(BsonDocument booking, ObjectId actorId, string role, DateTime at)
+        private static void SaveHandover(BsonDocument booking, string role, DateTime at)
         {
             var bookingId = booking.GetValue("bookingId", BsonNull.Value);
             if (!bookingId.IsObjectId) return;
             var confirmedField = role == "OWNER" ? "ownerConfirmed" : "borrowerConfirmed";
+            var borrowerValue = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
             MongoDatabase.Handovers.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
                 Builders<BsonDocument>.Update.SetOnInsert("handoverId", ObjectId.GenerateNewId()).SetOnInsert("bookingId", bookingId)
-                    .SetOnInsert("ownerId", booking.GetValue("ownerId", BsonNull.Value)).SetOnInsert("borrowerId", booking.GetValue("borrowerId", BsonNull.Value))
+                    .SetOnInsert("ownerId", booking.GetValue("ownerId", BsonNull.Value)).SetOnInsert("borrowerId", borrowerValue)
                     .SetOnInsert("handoverType", "PICKUP").SetOnInsert("status", "PENDING")
                     .SetOnInsert("scheduledAt", booking.GetValue("handoverDate", booking.GetValue("startDate", BsonNull.Value)))
                     .Set(confirmedField, true).Set(role == "OWNER" ? "ownerConfirmedAt" : "borrowerConfirmedAt", at)
                     .Set("updatedAt", at).SetOnInsert("createdAt", at), new UpdateOptions { IsUpsert = true });
+        }
+
+        private static bool TryResolveRecordObjectId(string recordId, out ObjectId id)
+        {
+            if (!ObjectId.TryParse(recordId, out id)) return false;
+            var handover = MongoDatabase.Handovers.Find(Builders<BsonDocument>.Filter.Eq("handoverId", id)).FirstOrDefault();
+            if (handover != null && handover.GetValue("bookingId", BsonNull.Value).IsObjectId)
+            {
+                id = handover["bookingId"].AsObjectId;
+                return true;
+            }
+            var ret = MongoDatabase.Returns.Find(Builders<BsonDocument>.Filter.Eq("returnId", id)).FirstOrDefault();
+            if (ret != null && ret.GetValue("bookingId", BsonNull.Value).IsObjectId)
+            {
+                id = ret["bookingId"].AsObjectId;
+                return true;
+            }
+            return true;
         }
 
         private static ObjectId? ReadBookingId(BsonDocument doc)
@@ -307,23 +339,21 @@ namespace UniShare.Services
             return value.IsObjectId ? (ObjectId?)value.AsObjectId : null;
         }
 
-        private static void EnsureLifecycleIndexes() { var initialized = LifecycleIndexesReady.Value; }
+        private static void EnsureLifecycleIndexes() { _ = LifecycleIndexesReady.Value; }
 
         private static bool IsSavedConditionPhoto(string photo)
         {
             if (String.IsNullOrWhiteSpace(photo) || photo.Length > 80 || photo.Contains("/") || photo.Contains("\\")) return false;
             var extension = Path.GetExtension(photo).ToLowerInvariant();
-            Guid id;
             if ((extension != ".jpg" && extension != ".jpeg" && extension != ".png") ||
-                !Guid.TryParseExact(Path.GetFileNameWithoutExtension(photo), "N", out id)) return false;
+                !Guid.TryParseExact(Path.GetFileNameWithoutExtension(photo), "N", out _)) return false;
             var context = HttpContext.Current;
             return context != null && File.Exists(context.Server.MapPath("~/Uploads/" + photo));
         }
 
         public static bool SubmitDispute(ObjectId participantId, string recordId, string reason, string details, IEnumerable<string> evidenceUrls = null)
         {
-            ObjectId id;
-            if (!ObjectId.TryParse(recordId, out id)) return false;
+            if (!ObjectId.TryParse(recordId, out var id)) return false;
             var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", id)).FirstOrDefault();
@@ -368,8 +398,7 @@ namespace UniShare.Services
             if (itemRating < 1 || itemRating > 5 || ownerRating < 1 || ownerRating > 5 || trimmedReview.Length > 300)
                 return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Choose a rating from one to five stars and keep your review under 300 characters." };
 
-            ObjectId recordObjectId;
-            if (!ObjectId.TryParse(recordId, out recordObjectId))
+            if (!ObjectId.TryParse(recordId, out var recordObjectId))
                 return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Invalid booking reference." };
 
             var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", recordObjectId)).FirstOrDefault();
@@ -571,9 +600,8 @@ namespace UniShare.Services
         }
         private static bool TryFind(ObjectId borrowerId, string recordId, out BsonDocument doc, out bool isBooking)
         {
-            ObjectId id;
             doc = null; isBooking = false;
-            if (!ObjectId.TryParse(recordId, out id)) return false;
+            if (!TryResolveRecordObjectId(recordId, out var id)) return false;
             doc = FindOwned(MongoDatabase.Bookings, "bookingId", id, borrowerId);
             if (doc != null) { isBooking = true; return true; }
             doc = FindOwned(MongoDatabase.Rentals, "rentalId", id, borrowerId);
@@ -611,9 +639,8 @@ namespace UniShare.Services
                 : bookingIdValue.ToString();
 
             var itemIdValue = doc.GetValue("itemId", BsonNull.Value);
-            ObjectId parsedItemId;
             var item = itemIdValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemIdValue.AsObjectId).FirstOrDefault() :
-                ObjectId.TryParse(itemIdValue.ToString(), out parsedItemId) ? MongoDatabase.Items.Find(x => x.ItemId == parsedItemId).FirstOrDefault() : null;
+                ObjectId.TryParse(itemIdValue.ToString(), out var parsedItemId) ? MongoDatabase.Items.Find(x => x.ItemId == parsedItemId).FirstOrDefault() : null;
             var ownerValue = doc.GetValue("ownerId", item == null ? BsonNull.Value : (BsonValue)item.OwnerId);
             ObjectId parsedOwnerId = ObjectId.Empty;
             var owner = ownerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.UserId == ownerValue.AsObjectId).FirstOrDefault() :
@@ -641,7 +668,7 @@ namespace UniShare.Services
                 status == "RETURN_REQUESTED" || status == "RETURN PENDING" ? "Return Requested" :
                 status == "CANCELLED" || status == "CANCELED" || status == "EXPIRED" ? "Cancelled" :
                 status == "DECLINED" ? "Declined" : status == "REJECTED" ? "Rejected" : "Disputed";
-            var details = item == null ? null : item.RentalDetails;
+            var details = item?.RentalDetails;
             var docDurationHours = ReadHours(doc);
             var isThreeMins = docDurationHours == -3 || Math.Abs((end - start).TotalMinutes - 3d) < 0.5d;
             var hours = isThreeMins ? -3 : Math.Max(1, (int)Math.Round((end - start).TotalHours));
@@ -679,8 +706,7 @@ namespace UniShare.Services
             var respondentEvidenceUrls = new List<string>();
             if (status == "DISPUTED")
             {
-                ObjectId bookingOid;
-                if (ObjectId.TryParse(bookingId, out bookingOid))
+                if (ObjectId.TryParse(bookingId, out var bookingOid))
                 {
                     var disputeDoc = MongoDatabase.Disputes
                         .Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid))
@@ -727,8 +753,7 @@ namespace UniShare.Services
                     }
                 }
             }
-            ObjectId bookingIdOidForReview;
-            var hasValidBookingOid = ObjectId.TryParse(bookingId, out bookingIdOidForReview);
+            var hasValidBookingOid = ObjectId.TryParse(bookingId, out var bookingIdOidForReview);
             var hasReviewed = doc.Contains("itemRating") || doc.Contains("ownerRating") ||
                 (hasValidBookingOid &&
                  MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingIdOidForReview) &
@@ -738,19 +763,18 @@ namespace UniShare.Services
                 ? ChatroomService.FindConversationIdForBooking(borrowerId, bookingIdOidForReview)
                 : "";
 
-            string payStatusLabel, dispCode, dispStatusFromHelper, dispRuling, dispSummary;
             decimal refundedAmt, finalChargedAmt;
             PopulatePaymentAndDisputeSummary(
                 doc,
                 bookingIdOidForReview,
                 (decimal)fee,
-                out payStatusLabel,
+                out var payStatusLabel,
                 out refundedAmt,
                 out finalChargedAmt,
-                out dispCode,
-                out dispStatusFromHelper,
-                out dispRuling,
-                out dispSummary);
+                out var dispCode,
+                out var dispStatusFromHelper,
+                out var dispRuling,
+                out var dispSummary);
 
             var record = new BorrowedItem
             {
@@ -898,7 +922,7 @@ namespace UniShare.Services
             if (n > 0) return (int)Math.Ceiling(n);
             var text = doc.GetValue("duration", "").ToString();
             if (text.IndexOf("3 min", StringComparison.OrdinalIgnoreCase) >= 0) return -3;
-            int parsed; return int.TryParse(new string(text.TakeWhile(char.IsDigit).ToArray()), out parsed) && parsed > 0 ? parsed : 2;
+            return int.TryParse(new string(text.TakeWhile(char.IsDigit).ToArray()), out var parsed) && parsed > 0 ? parsed : 2;
         }
         private static int? ReadNullableInt(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (int?)v.ToInt32() : null; }
         private static double? ReadNullableDouble(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (double?)v.ToDouble() : null; }

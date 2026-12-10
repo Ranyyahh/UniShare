@@ -211,11 +211,26 @@ namespace UniShare.Services
         public static BsonDocument GetForParticipant(string id, ObjectId userId)
         {
             ExpirePending();
-            var idFilter = ObjectId.TryParse(id, out var oid)
-                ? Builders<BsonDocument>.Filter.Eq("bookingId", oid)
-                : Builders<BsonDocument>.Filter.Eq("requestId", id);
-            return MongoDatabase.Bookings.Find(idFilter &
-                (Builders<BsonDocument>.Filter.Eq("borrowerId", userId) | Builders<BsonDocument>.Filter.Eq("ownerId", userId))).FirstOrDefault();
+            FilterDefinition<BsonDocument> idFilter;
+            if (ObjectId.TryParse(id, out var oid))
+            {
+                var handover = MongoDatabase.Handovers.Find(Builders<BsonDocument>.Filter.Eq("handoverId", oid)).FirstOrDefault();
+                var resolvedId = handover != null && handover.GetValue("bookingId", BsonNull.Value).IsObjectId
+                    ? handover["bookingId"].AsObjectId
+                    : oid;
+                idFilter = Builders<BsonDocument>.Filter.Eq("bookingId", resolvedId);
+            }
+            else
+            {
+                idFilter = Builders<BsonDocument>.Filter.Eq("requestId", id);
+            }
+
+            var participantFilter = Builders<BsonDocument>.Filter.Eq("ownerId", userId) |
+                                    Builders<BsonDocument>.Filter.Eq("borrowerId", userId) |
+                                    Builders<BsonDocument>.Filter.Eq("renterId", userId) |
+                                    Builders<BsonDocument>.Filter.Eq("borrowerId", userId.ToString()) |
+                                    Builders<BsonDocument>.Filter.Eq("renterId", userId.ToString());
+            return MongoDatabase.Bookings.Find(idFilter & participantFilter).FirstOrDefault();
         }
 
         public static bool Decide(ObjectId bookingId, ObjectId ownerId, bool accept, string reason, string notes)
@@ -247,9 +262,21 @@ namespace UniShare.Services
                 if (accept && (start <= DateTime.UtcNow || !PermittedDurationHours.Contains(Number(booking, "durationHours", 0)) ||
                     !IsWithinListingSchedule(ownedItem, start, end))) return false;
                 if (accept && HasAcceptedConflict(itemId.AsObjectId, start, end, bookingId)) return false;
+                var decisionAt = DateTime.UtcNow;
                 var update = accept
-                    ? Builders<BsonDocument>.Update.Set("status", "ACCEPTED").Set("acceptedAt", DateTime.UtcNow)
-                    : Builders<BsonDocument>.Update.Set("status", "DECLINED").Set("declinedAt", DateTime.UtcNow).Set("declineReason", (reason ?? "").Trim()).Set("declineNotes", (notes ?? "").Trim());
+                    ? Builders<BsonDocument>.Update
+                        .Set("status", "ACCEPTED")
+                        .Set("acceptedAt", decisionAt)
+                        .Set("handoverConfirmed", false)
+                        .Set("ownerHandoverConfirmed", false)
+                        .Set("borrowerHandoverConfirmed", false)
+                        .Set("updatedAt", decisionAt)
+                    : Builders<BsonDocument>.Update
+                        .Set("status", "DECLINED")
+                        .Set("declinedAt", decisionAt)
+                        .Set("declineReason", (reason ?? "").Trim())
+                        .Set("declineNotes", (notes ?? "").Trim())
+                        .Set("updatedAt", decisionAt);
                 var changed = MongoDatabase.Bookings.UpdateOne(ownerFilter, update).ModifiedCount == 1;
                 if (changed && !accept)
                     MongoDatabase.Payments.UpdateMany(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" }),
@@ -259,6 +286,23 @@ namespace UniShare.Services
                     ObjectId borrowerObjectId = ObjectId.Empty;
                     if (borrowerId.IsObjectId) borrowerObjectId = borrowerId.AsObjectId;
                     else if (borrowerId.IsString) ObjectId.TryParse(borrowerId.AsString, out borrowerObjectId);
+
+                    MongoDatabase.EnsureIndex(MongoDatabase.Handovers, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("bookingId"), new CreateIndexOptions { Unique = true, Name = "bookingIdUnique" }));
+                    MongoDatabase.Handovers.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
+                        Builders<BsonDocument>.Update
+                            .SetOnInsert("handoverId", ObjectId.GenerateNewId())
+                            .SetOnInsert("bookingId", bookingId)
+                            .SetOnInsert("ownerId", ownerId)
+                            .SetOnInsert("borrowerId", borrowerObjectId != ObjectId.Empty ? (BsonValue)borrowerObjectId : borrowerId)
+                            .SetOnInsert("handoverType", "PICKUP")
+                            .SetOnInsert("scheduledAt", booking.GetValue("handoverDate", booking.GetValue("startDate", BsonNull.Value)))
+                            .SetOnInsert("ownerConfirmed", false)
+                            .SetOnInsert("borrowerConfirmed", false)
+                            .SetOnInsert("status", "PENDING")
+                            .SetOnInsert("createdAt", decisionAt)
+                            .Set("updatedAt", decisionAt),
+                        new UpdateOptions { IsUpsert = true });
 
                     if (borrowerObjectId != ObjectId.Empty)
                     {
@@ -316,6 +360,9 @@ namespace UniShare.Services
             MongoDatabase.Rentals.UpdateMany(
                 Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED" }), update);
+            MongoDatabase.Handovers.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
+                Builders<BsonDocument>.Update.Set("status", "CANCELLED").Set("updatedAt", now));
             AdminAccountabilityService.LogActivity(ownerId, "BOOKING_CANCELLED_BY_OWNER", "BOOKING", bookingId, new BsonDocument());
             return true;
         }
@@ -417,20 +464,39 @@ namespace UniShare.Services
         {
             start = ToLocalTime(start);
             end = ToLocalTime(end);
+            if (end <= start) return false;
+
+            var hasEarliest = !String.IsNullOrWhiteSpace(item.EarliestHandoverTime);
+            TimeSpan earliest = TimeSpan.Zero;
+            if (hasEarliest && !TryParseScheduleTime(item.EarliestHandoverTime, out earliest)) return false;
+
+            var hasLatest = !String.IsNullOrWhiteSpace(item.LatestReturnTime);
+            TimeSpan latest = TimeSpan.Zero;
+            if (hasLatest && !TryParseScheduleTime(item.LatestReturnTime, out latest)) return false;
+
+            var isMidnightCutoffSameDay = hasLatest && latest == TimeSpan.Zero && end == start.Date.AddDays(1);
+            var isSameDay = end.Date == start.Date || isMidnightCutoffSameDay;
+
             var availableDays = item.AvailableDays ?? new List<string>();
             if (availableDays.Count > 0 && !IsAvailableDay(availableDays, start.DayOfWeek)) return false;
-            if (end.Date != start.Date && availableDays.Count > 0 && !IsAvailableDay(availableDays, end.DayOfWeek)) return false;
+            if (!isSameDay && availableDays.Count > 0 && !IsAvailableDay(availableDays, end.DayOfWeek)) return false;
 
-            if (!String.IsNullOrWhiteSpace(item.EarliestHandoverTime) &&
-                (!TryParseScheduleTime(item.EarliestHandoverTime, out var earliest) ||
-                 (start.TimeOfDay != TimeSpan.Zero && start.TimeOfDay < earliest))) return false;
-            if (!String.IsNullOrWhiteSpace(item.LatestReturnTime))
+            if (hasEarliest && start.TimeOfDay != TimeSpan.Zero && start.TimeOfDay < earliest) return false;
+
+            if (isSameDay)
             {
-                if (!TryParseScheduleTime(item.LatestReturnTime, out var latest)) return false;
-                var latestReturn = start.Date.Add(latest);
-                if (latest == TimeSpan.Zero) latestReturn = start.Date.AddDays(1);
-                if (end > latestReturn) return false;
+                if (hasLatest)
+                {
+                    var latestReturn = latest == TimeSpan.Zero ? start.Date.AddDays(1) : start.Date.Add(latest);
+                    if (end > latestReturn) return false;
+                }
             }
+            else
+            {
+                if (hasEarliest && end.TimeOfDay < earliest) return false;
+                if (hasLatest && latest != TimeSpan.Zero && end.TimeOfDay > latest) return false;
+            }
+
             return true;
         }
         private static bool IsAvailableDay(IEnumerable<string> availableDays, DayOfWeek day)
@@ -461,8 +527,8 @@ namespace UniShare.Services
         private static int Number(BsonDocument d, string key, int fallback) { var v = d.GetValue(key, BsonNull.Value); return v.IsNumeric ? v.ToInt32() : fallback; }
         private static void EnsureLockIndex()
         {
-            MongoDatabase.BookingLocks.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("expiresAt"), new CreateIndexOptions { ExpireAfter = TimeSpan.Zero }));
-            MongoDatabase.BookingLocks.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("itemId"), new CreateIndexOptions { Unique = true, Name = "itemId_unique" }));
+            MongoDatabase.EnsureIndex(MongoDatabase.BookingLocks, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("expiresAt"), new CreateIndexOptions { ExpireAfter = TimeSpan.Zero }));
+            MongoDatabase.EnsureIndex(MongoDatabase.BookingLocks, new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("itemId"), new CreateIndexOptions { Unique = true, Name = "itemId_unique" }));
         }
         private static void AcquireItemLock(ObjectId itemId, ObjectId token)
         {
