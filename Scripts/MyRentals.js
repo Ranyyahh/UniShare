@@ -1222,6 +1222,8 @@
             btn.hidden = !canConfirm;
             btn.disabled = !canConfirm;
         });
+        var acceptedFooter = document.querySelector('#modalAccepted .rm-accepted-actions');
+        if (acceptedFooter) acceptedFooter.classList.toggle('has-payment-confirmation', canConfirm);
     }
 
     async function confirmCashPayment(rental, triggerBtn) {
@@ -1368,17 +1370,10 @@
             elements.btnAcceptedReportNoShow.hidden = !rental.CanReportNoShow || !!rental.NoShowReported;
             elements.btnAcceptedReportNoShow.disabled = !rental.CanReportNoShow || !!rental.NoShowReported;
         }
+        var acceptedAuxActions = document.getElementById('acceptedAuxActions');
+        if (acceptedAuxActions) acceptedAuxActions.hidden = !rental.CanReportNoShow || !!rental.NoShowReported;
         if (elements.acceptedNoShowNotice) {
             elements.acceptedNoShowNotice.hidden = !rental.NoShowReported;
-        }
-        var chatBtn = document.getElementById('btnAcceptedOpenChat');
-        if (chatBtn) {
-            chatBtn.href = buildChatUrl(rental);
-            chatBtn.setAttribute('data-conversation-id', rental.ConversationId || '');
-            chatBtn.setAttribute('data-booking-id', rental.BookingObjectId || '');
-            chatBtn.setAttribute('data-user-id', rental.CanManageRequest ? (rental.BorrowerId || '') : (rental.OwnerId || ''));
-            chatBtn.setAttribute('data-item-id', rental.ItemId || '');
-            chatBtn.textContent = rental.CanManageRequest ? 'Message Borrower' : 'Message Owner';
         }
     }
 

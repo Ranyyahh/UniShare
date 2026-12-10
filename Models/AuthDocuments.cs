@@ -51,6 +51,7 @@ namespace UniShare.Models
         [BsonIgnoreIfNull] [BsonElement("lastName")] public string LastName { get; set; }
         [BsonIgnoreIfNull] [BsonElement("program")] public string Program { get; set; }
         [BsonIgnoreIfNull] [BsonElement("yearLevel")] public string YearLevel { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("section")] public string Section { get; set; }
         [BsonIgnoreIfNull] [BsonElement("schoolIdPath")] public string SchoolIdPath { get; set; }
         [BsonIgnoreIfNull] [BsonElement("submittedDocument")] public string SubmittedDocument { get; set; }
         [BsonIgnoreIfNull] [BsonElement("oneByOnePhotoPath")] public string OneByOnePhotoPath { get; set; }

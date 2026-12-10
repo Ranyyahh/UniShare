@@ -3488,23 +3488,29 @@
     gap: 8px;
 }
 
-/* Accepted booking actions: secondary choices, primary completion, then a quiet destructive action. */
+/* Accepted booking actions: even confirmation buttons, then optional reporting and cancellation. */
 #modalAccepted .rm-accepted-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: initial;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 12px;
 }
 
 #modalAccepted .rm-accepted-actions__secondary {
-    display: grid;
+    display: contents;
+}
+
+#modalAccepted .rm-accepted-actions.has-payment-confirmation {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+}
+
+#modalAccepted .rm-accepted-actions__aux,
+#modalAccepted #btnAcceptedCancelRental {
+    grid-column: 1 / -1;
 }
 
 #modalAccepted .rm-accepted-actions__aux {
-    display: flex;
+    display: grid;
     justify-content: center;
 }
 
@@ -3524,6 +3530,7 @@
 }
 
 #modalAccepted .rm-btn-cancel-ghost {
+    justify-self: end;
     align-self: center;
     min-height: 30px;
     padding: 4px 10px;
@@ -3543,6 +3550,12 @@
 
 #modalAccepted .rm-accepted-actions [hidden] {
     display: none !important;
+}
+
+@media (max-width: 560px) {
+    #modalAccepted .rm-accepted-actions.has-payment-confirmation {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .rm-condition-help {

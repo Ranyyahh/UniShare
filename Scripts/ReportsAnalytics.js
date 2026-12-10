@@ -847,6 +847,12 @@
         } else if (kind === 'month') {
             from = new Date(today.getFullYear(), today.getMonth(), 1);
             to = today;
+        } else if (kind === 'year') {
+            from = new Date(today.getFullYear(), 0, 1);
+            to = today;
+        } else if (kind === 'lastyear') {
+            from = new Date(today.getFullYear() - 1, 0, 1);
+            to = new Date(today.getFullYear() - 1, 11, 31);
         } else {                                           // 'week' = this week, Monday to Sunday
             from = monday;
             to = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);

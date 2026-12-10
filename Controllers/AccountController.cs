@@ -265,7 +265,7 @@ namespace UniShare.Controllers
                 {
                     VerificationApplicationId = ObjectId.GenerateNewId(), UserId = userId, SchoolEmail = email,
                     FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(),
-                    StudentIdNumber = model.StudentIdNumber.Trim(), Program = model.Program.Trim(), YearLevel = model.YearLevel,
+                    StudentIdNumber = model.StudentIdNumber.Trim(), Program = model.Program.Trim(), YearLevel = model.YearLevel, Section = section,
                     SchoolIdPath = schoolIdPath, RegistrationFormPath = regFormPath, SubmittedDocument = schoolIdPath,
                     Status = "PENDING", SubmittedAt = now, CreatedAt = now, UpdatedAt = now
                 });
@@ -316,7 +316,16 @@ namespace UniShare.Controllers
                     }, JsonRequestBehavior.AllowGet);
                 }
 
-                var verif = MongoDatabase.Verifications.Find(x => x.UserId == user.UserId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
+                var verifications = MongoDatabase.Verifications.Find(x => x.UserId == user.UserId)
+                    .SortByDescending(x => x.SubmittedAt).ToList();
+                var registeredStudentId = !string.IsNullOrWhiteSpace(user.StudentIdNumber) ? user.StudentIdNumber :
+                    verifications.Select(x => x.StudentIdNumber).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "";
+                var registeredProgram = !string.IsNullOrWhiteSpace(user.Program) ? user.Program :
+                    verifications.Select(x => x.Program).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "";
+                var registeredYearLevel = !string.IsNullOrWhiteSpace(user.YearLevel) ? user.YearLevel :
+                    verifications.Select(x => x.YearLevel).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "";
+                var registeredSection = !string.IsNullOrWhiteSpace(user.Section) ? user.Section :
+                    verifications.Select(x => x.Section).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? "";
                 var standing = AdminAccountabilityService.GetStudentStanding(user.UserId);
                 var studentName = string.Join(" ", new[] { user.FirstName, user.MiddleName, user.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
                 var sFn = (user.FirstName ?? "").Trim();
@@ -345,10 +354,10 @@ namespace UniShare.Controllers
                     status                 = standing.Status,
                     isAdmin                = false,
                     verificationStatus     = user.VerificationStatus ?? "PENDING",
-                    studentId              = user.StudentIdNumber ?? (verif != null ? verif.StudentIdNumber : ""),
-                    program                = !string.IsNullOrWhiteSpace(user.Program) ? user.Program : (verif != null ? verif.Program ?? "" : ""),
-                    yearLevel              = !string.IsNullOrWhiteSpace(user.YearLevel) ? user.YearLevel : (verif != null ? verif.YearLevel ?? "" : ""),
-                    section                = user.Section ?? "",
+                    studentId              = registeredStudentId,
+                    program                = registeredProgram,
+                    yearLevel              = registeredYearLevel,
+                    section                = registeredSection,
                     phone                  = user.ContactNumber ?? user.Phone ?? "",
                     profilePhoto           = MarketplaceService.ToImageUrl(user.ProfilePhoto),
                     activeWarningsCount    = standing.ActiveWarningsCount,

@@ -492,6 +492,10 @@
     gap: 10px;
 }
 
+.ad-list[hidden] {
+    display: none !important;
+}
+
 .ad-list-item {
     display: flex;
     align-items: center;
