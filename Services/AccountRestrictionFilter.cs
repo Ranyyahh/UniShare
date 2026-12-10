@@ -63,7 +63,7 @@ namespace UniShare.Services
                     return;
                 }
 
-                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                 if (user == null)
                 {
                     FormsAuthentication.SignOut();

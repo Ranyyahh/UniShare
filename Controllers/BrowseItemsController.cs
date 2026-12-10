@@ -22,20 +22,20 @@ namespace UniShare.Controllers
             var ownerIds = documents.Select(x => x.OwnerId).Distinct().ToList();
             var owners = ownerIds.Count == 0
                 ? new System.Collections.Generic.List<UserDocument>()
-                : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, ownerIds)).ToList();
-            var ownerMap = owners.ToDictionary(x => x.Id);
+                : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.UserId, ownerIds)).ToList();
+            var ownerMap = owners.ToDictionary(x => x.UserId);
             var ratingDocs = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
             var ratingMap = ratingDocs.Where(x => x.GetValue("reviewedUserId", BsonNull.Value).IsObjectId && x.GetValue("rating", BsonNull.Value).IsNumeric)
                 .GroupBy(x => x["reviewedUserId"].AsObjectId).ToDictionary(g => g.Key, g => new { Average = g.Average(x => x["rating"].ToDouble()), Count = g.Count() });
             var bookingDocs = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
-            var availabilityMap = BookingService.GetActiveBookingSnapshots(documents.Select(x => x.Id));
+            var availabilityMap = BookingService.GetActiveBookingSnapshots(documents.Select(x => x.ItemId));
 
             var model = new BrowseItemsViewModel();
             model.Items = documents.Select(item =>
             {
                 var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
                 var location = item.Location ?? new ItemLocationDocument();
-                var snap = availabilityMap.ContainsKey(item.Id) ? availabilityMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+                var snap = availabilityMap.ContainsKey(item.ItemId) ? availabilityMap[item.ItemId] : new BookingService.ItemAvailabilitySnapshot();
                 var isRentedStatus = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase);
                 var isCurrentlyRented = isRentedStatus || snap.IsCurrentlyRented;
                 var available = !isCurrentlyRented && string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
@@ -46,7 +46,7 @@ namespace UniShare.Controllers
                 var photo = photos.FirstOrDefault();
                 return new ItemViewModel
                 {
-                    ItemId = item.Id.ToString(),
+                    ItemId = item.ItemId.ToString(),
                     IsOwner = currentUserId != ObjectId.Empty && item.OwnerId == currentUserId,
                     ItemName = item.Name,
                     Description = item.Description,
@@ -64,7 +64,7 @@ namespace UniShare.Controllers
                     OwnerName = ownerMap.TryGetValue(item.OwnerId, out owner) ? (owner.FirstName + " " + owner.LastName).Trim() : null,
                     Rating = rating == null ? (double?)null : rating.Average,
                     ReviewCount = rating == null ? 0 : rating.Count,
-                    BookingCount = bookingDocs.Count(b => b.GetValue("itemId", BsonNull.Value).IsObjectId && b["itemId"].AsObjectId == item.Id && !new[] { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED" }.Contains(b.GetValue("status", "").ToString().ToUpperInvariant())),
+                    BookingCount = bookingDocs.Count(b => b.GetValue("itemId", BsonNull.Value).IsObjectId && b["itemId"].AsObjectId == item.ItemId && !new[] { "CANCELLED", "CANCELED", "DECLINED", "EXPIRED", "REJECTED" }.Contains(b.GetValue("status", "").ToString().ToUpperInvariant())),
                     CreatedAtTicks = item.CreatedAt.Ticks
                 };
             }).ToList();
@@ -85,7 +85,7 @@ namespace UniShare.Controllers
                 if (ObjectId.TryParse(User.Identity.Name, out userId))
                 {
                     currentUserId = userId;
-                    var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                    var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                     verified = user != null && user.VerificationStatus == "APPROVED";
                 }
             }
@@ -93,10 +93,10 @@ namespace UniShare.Controllers
             ViewBag.IsStudentVerified = verified;
             var item = MarketplaceService.GetApprovedItemForDetails(id);
             if (item == null) return HttpNotFound();
-            var owner = MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault();
+            var owner = MongoDatabase.Users.Find(x => x.UserId == item.OwnerId).FirstOrDefault();
             var vm = MarketplaceService.ToDetails(item, owner);
-            var snapMap = BookingService.GetActiveBookingSnapshots(new[] { item.Id });
-            var snap = snapMap.ContainsKey(item.Id) ? snapMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+            var snapMap = BookingService.GetActiveBookingSnapshots(new[] { item.ItemId });
+            var snap = snapMap.ContainsKey(item.ItemId) ? snapMap[item.ItemId] : new BookingService.ItemAvailabilitySnapshot();
             vm.IsCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || snap.IsCurrentlyRented;
             vm.IsAvailable = !vm.IsCurrentlyRented && string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase);
             vm.AvailableAfterLabel = snap.AvailableAfterLabel;
@@ -105,7 +105,7 @@ namespace UniShare.Controllers
             if (vm.IsOwner)
             {
                 var activeStatuses = new[] { "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "RETURNED", "DISPUTED" };
-                var lockFilter = (Builders<BsonDocument>.Filter.Eq("itemId", item.Id) | Builders<BsonDocument>.Filter.Eq("itemId", item.Id.ToString())) &
+                var lockFilter = (Builders<BsonDocument>.Filter.Eq("itemId", item.ItemId) | Builders<BsonDocument>.Filter.Eq("itemId", item.ItemId.ToString())) &
                                  Builders<BsonDocument>.Filter.In("status", activeStatuses);
                 vm.IsEditLocked = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) ||
                                   MongoDatabase.Bookings.Find(lockFilter).Limit(1).Any() ||
@@ -123,7 +123,7 @@ namespace UniShare.Controllers
         {
             ObjectId ownerId;
             if (!ObjectId.TryParse(id, out ownerId)) return HttpNotFound();
-            var owner = MongoDatabase.Users.Find(x => x.Id == ownerId).FirstOrDefault();
+            var owner = MongoDatabase.Users.Find(x => x.UserId == ownerId).FirstOrDefault();
             if (owner == null) return HttpNotFound();
             var ownerIsActive = MarketplaceService.IsOwnerActive(ownerId);
             var fullName = (owner.FirstName + " " + owner.LastName).Trim();
@@ -134,8 +134,8 @@ namespace UniShare.Controllers
             var reviewFilter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId) | Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId.ToString());
             var reviewDocs = MongoDatabase.Ratings.Find(reviewFilter).SortByDescending(x => x["createdAt"]).Limit(50).ToList();
             var reviewers = reviewDocs.Select(x => x.GetValue("reviewerId", BsonNull.Value)).Where(x => x.IsObjectId).Select(x => x.AsObjectId).Distinct().ToList();
-            var reviewerMap = reviewers.Count == 0 ? new System.Collections.Generic.List<UserDocument>() : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, reviewers)).ToList();
-            var reviewerNames = reviewerMap.ToDictionary(x => x.Id, x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim());
+            var reviewerMap = reviewers.Count == 0 ? new System.Collections.Generic.List<UserDocument>() : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.UserId, reviewers)).ToList();
+            var reviewerNames = reviewerMap.ToDictionary(x => x.UserId, x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim());
 
             var isOwnProfile = false;
             var eligibleReviewBookings = new System.Collections.Generic.List<EligibleReviewBookingViewModel>();
@@ -157,7 +157,7 @@ namespace UniShare.Controllers
                     var candidateBookings = MongoDatabase.Bookings.Find(borrowerFilter).SortByDescending(x => x["completedAt"]).ToList();
                     if (candidateBookings.Count > 0)
                     {
-                        var candidateIds = candidateBookings.Select(x => x.GetValue("_id", BsonNull.Value)).Where(x => x.IsObjectId).Select(x => x.AsObjectId).ToList();
+                        var candidateIds = candidateBookings.Select(x => x.GetValue("bookingId", BsonNull.Value)).Where(x => x.IsObjectId).Select(x => x.AsObjectId).ToList();
                         var alreadyReviewedIds = new System.Collections.Generic.HashSet<ObjectId>(
                             MongoDatabase.Ratings.Find(
                                 Builders<BsonDocument>.Filter.In("bookingId", candidateIds) &
@@ -175,13 +175,13 @@ namespace UniShare.Controllers
                             .ToList();
                         var itemNames = itemIds.Count == 0
                             ? new System.Collections.Generic.Dictionary<ObjectId, string>()
-                            : MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.In(x => x.Id, itemIds))
+                            : MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.In(x => x.ItemId, itemIds))
                                 .ToList()
-                                .ToDictionary(x => x.Id, x => x.Name);
+                                .ToDictionary(x => x.ItemId, x => x.Name);
 
                         foreach (var b in candidateBookings)
                         {
-                            var bId = b.GetValue("_id", BsonNull.Value);
+                            var bId = b.GetValue("bookingId", BsonNull.Value);
                             if (!bId.IsObjectId || alreadyReviewedIds.Contains(bId.AsObjectId)) continue;
                             var itemIdVal = b.GetValue("itemId", BsonNull.Value);
                             var itemName = itemIdVal.IsObjectId && itemNames.ContainsKey(itemIdVal.AsObjectId)
@@ -230,7 +230,7 @@ namespace UniShare.Controllers
                     var createdValue = x.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow));
                     return new PublicReviewViewModel
                     {
-                        Id = x.GetValue("_id", ObjectId.Empty).ToString(), ReviewerId = reviewerId.HasValue ? reviewerId.Value.ToString() : "",
+                        Id = x.GetValue("ratingId", ObjectId.Empty).ToString(), ReviewerId = reviewerId.HasValue ? reviewerId.Value.ToString() : "",
                         ReviewerName = reviewerId.HasValue && reviewerNames.ContainsKey(reviewerId.Value) ? reviewerNames[reviewerId.Value] : "Student",
                         ItemRating = itemValue.IsNumeric ? (int?)itemValue.ToInt32() : null, OwnerRating = ownerValue.IsNumeric ? (int?)ownerValue.ToInt32() : null,
                         Review = x.GetValue("review", "").ToString(), CreatedAt = createdValue.IsValidDateTime ? createdValue.ToUniversalTime().ToLocalTime() : DateTime.MinValue
@@ -250,9 +250,9 @@ namespace UniShare.Controllers
                 TempData["Error"] = "You cannot rent or request your own listing.";
                 return RedirectToAction("ItemDetails", new { id = id });
             }
-            var details = MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault());
-            var snapMap = BookingService.GetActiveBookingSnapshots(new[] { item.Id });
-            var snap = snapMap.ContainsKey(item.Id) ? snapMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+            var details = MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.UserId == item.OwnerId).FirstOrDefault());
+            var snapMap = BookingService.GetActiveBookingSnapshots(new[] { item.ItemId });
+            var snap = snapMap.ContainsKey(item.ItemId) ? snapMap[item.ItemId] : new BookingService.ItemAvailabilitySnapshot();
             details.IsCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || snap.IsCurrentlyRented;
             details.AvailableAfterLabel = snap.AvailableAfterLabel;
             details.BookedWindows = snap.BookedWindows;
@@ -301,12 +301,12 @@ namespace UniShare.Controllers
                 ModelState.AddModelError("handoverDate", "Choose a valid handover date.");
                 var invalidDateItem = MarketplaceService.GetItem(id);
                 if (invalidDateItem == null) return HttpNotFound();
-                return View(MarketplaceService.ToDetails(invalidDateItem, MongoDatabase.Users.Find(x => x.Id == invalidDateItem.OwnerId).FirstOrDefault()));
+                return View(MarketplaceService.ToDetails(invalidDateItem, MongoDatabase.Users.Find(x => x.UserId == invalidDateItem.OwnerId).FirstOrDefault()));
             }
             try
             {
                 var booking = BookingService.Submit(renterId, id, selectedDate, handoverTime, duration, notes);
-                return RedirectToAction("RequestSubmitted", new { id = booking["_id"].AsObjectId.ToString() });
+                return RedirectToAction("RequestSubmitted", new { id = booking["bookingId"].AsObjectId.ToString() });
             }
             catch (BookingException ex)
             {
@@ -319,9 +319,9 @@ namespace UniShare.Controllers
                 TempData["BookingError"] = ex.Message;
                 var item = MarketplaceService.GetItem(id);
                 if (item == null) return HttpNotFound();
-                var errDetails = MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault());
-                var errSnapMap = BookingService.GetActiveBookingSnapshots(new[] { item.Id });
-                var errSnap = errSnapMap.ContainsKey(item.Id) ? errSnapMap[item.Id] : new BookingService.ItemAvailabilitySnapshot();
+                var errDetails = MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.UserId == item.OwnerId).FirstOrDefault());
+                var errSnapMap = BookingService.GetActiveBookingSnapshots(new[] { item.ItemId });
+                var errSnap = errSnapMap.ContainsKey(item.ItemId) ? errSnapMap[item.ItemId] : new BookingService.ItemAvailabilitySnapshot();
                 errDetails.IsCurrentlyRented = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || errSnap.IsCurrentlyRented;
                 errDetails.AvailableAfterLabel = errSnap.AvailableAfterLabel;
                 errDetails.BookedWindows = errSnap.BookedWindows;
@@ -344,14 +344,14 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(booking.GetValue("itemId", "").ToString(), out itemId)) return HttpNotFound();
             var item = MarketplaceService.GetItem(itemId.ToString());
             if (item == null) return HttpNotFound();
-            ViewBag.BookingId = booking.GetValue("requestId", booking["_id"].ToString()).ToString();
+            ViewBag.BookingId = booking.GetValue("requestId", booking["bookingId"].ToString()).ToString();
             ViewBag.HandoverDate = booking.GetValue("handoverDate", booking.GetValue("startDate", BsonDateTime.Create(DateTime.UtcNow))).ToUniversalTime().ToLocalTime();
             ViewBag.HandoverTime = booking.GetValue("handoverTime", "").ToString();
             ViewBag.Duration = booking.GetValue("durationHours", 1).ToInt32();
             var feeValue = booking.GetValue("estimatedFee", booking.GetValue("rentalFee", booking.GetValue("totalFee", BsonInt32.Create(0))));
             ViewBag.Total = feeValue.IsNumeric ? feeValue.ToDecimal() : 0m;
             ViewBag.Status = booking.GetValue("status", "PENDING").ToString();
-            return View(MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.Id == item.OwnerId).FirstOrDefault()));
+            return View(MarketplaceService.ToDetails(item, MongoDatabase.Users.Find(x => x.UserId == item.OwnerId).FirstOrDefault()));
         }
 
         [HttpPost, ValidateAntiForgeryToken, VerifiedStudent]

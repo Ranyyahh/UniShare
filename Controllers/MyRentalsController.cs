@@ -195,7 +195,7 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(User.Identity.Name, out ownerId)) return Json(new { ok = false, message = "Please sign in again." });
             ObjectId bookingId;
             var booking = ObjectId.TryParse(id, out bookingId)
-                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId)).FirstOrDefault()
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId)).FirstOrDefault()
                 : null;
             if (booking == null || !new[] { "RETURN_REQUESTED", "RETURN PENDING" }.Contains(booking.GetValue("status", "").ToString().Trim().ToUpperInvariant()))
                 return Json(new { ok = false, message = "This return is no longer awaiting owner confirmation." });
@@ -213,11 +213,11 @@ namespace UniShare.Controllers
         private static RentalRecordDto MapBooking(BsonDocument booking, ObjectId viewerId)
         {
             var itemValue = booking.GetValue("itemId", BsonNull.Value);
-            var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault() : null;
+            var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemValue.AsObjectId).FirstOrDefault() : null;
             var borrowerValue = booking.GetValue("borrowerId", BsonNull.Value);
-            var borrower = borrowerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.Id == borrowerValue.AsObjectId).FirstOrDefault() : null;
+            var borrower = borrowerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.UserId == borrowerValue.AsObjectId).FirstOrDefault() : null;
             var ownerValue = booking.GetValue("ownerId", BsonNull.Value);
-            var owner = ownerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.Id == ownerValue.AsObjectId).FirstOrDefault() : null;
+            var owner = ownerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.UserId == ownerValue.AsObjectId).FirstOrDefault() : null;
             var itemLocation = item == null ? "" : MarketplaceService.FormatLocation(item.Location);
             var handoverLocation = FirstAvailableOr("Location not recorded",
                 booking.GetValue("handoverLocation", "").ToString(),
@@ -247,7 +247,7 @@ namespace UniShare.Controllers
             BsonDocument disputeDoc = null;
             if (isDisputed)
             {
-                var bookingObjectId = booking.GetValue("bookingId", booking.GetValue("_id", BsonNull.Value));
+                var bookingObjectId = booking.GetValue("bookingId", BsonNull.Value);
                 if (bookingObjectId.IsObjectId)
                 {
                     disputeDoc = MongoDatabase.Disputes
@@ -335,7 +335,7 @@ namespace UniShare.Controllers
                     }
                 }
             }
-            var bookingObjectIdForPayment = booking.GetValue("bookingId", booking.GetValue("_id", BsonNull.Value));
+            var bookingObjectIdForPayment = booking.GetValue("bookingId", BsonNull.Value);
             var paymentDoc = bookingObjectIdForPayment.IsObjectId
                 ? MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingObjectIdForPayment.AsObjectId)).FirstOrDefault()
                 : null;
@@ -351,8 +351,8 @@ namespace UniShare.Controllers
                 rawPayStatus != "PAID" && rawPayStatus != "CONFIRMED" && rawPayStatus != "COMPLETED" &&
                 rawPayStatus != "VOIDED" && rawPayStatus != "REFUNDED" && rawPayStatus != "DISPUTED";
 
-            var bookingIdOid = booking.GetValue("_id", BsonNull.Value).IsObjectId
-                ? booking["_id"].AsObjectId
+            var bookingIdOid = booking.GetValue("bookingId", BsonNull.Value).IsObjectId
+                ? booking["bookingId"].AsObjectId
                 : ObjectId.Empty;
             var conversationId = !viewerId.Equals(ObjectId.Empty) && bookingIdOid != ObjectId.Empty
                 ? ChatroomService.FindConversationIdForBooking(viewerId, bookingIdOid)
@@ -374,7 +374,7 @@ namespace UniShare.Controllers
 
             return new RentalRecordDto
             {
-                BookingObjectId = booking.GetValue("_id", ObjectId.Empty).ToString(),
+                BookingObjectId = booking.GetValue("bookingId", ObjectId.Empty).ToString(),
                 ConversationId = conversationId,
                 BorrowerId = borrowerValue.IsObjectId ? borrowerValue.AsObjectId.ToString() : borrowerValue.ToString(),
                 OwnerId = ownerValue.IsObjectId ? ownerValue.AsObjectId.ToString() : ownerValue.ToString(),
@@ -389,7 +389,7 @@ namespace UniShare.Controllers
                 PaymentMethod = String.Equals(rawPayMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : rawPayMethod,
                 PaymentStatus = rawPayStatus,
                 CanConfirmPayment = canConfirmPay,
-                RequestId = booking.GetValue("requestId", booking.GetValue("_id", "").ToString()).ToString(),
+                RequestId = booking.GetValue("requestId", booking.GetValue("bookingId", "").ToString()).ToString(),
                 ItemName = item == null ? booking.GetValue("itemName", "Item").ToString() : item.Name,
                 BorrowerName = fullName, BorrowerInitials = string.Concat(fullName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0]))),
                 BorrowerProgram = ProfileDetails(borrower),

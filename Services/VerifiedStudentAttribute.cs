@@ -28,7 +28,7 @@ namespace UniShare.Services
                     filterContext.Result = new HttpUnauthorizedResult();
                     return;
                 }
-                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                 if (user == null || !string.Equals(user.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase))
                 {
                     if (isJson)

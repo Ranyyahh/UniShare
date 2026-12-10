@@ -67,7 +67,7 @@ namespace UniShare.Controllers
             var document = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
             if (document == null) return HttpNotFound();
             var listing = MarketplaceService.ToListing(document);
-            var lockInfo = GetActiveBookingLockInfo(document.Id);
+            var lockInfo = GetActiveBookingLockInfo(document.ItemId);
             listing.HasActiveRentalOrReservation = string.Equals(document.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || lockInfo.IsLocked;
             listing.BlockingBookingStatus = lockInfo.BlockingStatus ?? (string.Equals(document.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) ? "ONGOING" : null);
             listing.BlockingBookingCount = lockInfo.Count;
@@ -115,13 +115,13 @@ namespace UniShare.Controllers
             {
                 var next = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ? "PAUSED" : "AVAILABLE";
                 var now = DateTime.UtcNow;
-                MongoDatabase.Items.UpdateOne(x => x.Id == item.Id && x.OwnerId == CurrentOwnerId,
+                MongoDatabase.Items.UpdateOne(x => x.ItemId == item.ItemId && x.OwnerId == CurrentOwnerId,
                     Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, next).Set(x => x.UpdatedAt, now));
                 AdminAccountabilityService.LogActivity(
                     CurrentOwnerId,
                     next == "PAUSED" ? "LISTING_PAUSED" : "LISTING_RESUMED",
                     "ITEM",
-                    item.Id,
+                    item.ItemId,
                     new BsonDocument { { "itemName", item.Name ?? "Untitled item" }, { "availabilityStatus", next } });
                 TempData["Message"] = next == "PAUSED"
                     ? "Listing paused and hidden from Browse Items."
@@ -151,12 +151,12 @@ namespace UniShare.Controllers
             var item = MarketplaceService.GetOwnerItem(CurrentOwnerId, id);
             if (item != null)
             {
-                if (string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(item.Id))
+                if (string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) || HasBlockingBooking(item.ItemId))
                 {
                     TempData["Error"] = "Cannot delete a listing with an active rental or reservation.";
                     return RedirectToAction("ItemListings");
                 }
-                var deleted = MongoDatabase.Items.DeleteOne(x => x.Id == item.Id && x.OwnerId == CurrentOwnerId && x.AvailabilityStatus != "RENTED");
+                var deleted = MongoDatabase.Items.DeleteOne(x => x.ItemId == item.ItemId && x.OwnerId == CurrentOwnerId && x.AvailabilityStatus != "RENTED");
                 if (deleted.DeletedCount > 0)
                 {
                     DeletePhotos(item.Photos);
@@ -164,7 +164,7 @@ namespace UniShare.Controllers
                         CurrentOwnerId,
                         "LISTING_DELETED",
                         "ITEM",
-                        item.Id,
+                        item.ItemId,
                         new BsonDocument { { "itemName", item.Name ?? "Untitled item" } });
                     TempData["Message"] = "Listing deleted.";
                 }
@@ -230,7 +230,7 @@ namespace UniShare.Controllers
             var dailyRate = model.EnableFullDayBundle ? rate * 2 : rate * 24 / unitSpan;
             var item = new ItemDocument
             {
-                Id = ObjectId.GenerateNewId(),
+                ItemId = ObjectId.GenerateNewId(),
                 OwnerId = CurrentOwnerId,
                 Name = model.ItemName.Trim(),
                 Description = model.Description.Trim(),
@@ -273,7 +273,7 @@ namespace UniShare.Controllers
                     CurrentOwnerId,
                     "LISTING_CREATED",
                     "ITEM",
-                    item.Id,
+                    item.ItemId,
                     new BsonDocument { { "itemName", item.Name ?? "Untitled item" }, { "category", item.Category ?? "" } });
             }
             catch (MongoException)
@@ -284,7 +284,7 @@ namespace UniShare.Controllers
                 return View("~/Views/MyListings/CreateListing.cshtml", model);
             }
 
-            return RedirectToAction("Created", new { id = item.Id.ToString() });
+            return RedirectToAction("Created", new { id = item.ItemId.ToString() });
         }
 
         // GET: MyListings/Created/5  (success screen shown after Create)
@@ -445,7 +445,7 @@ namespace UniShare.Controllers
                     .Unset(x => x.ApprovalReviewedAt)
                     .Unset(x => x.ApprovalReviewedBy);
             }
-            var result = MongoDatabase.Items.UpdateOne(x => x.Id == existing.Id && x.OwnerId == CurrentOwnerId && x.AvailabilityStatus != "RENTED", update);
+            var result = MongoDatabase.Items.UpdateOne(x => x.ItemId == existing.ItemId && x.OwnerId == CurrentOwnerId && x.AvailabilityStatus != "RENTED", update);
             if (result.MatchedCount == 0)
             {
                 DeletePhotos(addedPhotos);
@@ -457,7 +457,7 @@ namespace UniShare.Controllers
                 CurrentOwnerId,
                 "LISTING_UPDATED",
                 "ITEM",
-                existing.Id,
+                existing.ItemId,
                 new BsonDocument { { "itemName", SafeTrim(model.ItemName) }, { "requiresReview", requiresReview } });
 
             TempData["Message"] = requiresReview
@@ -558,7 +558,7 @@ namespace UniShare.Controllers
         {
             return item != null &&
                 (string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase) ||
-                 HasBlockingBooking(item.Id));
+                 HasBlockingBooking(item.ItemId));
         }
 
         private ActionResult RejectLockedEdit(string id, bool isGet)

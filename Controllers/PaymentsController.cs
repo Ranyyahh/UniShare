@@ -18,7 +18,8 @@ namespace UniShare.Controllers
             var filter = Builders<BsonDocument>.Filter.Eq("payerId", userId) | Builders<BsonDocument>.Filter.Eq("ownerId", userId);
             var rows = MongoDatabase.Payments.Find(filter).SortByDescending(x => x["createdAt"]).Limit(500).ToList();
             return Json(rows.Select(x => new {
-                id = x.GetValue("_id", BsonNull.Value).ToString(),
+                id = x.GetValue("paymentId", BsonNull.Value).ToString(),
+                paymentId = x.GetValue("paymentId", BsonNull.Value).ToString(),
                 bookingId = x.GetValue("bookingId", BsonNull.Value).ToString(),
                 amount = Number(x.GetValue("amount", BsonNull.Value)),
                 method = x.GetValue("paymentMethod", "CASH").ToString(),
@@ -41,6 +42,7 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(bookingId, out id)) return HttpNotFound();
             var lateFee = MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
             return Json(new {
+                paymentId = payment.GetValue("paymentId", BsonNull.Value).ToString(),
                 bookingId = id.ToString(), status = payment.GetValue("status", "UNPAID").ToString(),
                 method = payment.GetValue("paymentMethod", "CASH").ToString(), amount = Number(payment.GetValue("amount", BsonNull.Value)),
                 createdAt = DateText(payment, "createdAt"), updatedAt = DateText(payment, "updatedAt"),

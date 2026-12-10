@@ -19,7 +19,7 @@ namespace UniShare.Services
         {
             ObjectId ownerId;
             if (!ObjectId.TryParse(ownerKey, out ownerId)) return new List<RentalTransactionRecord>();
-            var ownedItemIds = new HashSet<string>(MongoDatabase.Items.Find(x => x.OwnerId == ownerId).ToList().Select(x => x.Id.ToString()), StringComparer.OrdinalIgnoreCase);
+            var ownedItemIds = new HashSet<string>(MongoDatabase.Items.Find(x => x.OwnerId == ownerId).ToList().Select(x => x.ItemId.ToString()), StringComparer.OrdinalIgnoreCase);
             return MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("ownerId", ownerId)).ToList()
                 .Select(ToRental)
                 .Where(x => ownedItemIds.Contains(x.ItemId))
@@ -37,7 +37,7 @@ namespace UniShare.Services
                                  Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId.ToString()) |
                                  Builders<BsonDocument>.Filter.Eq("renterId", borrowerId.ToString());
             var documents = MongoDatabase.Bookings.Find(borrowerFilter).ToList();
-            var bookingIds = documents.Select(b => b.GetValue("_id", BsonNull.Value)).Where(v => v.IsObjectId).Select(v => v.AsObjectId).ToList();
+            var bookingIds = documents.Select(b => b.GetValue("bookingId", BsonNull.Value)).Where(v => v.IsObjectId).Select(v => v.AsObjectId).ToList();
             var payments = bookingIds.Count == 0 ? new List<BsonDocument>() : MongoDatabase.Payments.Find(
                 Builders<BsonDocument>.Filter.In("bookingId", bookingIds) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "PAID", "DISPUTED" })).ToList();
@@ -47,12 +47,12 @@ namespace UniShare.Services
             var itemIds = documents.Select(b => b.GetValue("itemId", BsonNull.Value))
                 .Where(v => v.IsObjectId).Select(v => v.AsObjectId).Distinct().ToList();
             var itemOwners = itemIds.Count == 0 ? new Dictionary<string, ObjectId>() :
-                MongoDatabase.Items.Find(Builders<UniShare.Models.ItemDocument>.Filter.In(x => x.Id, itemIds)).ToList()
-                    .ToDictionary(x => x.Id.ToString(), x => x.OwnerId, StringComparer.OrdinalIgnoreCase);
+                MongoDatabase.Items.Find(Builders<UniShare.Models.ItemDocument>.Filter.In(x => x.ItemId, itemIds)).ToList()
+                    .ToDictionary(x => x.ItemId.ToString(), x => x.OwnerId, StringComparer.OrdinalIgnoreCase);
             return documents.Select(b =>
                 {
                     BsonDocument payment;
-                    return ToBorrowing(b, paymentsByBooking.TryGetValue(b.GetValue("_id", BsonNull.Value).ToString(), out payment) ? payment : null);
+                    return ToBorrowing(b, paymentsByBooking.TryGetValue(b.GetValue("bookingId", BsonNull.Value).ToString(), out payment) ? payment : null);
                 })
                 .Where(x => itemOwners.ContainsKey(x.ItemId) && itemOwners[x.ItemId] != borrowerId)
                 .Where(x => InRange(x.RequestedAt, fromInclusive, toExclusive) ||
@@ -100,7 +100,7 @@ namespace UniShare.Services
 
         private static string Id(BsonDocument doc)
         {
-            return doc.GetValue("requestId", doc.GetValue("_id", BsonNull.Value)).ToString();
+            return doc.GetValue("requestId", doc.GetValue("bookingId", BsonNull.Value)).ToString();
         }
 
         private static decimal Amount(BsonDocument doc)

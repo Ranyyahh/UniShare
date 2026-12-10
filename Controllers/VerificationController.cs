@@ -26,7 +26,7 @@ namespace UniShare.Controllers
             try
             {
                 var userId = ObjectId.Parse(User.Identity.Name);
-                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                 var application = MongoDatabase.Verifications.Find(x => x.UserId == userId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
                 var effectiveStatus = application != null && !string.IsNullOrWhiteSpace(application.Status)
                     ? application.Status
@@ -77,7 +77,7 @@ namespace UniShare.Controllers
             try
             {
                 var userId = ObjectId.Parse(User.Identity.Name);
-                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                 if (user == null) return new HttpUnauthorizedResult();
                 var application = MongoDatabase.Verifications.Find(x => x.UserId == userId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
                 var effectiveStatus = application != null && !string.IsNullOrWhiteSpace(application.Status)
@@ -91,24 +91,24 @@ namespace UniShare.Controllers
                 var now = DateTime.UtcNow;
                 if (application == null)
                 {
-                    application = new VerificationApplicationDocument { Id = ObjectId.GenerateNewId(), UserId = userId, SchoolEmail = user.SchoolEmail };
+                    application = new VerificationApplicationDocument { VerificationApplicationId = ObjectId.GenerateNewId(), UserId = userId, SchoolEmail = user.SchoolEmail, FirstName = user.FirstName, LastName = user.LastName };
                     application.StudentIdNumber = model.StudentIdNumber.Trim();
                     application.Program = model.Program.Trim(); application.YearLevel = model.YearLevel;
                     application.SchoolIdPath = schoolIdPath; application.OneByOnePhotoPath = oneByOnePath; application.RegistrationFormPath = formPath;
                     application.SubmittedDocument = schoolIdPath;
-                    application.Status = "PENDING"; application.SubmittedAt = now; application.CreatedAt = now;
+                    application.Status = "PENDING"; application.SubmittedAt = now; application.CreatedAt = now; application.UpdatedAt = now;
                     MongoDatabase.Verifications.InsertOne(application);
                     applicationSaved = true;
                 }
                 else
                 {
-                    MongoDatabase.Verifications.UpdateOne(x => x.Id == application.Id,
+                    MongoDatabase.Verifications.UpdateOne(x => x.VerificationApplicationId == application.VerificationApplicationId,
                         Builders<VerificationApplicationDocument>.Update.Set(x => x.StudentIdNumber, model.StudentIdNumber.Trim())
                             .Set(x => x.Program, model.Program.Trim()).Set(x => x.YearLevel, model.YearLevel)
                             .Set(x => x.SchoolIdPath, schoolIdPath).Set(x => x.OneByOnePhotoPath, oneByOnePath).Set(x => x.RegistrationFormPath, formPath)
                             .Set(x => x.SubmittedDocument, schoolIdPath)
                             .Set(x => x.Status, "PENDING").Set(x => x.ReviewNotes, null).Set(x => x.Remarks, null).Set(x => x.SubmittedAt, now)
-                            .Set(x => x.ReviewedAt, null).Set(x => x.ReviewedBy, null));
+                            .Set(x => x.UpdatedAt, now).Set(x => x.ReviewedAt, null).Set(x => x.ReviewedBy, null));
                     applicationSaved = true;
                 }
                 var userUpdate = Builders<UserDocument>.Update
@@ -121,10 +121,10 @@ namespace UniShare.Controllers
                     .Set(x => x.SubmittedDocument, schoolIdPath)
                     .Set(x => x.VerificationStatus, "PENDING")
                     .Set(x => x.UpdatedAt, now);
-                MongoDatabase.Users.UpdateOne(x => x.Id == userId, userUpdate);
+                MongoDatabase.Users.UpdateOne(x => x.UserId == userId, userUpdate);
                 if (Session != null) Session["VerificationStatus"] = "PENDING";
                 AdminAccountabilityService.LogActivity(userId, "VERIFICATION_RESUBMITTED", "USER", userId,
-                    new BsonDocument { { "verificationId", application.Id }, { "studentIdNumber", model.StudentIdNumber.Trim() } });
+                    new BsonDocument { { "verificationApplicationId", application.VerificationApplicationId }, { "studentIdNumber", model.StudentIdNumber.Trim() } });
                 if (oldSchoolIdPath != oldFormPath) DeleteFile(oldSchoolIdPath);
                 DeleteFile(oldOneByOnePath);
                 DeleteFile(oldFormPath);
@@ -145,7 +145,7 @@ namespace UniShare.Controllers
             {
                 var userId = ObjectId.Parse(User.Identity.Name);
                 var application = MongoDatabase.Verifications.Find(x => x.UserId == userId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
-                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                 if (application == null) return View("Status", new VerificationReviewViewModel { Status = user == null ? "UNKNOWN" : user.VerificationStatus ?? "NOT_SUBMITTED" });
                 return View("Status", ToViewModel(application, user));
             }
@@ -158,14 +158,14 @@ namespace UniShare.Controllers
         {
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId) || (kind != "id" && kind != "photo" && kind != "form")) return HttpNotFound();
-            var application = MongoDatabase.Verifications.Find(x => x.Id == objectId).FirstOrDefault();
+            var application = MongoDatabase.Verifications.Find(x => x.VerificationApplicationId == objectId).FirstOrDefault();
             if (application == null)
             {
                 application = MongoDatabase.Verifications.Find(x => x.UserId == objectId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
             }
             var user = application != null
-                ? MongoDatabase.Users.Find(x => x.Id == application.UserId).FirstOrDefault()
-                : MongoDatabase.Users.Find(x => x.Id == objectId).FirstOrDefault();
+                ? MongoDatabase.Users.Find(x => x.UserId == application.UserId).FirstOrDefault()
+                : MongoDatabase.Users.Find(x => x.UserId == objectId).FirstOrDefault();
             if (application == null && user == null) return HttpNotFound();
 
             var name = kind == "id" ? ((application != null ? application.SchoolIdPath : null) ?? (user != null ? (user.SchoolIdPhoto ?? user.SubmittedDocument) : null))
@@ -209,15 +209,15 @@ namespace UniShare.Controllers
         {
             return new VerificationReviewViewModel
             {
-                Id = item.Id.ToString(), UserId = item.UserId.ToString(),
+                Id = item.VerificationApplicationId.ToString(), UserId = item.UserId.ToString(),
                 StudentName = user == null ? "Unknown student" : user.FirstName + " " + user.LastName,
                 SchoolEmail = item.SchoolEmail ?? (user != null ? user.SchoolEmail : ""),
                 StudentIdNumber = item.StudentIdNumber ?? (user != null ? user.StudentIdNumber : ""),
                 Program = item.Program, YearLevel = item.YearLevel, Status = item.Status,
                 ReviewNotes = item.ReviewNotes ?? item.Remarks,
                 SubmittedAt = item.SubmittedAt != default(DateTime) ? item.SubmittedAt : (item.CreatedAt ?? DateTime.UtcNow),
-                SchoolIdUrl = item.Id.ToString() + "/id", OneByOneUrl = item.Id.ToString() + "/photo",
-                RegistrationFormUrl = item.Id.ToString() + "/form"
+                SchoolIdUrl = item.VerificationApplicationId.ToString() + "/id", OneByOneUrl = item.VerificationApplicationId.ToString() + "/photo",
+                RegistrationFormUrl = item.VerificationApplicationId.ToString() + "/form"
             };
         }
     }

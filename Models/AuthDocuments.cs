@@ -11,7 +11,6 @@ namespace UniShare.Models
     [BsonIgnoreExtraElements]
     public class UserDocument
     {
-        [BsonId] public ObjectId Id { get; set; }
         [BsonElement("userId")] public ObjectId UserId { get; set; }
         [BsonElement("schoolEmail")] public string SchoolEmail { get; set; }
         [BsonElement("firstName")] public string FirstName { get; set; }
@@ -43,10 +42,12 @@ namespace UniShare.Models
     [BsonIgnoreExtraElements]
     public class VerificationApplicationDocument
     {
-        [BsonId] public ObjectId Id { get; set; }
+        [BsonElement("verificationApplicationId")] public ObjectId VerificationApplicationId { get; set; }
         [BsonElement("userId")] public ObjectId UserId { get; set; }
         [BsonElement("schoolEmail")] public string SchoolEmail { get; set; }
         [BsonElement("studentNumber")] public string StudentIdNumber { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("firstName")] public string FirstName { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("lastName")] public string LastName { get; set; }
         [BsonIgnoreIfNull] [BsonElement("program")] public string Program { get; set; }
         [BsonIgnoreIfNull] [BsonElement("yearLevel")] public string YearLevel { get; set; }
         [BsonIgnoreIfNull] [BsonElement("schoolIdPath")] public string SchoolIdPath { get; set; }
@@ -58,6 +59,7 @@ namespace UniShare.Models
         [BsonIgnoreIfNull] [BsonElement("remarks")] public string Remarks { get; set; }
         [BsonElement("submittedAt")] public DateTime SubmittedAt { get; set; }
         [BsonIgnoreIfNull] [BsonElement("createdAt")] public DateTime? CreatedAt { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("updatedAt")] public DateTime? UpdatedAt { get; set; }
         [BsonIgnoreIfNull] [BsonElement("reviewedAt")] public DateTime? ReviewedAt { get; set; }
         [BsonIgnoreIfNull] [BsonElement("reviewedBy")] public ObjectId? ReviewedBy { get; set; }
     }
@@ -65,19 +67,20 @@ namespace UniShare.Models
     [BsonIgnoreExtraElements]
     public class AuditLogDocument
     {
-        [BsonId] public ObjectId Id { get; set; }
+        [BsonElement("auditLogId")] public ObjectId AuditLogId { get; set; }
         [BsonElement("userId")] public ObjectId UserId { get; set; }
         [BsonElement("action")] public string Action { get; set; }
         [BsonElement("entityType")] public string EntityType { get; set; }
         [BsonIgnoreIfNull] [BsonElement("entityId")] public ObjectId? EntityId { get; set; }
         [BsonIgnoreIfNull] [BsonElement("details")] public BsonDocument Details { get; set; }
+        [BsonIgnoreIfNull] [BsonElement("ipAddress")] public string IpAddress { get; set; }
         [BsonElement("createdAt")] public DateTime CreatedAt { get; set; }
     }
 
     [BsonIgnoreExtraElements]
     public class ItemDocument
     {
-        [BsonId] public ObjectId Id { get; set; }
+        [BsonElement("itemId")] public ObjectId ItemId { get; set; }
         [BsonElement("ownerId")] public ObjectId OwnerId { get; set; }
         [BsonElement("name")] public string Name { get; set; }
         [BsonElement("description")] public string Description { get; set; }

@@ -38,11 +38,11 @@ namespace UniShare.Services
             // Message indexes remain unchanged.
             MongoDatabase.Messages.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
                 Builders<BsonDocument>.IndexKeys.Ascending("conversationId").Ascending("createdAt"),
-                new CreateIndexOptions { Name = "conversation_created" }));
+                new CreateIndexOptions { Name = "conversationCreated" }));
 
             MongoDatabase.Messages.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(
                 Builders<BsonDocument>.IndexKeys.Ascending("conversationId").Ascending("readBy"),
-                new CreateIndexOptions { Name = "conversation_readby" }));
+                new CreateIndexOptions { Name = "conversationReadby" }));
 
             return true;
         });
@@ -58,7 +58,7 @@ namespace UniShare.Services
             if (currentUserId == ownerId) return null;
 
             var item = MongoDatabase.Items
-                .Find(x => x.Id == itemId && x.OwnerId == ownerId)
+                .Find(x => x.ItemId == itemId && x.OwnerId == ownerId)
                 .FirstOrDefault();
 
             if (item == null) return null;
@@ -80,13 +80,13 @@ namespace UniShare.Services
             var found = MongoDatabase.Conversations.Find(filter).FirstOrDefault();
 
             if (found != null)
-                return found.GetValue("_id").AsObjectId;
+                return found.GetValue("conversationId").AsObjectId;
 
             var now = DateTime.UtcNow;
 
             var conversation = new BsonDocument
             {
-                { "_id", ObjectId.GenerateNewId() },
+                { "conversationId", ObjectId.GenerateNewId() },
                 { "itemId", itemId },
                 { "participantA", participants[0] },
                 { "participantB", participants[1] },
@@ -101,7 +101,7 @@ namespace UniShare.Services
             try
             {
                 MongoDatabase.Conversations.InsertOne(conversation);
-                return conversation["_id"].AsObjectId;
+                return conversation["conversationId"].AsObjectId;
             }
             catch (MongoWriteException ex)
                 when (ex.WriteError != null &&
@@ -111,7 +111,7 @@ namespace UniShare.Services
 
                 return found == null
                     ? (ObjectId?)null
-                    : found.GetValue("_id").AsObjectId;
+                    : found.GetValue("conversationId").AsObjectId;
             }
         }
 
@@ -142,7 +142,7 @@ namespace UniShare.Services
 
                 var message = new BsonDocument
                 {
-                    { "_id", ObjectId.GenerateNewId() },
+                    { "messageId", ObjectId.GenerateNewId() },
                     { "conversationId", conversationId.Value },
                     { "senderId", ownerId },
                     { "text", starterText },
@@ -152,7 +152,7 @@ namespace UniShare.Services
                 };
                 MongoDatabase.Messages.InsertOne(message);
                 MongoDatabase.Conversations.UpdateOne(
-                    Builders<BsonDocument>.Filter.Eq("_id", conversationId.Value),
+                    Builders<BsonDocument>.Filter.Eq("conversationId", conversationId.Value),
                     Builders<BsonDocument>.Update
                         .Set("lastMessage", starterText)
                         .Set("lastMessageAt", now)
@@ -171,7 +171,7 @@ namespace UniShare.Services
                          (Builders<BsonDocument>.Filter.Eq("participantA", userId) |
                           Builders<BsonDocument>.Filter.Eq("participantB", userId));
             var doc = MongoDatabase.Conversations.Find(filter).FirstOrDefault();
-            return doc == null ? "" : doc.GetValue("_id", BsonNull.Value).ToString();
+            return doc == null ? "" : doc.GetValue("conversationId", BsonNull.Value).ToString();
         }
         public static List<ChatConversationViewModel> GetConversations(ObjectId userId)
         {
@@ -181,12 +181,11 @@ namespace UniShare.Services
             var result = new List<ChatConversationViewModel>();
             foreach (var conversation in conversations)
             {
-                ObjectId otherId;
-                if (!TryOtherParticipant(conversation, userId, out otherId)) continue;
-                var person = MongoDatabase.Users.Find(x => x.Id == otherId).FirstOrDefault();
+                if (!TryOtherParticipant(conversation, userId, out var otherId)) continue;
+                var person = MongoDatabase.Users.Find(x => x.UserId == otherId).FirstOrDefault();
                 var itemIdValue = conversation.GetValue("itemId", BsonNull.Value);
-                var item = itemIdValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemIdValue.AsObjectId).FirstOrDefault() : null;
-                var id = conversation.GetValue("_id", BsonNull.Value);
+                var item = itemIdValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemIdValue.AsObjectId).FirstOrDefault() : null;
+                var id = conversation.GetValue("conversationId", BsonNull.Value);
                 if (!id.IsObjectId || person == null) continue;
                 var lastMessage = conversation.GetValue("lastMessage", "").ToString();
                 var lastAt = ReadDate(conversation, "lastMessageAt");
@@ -198,7 +197,7 @@ namespace UniShare.Services
                 BsonDocument bookingDoc = null;
                 if (bookingVal.IsObjectId)
                 {
-                    bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingVal.AsObjectId)).FirstOrDefault();
+                    bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingVal.AsObjectId)).FirstOrDefault();
                 }
                 var bookingCode = "";
                 var bookingStatus = "";
@@ -219,9 +218,9 @@ namespace UniShare.Services
                     Id = id.AsObjectId.ToString(), With = FullName(person), Initials = Initials(person),
                     ItemName = item == null ? "Rental item" : item.Name,
                     LastMessage = lastMessage, Time = RelativeTime(lastAt), Unread = unread,
-                    ItemId = item == null ? "" : item.Id.ToString(),
+                    ItemId = item == null ? "" : item.ItemId.ToString(),
                     ItemImage = MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
-                    ItemUrl = item == null ? "" : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.Id),
+                    ItemUrl = item == null ? "" : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.ItemId),
                     ItemPrice = item == null ? "" : FormatPrice(item),
                     RentalUrl = VirtualPathUtility.ToAbsolute(item != null && item.OwnerId == userId ? "~/MyRentals" : "~/BorrowedItems"),
                     BookingId = bookingVal.IsObjectId ? bookingVal.AsObjectId.ToString() : "",
@@ -238,20 +237,18 @@ namespace UniShare.Services
         {
             EnsureIndexes();
 
-            ObjectId id;
-            if (!ObjectId.TryParse(conversationId, out id)) return null;
+            if (!ObjectId.TryParse(conversationId, out var id)) return null;
 
             var conversation = FindParticipantConversation(id, userId);
             if (conversation == null) return null;
 
-            ObjectId otherId;
-            if (!TryOtherParticipant(conversation, userId, out otherId)) return null;
+            if (!TryOtherParticipant(conversation, userId, out var otherId)) return null;
 
-            var person = MongoDatabase.Users.Find(x => x.Id == otherId).FirstOrDefault();
+            var person = MongoDatabase.Users.Find(x => x.UserId == otherId).FirstOrDefault();
 
             var itemValue = conversation.GetValue("itemId", BsonNull.Value);
             var item = itemValue.IsObjectId
-                ? MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault()
+                ? MongoDatabase.Items.Find(x => x.ItemId == itemValue.AsObjectId).FirstOrDefault()
                 : null;
 
             // Mark incoming messages as read before retrieving them.
@@ -272,7 +269,7 @@ namespace UniShare.Services
             var now = DateTime.UtcNow;
             var bookingVal = conversation.GetValue("bookingId", BsonNull.Value);
             BsonDocument bookingDoc = bookingVal.IsObjectId
-                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingVal.AsObjectId)).FirstOrDefault()
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingVal.AsObjectId)).FirstOrDefault()
                 : null;
             var bookingCode = "";
             var bookingStatus = "";
@@ -296,11 +293,11 @@ namespace UniShare.Services
                 WithVerified = person != null && string.Equals(person.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase),
                 Initials = person == null ? "ST" : Initials(person),
                 ItemName = item == null ? "Rental item" : item.Name,
-                ItemId = item == null ? "" : item.Id.ToString(),
+                ItemId = item == null ? "" : item.ItemId.ToString(),
                 ItemImage = MarketplaceService.GetListingImageUrls(item).FirstOrDefault() ?? "",
                 ItemUrl = item == null
                     ? ""
-                    : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.Id),
+                    : VirtualPathUtility.ToAbsolute("~/BrowseItems/ItemDetails/" + item.ItemId),
                 ItemPrice = item == null ? "" : FormatPrice(item),
                 RentalUrl = VirtualPathUtility.ToAbsolute(item != null && item.OwnerId == userId ? "~/MyRentals" : "~/BorrowedItems"),
                 BookingId = bookingVal.IsObjectId ? bookingVal.AsObjectId.ToString() : "",
@@ -317,19 +314,17 @@ namespace UniShare.Services
                         m.GetValue("senderId", BsonNull.Value).IsObjectId &&
                         m["senderId"].AsObjectId == userId;
 
-                    BsonValue readByValue;
-
                     bool isSeen =
                         mine &&
                         !isUnsent &&
-                        m.TryGetValue("readBy", out readByValue) &&
+                        m.TryGetValue("readBy", out var readByValue) &&
                         readByValue.IsBsonArray &&
                         readByValue.AsBsonArray.Any(x =>
                             x.IsObjectId && x.AsObjectId == otherId);
 
                     return new ChatMessageViewModel
                     {
-                        Id = m.GetValue("_id", BsonNull.Value).ToString(),
+                        Id = m.GetValue("messageId", BsonNull.Value).ToString(),
 
                         Mine = mine,
                         IsUnsent = isUnsent,
@@ -359,20 +354,19 @@ namespace UniShare.Services
         public static ChatMessageViewModel Send(ObjectId userId, string conversationId, string text)
         {
             EnsureIndexes();
-            ObjectId id;
             text = (text ?? "").Trim();
-            if (!ObjectId.TryParse(conversationId, out id) || text.Length == 0 || text.Length > 500 || FindParticipantConversation(id, userId) == null) return null;
+            if (!ObjectId.TryParse(conversationId, out var id) || text.Length == 0 || text.Length > 500 || FindParticipantConversation(id, userId) == null) return null;
             var now = DateTime.UtcNow;
             var message = new BsonDocument
             {
-                { "_id", ObjectId.GenerateNewId() }, { "conversationId", id }, { "senderId", userId },
+                { "messageId", ObjectId.GenerateNewId() }, { "conversationId", id }, { "senderId", userId },
                 { "text", text }, { "readBy", new BsonArray { userId } }, { "createdAt", now }
             };
             MongoDatabase.Messages.InsertOne(message);
-            MongoDatabase.Conversations.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", id),
+            MongoDatabase.Conversations.UpdateOne(Builders<BsonDocument>.Filter.Eq("conversationId", id),
                 Builders<BsonDocument>.Update.Set("lastMessage", text).Set("lastMessageAt", now)
                     .Set("lastMessageBy", userId).Set("updatedAt", now));
-            return new ChatMessageViewModel { Id = message["_id"].AsObjectId.ToString(), Mine = true, Text = text, CreatedAt = now, Time = now.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture), Day = now.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture) };
+            return new ChatMessageViewModel { Id = message["messageId"].AsObjectId.ToString(), Mine = true, Text = text, CreatedAt = now, Time = now.ToLocalTime().ToString("h:mm tt", CultureInfo.InvariantCulture), Day = now.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture) };
         }
 
         public static ChatMessageViewModel SendWithAttachments(
@@ -383,13 +377,11 @@ namespace UniShare.Services
         {
             EnsureIndexes();
 
-            ObjectId id;
-
             text = (text ?? "").Trim();
 
             attachments = attachments ?? new List<BsonDocument>();
 
-            if (!ObjectId.TryParse(conversationId, out id))
+            if (!ObjectId.TryParse(conversationId, out var id))
                 return null;
 
             if (text.Length > 500)
@@ -410,7 +402,7 @@ namespace UniShare.Services
 
             var message = new BsonDocument
     {
-        { "_id", ObjectId.GenerateNewId() },
+        { "messageId", ObjectId.GenerateNewId() },
         { "conversationId", id },
         { "senderId", userId },
         { "text", text },
@@ -422,7 +414,7 @@ namespace UniShare.Services
             MongoDatabase.Messages.InsertOne(message);
 
             MongoDatabase.Conversations.UpdateOne(
-                Builders<BsonDocument>.Filter.Eq("_id", id),
+                Builders<BsonDocument>.Filter.Eq("conversationId", id),
 
                 Builders<BsonDocument>.Update
                     .Set("lastMessage", messageText)
@@ -432,7 +424,7 @@ namespace UniShare.Services
 
             return new ChatMessageViewModel
             {
-                Id = message["_id"].AsObjectId.ToString(),
+                Id = message["messageId"].AsObjectId.ToString(),
 
                 Mine = true,
 
@@ -456,13 +448,11 @@ namespace UniShare.Services
         {
             EnsureIndexes();
 
-            ObjectId parsedMessageId;
-
-            if (!ObjectId.TryParse(messageId, out parsedMessageId))
+            if (!ObjectId.TryParse(messageId, out var parsedMessageId))
                 return null;
 
             var filter =
-                Builders<BsonDocument>.Filter.Eq("_id", parsedMessageId) &
+                Builders<BsonDocument>.Filter.Eq("messageId", parsedMessageId) &
                 Builders<BsonDocument>.Filter.Eq("senderId", userId) &
                 Builders<BsonDocument>.Filter.Ne("isUnsent", true);
 
@@ -520,7 +510,7 @@ namespace UniShare.Services
             {
                 var conversationFilter =
                     Builders<BsonDocument>.Filter.Eq(
-                        "_id", conversationId.AsObjectId) &
+                        "conversationId", conversationId.AsObjectId) &
                     Builders<BsonDocument>.Filter.Eq(
                         "lastMessageAt", createdAt) &
                     Builders<BsonDocument>.Filter.Eq(
@@ -545,7 +535,7 @@ namespace UniShare.Services
                 "attachments", new BsonArray()).AsBsonArray;
 
             var messageId = message.GetValue(
-                "_id", BsonNull.Value).ToString();
+                "messageId", BsonNull.Value).ToString();
 
             foreach (var attachmentValue in attachments)
             {
@@ -595,9 +585,7 @@ namespace UniShare.Services
         {
             EnsureIndexes();
 
-            ObjectId id;
-
-            if (!ObjectId.TryParse(conversationId, out id))
+            if (!ObjectId.TryParse(conversationId, out var id))
                 return false;
 
             return FindParticipantConversation(id, userId) != null;
@@ -611,15 +599,12 @@ namespace UniShare.Services
         {
             EnsureIndexes();
 
-            ObjectId parsedMessageId;
-            ObjectId parsedAttachmentId;
-
-            if (!ObjectId.TryParse(messageId, out parsedMessageId) ||
-                !ObjectId.TryParse(attachmentId, out parsedAttachmentId))
+            if (!ObjectId.TryParse(messageId, out var parsedMessageId) ||
+                !ObjectId.TryParse(attachmentId, out var parsedAttachmentId))
                 return null;
 
             var message = MongoDatabase.Messages
-                .Find(Builders<BsonDocument>.Filter.Eq("_id", parsedMessageId))
+                .Find(Builders<BsonDocument>.Filter.Eq("messageId", parsedMessageId))
                 .FirstOrDefault();
 
             if (message == null)
@@ -670,7 +655,7 @@ namespace UniShare.Services
 
         private static BsonDocument FindParticipantConversation(ObjectId id, ObjectId userId)
         {
-            return MongoDatabase.Conversations.Find(Builders<BsonDocument>.Filter.Eq("_id", id) &
+            return MongoDatabase.Conversations.Find(Builders<BsonDocument>.Filter.Eq("conversationId", id) &
                 (Builders<BsonDocument>.Filter.Eq("participantA", userId) | Builders<BsonDocument>.Filter.Eq("participantB", userId))).FirstOrDefault();
         }
 
@@ -717,6 +702,6 @@ namespace UniShare.Services
             return local.ToString("MMM d", CultureInfo.InvariantCulture);
         }
 
-        private static void EnsureIndexes() { var ready = IndexesReady.Value; }
+        private static void EnsureIndexes() { _ = IndexesReady.Value; }
     }
 }

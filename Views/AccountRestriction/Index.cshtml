@@ -62,8 +62,8 @@
                 .SortByDescending(x => x["createdAt"]).Limit(500).ToList();
             foreach (var d in docs)
             {
-                if (!d.Contains("_id") || !d["_id"].IsObjectId) { continue; }
-                var id = d["_id"].AsObjectId.ToString();
+                if (!d.Contains("accountRestrictionId") || !d["accountRestrictionId"].IsObjectId) { continue; }
+                var id = d["accountRestrictionId"].AsObjectId.ToString();
                 var info = new RestrictionExtraInfo
                 {
                     Source = d.Contains("source") && d["source"].IsString ? d["source"].AsString : "",

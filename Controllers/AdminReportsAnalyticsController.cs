@@ -56,13 +56,13 @@ namespace UniShare.Controllers
                 bookingRows = FilterRows(bookingRows, fromDate, toDate, selectedStatus);
 
                 var paymentDocs = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Empty).ToList();
-                var bookingById = bookingDocuments.Where(x => x.GetValue("_id", BsonNull.Value).IsObjectId)
-                    .ToDictionary(x => x["_id"].AsObjectId.ToString(), x => x, StringComparer.OrdinalIgnoreCase);
+                var bookingById = bookingDocuments.Where(x => x.GetValue("bookingId", BsonNull.Value).IsObjectId)
+                    .ToDictionary(x => x["bookingId"].AsObjectId.ToString(), x => x, StringComparer.OrdinalIgnoreCase);
                 var payments = paymentDocs.Select(x => PaymentRow(x, bookingById)).ToList();
                 var paymentRows = FilterRows(payments, fromDate, toDate, selectedStatus);
 
                 var itemDocs = MongoDatabase.Items.Find(Builders<ItemDocument>.Filter.Empty).ToList();
-                var itemNames = itemDocs.ToDictionary(x => x.Id.ToString(), x => String.IsNullOrWhiteSpace(x.Name) ? "Untitled item" : x.Name, StringComparer.OrdinalIgnoreCase);
+                var itemNames = itemDocs.ToDictionary(x => x.ItemId.ToString(), x => String.IsNullOrWhiteSpace(x.Name) ? "Untitled item" : x.Name, StringComparer.OrdinalIgnoreCase);
                 var paidByBooking = paymentDocs.Where(x => Status(x) == "PAID")
                     .GroupBy(x => IdText(x, "bookingId"), StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(x => x.Key, x => Number(x.OrderByDescending(y => ReadDate(y, "paidAt", "createdAt")).First(), "amount"), StringComparer.OrdinalIgnoreCase);
@@ -74,7 +74,7 @@ namespace UniShare.Controllers
                 var disputeDocs = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Empty).ToList();
                 var disputeBookingIds = new HashSet<string>(disputeDocs.SelectMany(IdentityKeys), StringComparer.OrdinalIgnoreCase);
                 var disputes = disputeDocs.Select(x => DisputeRow(x, bookingById))
-                    .Concat(bookings.Where(x => Status(x) == "DISPUTED" && !disputeBookingIds.Contains(IdText(x, "_id"))).Select(x => ToRow(x, "dispute", "LEGACY DISPUTE")))
+                    .Concat(bookings.Where(x => Status(x) == "DISPUTED" && !disputeBookingIds.Contains(IdText(x, "bookingId"))).Select(x => ToRow(x, "dispute", "LEGACY DISPUTE")))
                     .ToList();
                 disputes = FilterRows(disputes, fromDate, toDate, selectedStatus);
 
@@ -128,11 +128,11 @@ namespace UniShare.Controllers
             var amount = Number(doc, "estimatedFee", Number(doc, "rentalFee", Number(doc, "totalFee", Number(doc, "amount", 0))));
             return new Dictionary<string, object>
             {
-                { "type", type }, { "id", FirstText(doc, "requestId", "_id") },
+                { "type", type }, { "id", FirstText(doc, "requestId", "bookingId", "rentalId", "disputeId", "paymentId") },
                 { "date", DateText(ReadDate(doc, "createdAt", "requestedAt", "startDate")) },
                 { "item", FirstText(doc, "itemName", "name", "itemId", "Rental item") },
                 { "itemKey", FirstText(doc, "itemId", "itemName", "Rental item") },
-                { "bookingKey", FirstText(doc, "bookingId", "_id") },
+                { "bookingKey", FirstText(doc, "bookingId", "rentalId") },
                 { "renter", FirstText(doc, "borrowerId", "renterId") }, { "owner", FirstText(doc, "ownerId") },
                 { "status", String.IsNullOrWhiteSpace(Status(doc)) ? "UNKNOWN" : Status(doc) },
                 { "amount", amount }, { "source", source },
@@ -145,13 +145,13 @@ namespace UniShare.Controllers
         private static Dictionary<string, object> PaymentRow(BsonDocument payment, IDictionary<string, BsonDocument> bookingById)
         {
             var row = ToRow(payment, "payment", "PAYMENT");
-            row["paymentId"] = FirstText(payment, "_id");
+            row["paymentId"] = FirstText(payment, "paymentId");
             var bookingId = IdText(payment, "bookingId");
             BsonDocument booking;
             if (bookingById.TryGetValue(bookingId, out booking))
             {
                 row["item"] = FirstText(booking, "itemName", "itemId", "Rental item");
-                row["id"] = FirstText(booking, "requestId", "_id");
+                row["id"] = FirstText(booking, "requestId", "bookingId");
                 row["date"] = DateText(ReadDate(payment, "paidAt", "createdAt"));
             }
             else row["date"] = DateText(ReadDate(payment, "paidAt", "createdAt"));
@@ -167,7 +167,7 @@ namespace UniShare.Controllers
             if (bookingById.TryGetValue(bookingId, out booking))
             {
                 row["item"] = FirstText(dispute, "itemName", "") == "" ? FirstText(booking, "itemName", "itemId", "Rental item") : dispute["itemName"].ToString();
-                row["id"] = FirstText(dispute, "requestId", "") == "" ? FirstText(booking, "requestId", "_id") : dispute["requestId"].ToString();
+                row["id"] = FirstText(dispute, "requestId", "") == "" ? FirstText(booking, "requestId", "bookingId") : dispute["requestId"].ToString();
             }
             return row;
         }
@@ -199,7 +199,7 @@ namespace UniShare.Controllers
             var rows = new List<Dictionary<string, object>>();
             foreach (var doc in bookingDocs.Concat(legacyRentals.Where(x => !bookingDocs.Any(b => IdentityKeys(b).Intersect(IdentityKeys(x), StringComparer.OrdinalIgnoreCase).Any()))))
             {
-                var bookingKey = FirstText(doc, "bookingId", "_id");
+                var bookingKey = FirstText(doc, "bookingId", "rentalId");
                 var fee = feeDocs.FirstOrDefault(x => IdText(x, "bookingId").Equals(bookingKey, StringComparison.OrdinalIgnoreCase));
                 var due = ReadDate(doc, "dueAt", "expectedReturnDate", "endDate") ?? (fee == null ? (DateTime?)null : ReadDate(fee, "dueAt"));
                 if (!due.HasValue)
@@ -241,8 +241,8 @@ namespace UniShare.Controllers
             }
             var ids = counts.Keys.Select(TryObjectId).Where(x => x.HasValue).Select(x => x.Value).ToList();
             var names = ids.Count == 0 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) :
-                MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.Id, ids)).ToList()
-                    .ToDictionary(x => x.Id.ToString(), x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim(), StringComparer.OrdinalIgnoreCase);
+                MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.UserId, ids)).ToList()
+                    .ToDictionary(x => x.UserId.ToString(), x => ((x.FirstName ?? "") + " " + (x.LastName ?? "")).Trim(), StringComparer.OrdinalIgnoreCase);
             return counts.Select(x => new Dictionary<string, object>
                 {
                     { "user", names.ContainsKey(x.Key) && names[x.Key].Length > 0 ? names[x.Key] : "User " + x.Key.Substring(0, Math.Min(6, x.Key.Length)) },
@@ -321,10 +321,10 @@ namespace UniShare.Controllers
             return new DateTime(date.Year, date.Month, 1);
         }
 
-        private static string RecordKey(BsonDocument doc) { return FirstText(doc, "requestId", "_id"); }
+        private static string RecordKey(BsonDocument doc) { return FirstText(doc, "requestId", "bookingId", "rentalId"); }
         private static IEnumerable<string> IdentityKeys(BsonDocument doc)
         {
-            foreach (var key in new[] { "_id", "bookingId", "requestId" })
+            foreach (var key in new[] { "bookingId", "rentalId", "requestId" })
             {
                 var value = doc.GetValue(key, BsonNull.Value);
                 if (!value.IsBsonNull && !String.IsNullOrWhiteSpace(value.ToString())) yield return value.ToString();

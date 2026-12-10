@@ -89,9 +89,9 @@
                 st.Warnings++;
                 var status = r.Contains("status") && r["status"].IsString ? r["status"].AsString.ToUpperInvariant() : "";
                 var type = r.Contains("type") && r["type"].IsString ? r["type"].AsString.ToUpperInvariant() : "";
-                if (status == "ACTIVE" && type != "WARNING" && String.IsNullOrEmpty(st.ActiveRestrictionId) && r.Contains("_id") && r["_id"].IsObjectId)
+                if (status == "ACTIVE" && type != "WARNING" && String.IsNullOrEmpty(st.ActiveRestrictionId) && r.Contains("accountRestrictionId") && r["accountRestrictionId"].IsObjectId)
                 {
-                    st.ActiveRestrictionId = r["_id"].AsObjectId.ToString();
+                    st.ActiveRestrictionId = r["accountRestrictionId"].AsObjectId.ToString();
                     st.CanRevoke = true;
                 }
             }

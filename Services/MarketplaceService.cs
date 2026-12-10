@@ -15,7 +15,7 @@ namespace UniShare.Services
         {
             if (ownerId == ObjectId.Empty) return false;
             if (AdminAccountabilityService.IsUserRestricted(ownerId)) return false;
-            var owner = MongoDatabase.Users.Find(x => x.Id == ownerId).FirstOrDefault();
+            var owner = MongoDatabase.Users.Find(x => x.UserId == ownerId).FirstOrDefault();
             return owner != null && string.Equals((owner.Status ?? "").Trim(), "ACTIVE", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -30,9 +30,9 @@ namespace UniShare.Services
             var ownerIds = items.Select(x => x.OwnerId).Distinct().ToList();
             var activeOwnerIds = new HashSet<ObjectId>(
                 MongoDatabase.Users.Find(
-                    Builders<UserDocument>.Filter.In(x => x.Id, ownerIds) &
+                    Builders<UserDocument>.Filter.In(x => x.UserId, ownerIds) &
                     Builders<UserDocument>.Filter.Regex(x => x.Status, new BsonRegularExpression("^ACTIVE$", "i")))
-                .Project(x => x.Id)
+                .Project(x => x.UserId)
                 .ToList());
 
             return items.Where(x => activeOwnerIds.Contains(x.OwnerId)).ToList();
@@ -42,7 +42,7 @@ namespace UniShare.Services
         {
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId)) return null;
-            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED" &&
+            var item = MongoDatabase.Items.Find(x => x.ItemId == objectId && x.ApprovalStatus == "APPROVED" &&
                 (x.AvailabilityStatus == "AVAILABLE" || x.AvailabilityStatus == "RENTED")).FirstOrDefault();
             return item != null && IsOwnerActive(item.OwnerId) ? item : null;
         }
@@ -51,7 +51,7 @@ namespace UniShare.Services
         {
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId)) return null;
-            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.ApprovalStatus == "APPROVED").FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.ItemId == objectId && x.ApprovalStatus == "APPROVED").FirstOrDefault();
             return item != null && IsOwnerActive(item.OwnerId) ? item : null;
         }
 
@@ -65,20 +65,20 @@ namespace UniShare.Services
             var ids = new List<ObjectId>();
             foreach (var document in documents)
             {
-                var idValue = document.GetValue("_id", BsonNull.Value);
+                var idValue = document.GetValue("itemId", BsonNull.Value);
                 if (!idValue.IsObjectId) continue;
                 var storedOwner = document.GetValue("ownerId", BsonNull.Value);
                 if (storedOwner.IsString && string.Equals(storedOwner.AsString, ownerString, StringComparison.OrdinalIgnoreCase))
                 {
                     // Normalize direct Mongo inserts that stored ObjectId as text so the
                     // rest of the typed item operations (edit/delete/booking) can match it.
-                    rawItems.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", idValue) & Builders<BsonDocument>.Filter.Eq("ownerId", storedOwner),
+                    rawItems.UpdateOne(Builders<BsonDocument>.Filter.Eq("itemId", idValue) & Builders<BsonDocument>.Filter.Eq("ownerId", storedOwner),
                         Builders<BsonDocument>.Update.Set("ownerId", ownerId));
                 }
                 ids.Add(idValue.AsObjectId);
             }
             if (ids.Count == 0) return new List<ListingItemViewModel>();
-            var items = MongoDatabase.Items.Find(x => ids.Contains(x.Id)).SortByDescending(x => x.CreatedAt).ToList();
+            var items = MongoDatabase.Items.Find(x => ids.Contains(x.ItemId)).SortByDescending(x => x.CreatedAt).ToList();
             foreach (var item in items) RepairStaleRentedStatus(item);
             return items.Select(ToListing).ToList();
         }
@@ -88,18 +88,18 @@ namespace UniShare.Services
             ObjectId objectId;
             if (!ObjectId.TryParse(id, out objectId)) return null;
             var rawItems = MongoDatabase.Items.Database.GetCollection<BsonDocument>("items");
-            var raw = rawItems.Find(Builders<BsonDocument>.Filter.Eq("_id", objectId)).FirstOrDefault();
+            var raw = rawItems.Find(Builders<BsonDocument>.Filter.Eq("itemId", objectId)).FirstOrDefault();
             if (raw == null) return null;
             var storedOwner = raw.GetValue("ownerId", BsonNull.Value);
             if (storedOwner.IsString)
             {
                 ObjectId parsedOwnerId;
                 if (!ObjectId.TryParse(storedOwner.AsString, out parsedOwnerId) || parsedOwnerId != ownerId) return null;
-                rawItems.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", objectId) & Builders<BsonDocument>.Filter.Eq("ownerId", storedOwner),
+                rawItems.UpdateOne(Builders<BsonDocument>.Filter.Eq("itemId", objectId) & Builders<BsonDocument>.Filter.Eq("ownerId", storedOwner),
                     Builders<BsonDocument>.Update.Set("ownerId", ownerId));
             }
             else if (!storedOwner.IsObjectId || storedOwner.AsObjectId != ownerId) return null;
-            var item = MongoDatabase.Items.Find(x => x.Id == objectId && x.OwnerId == ownerId).FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.ItemId == objectId && x.OwnerId == ownerId).FirstOrDefault();
             if (item != null) RepairStaleRentedStatus(item);
             return item;
         }
@@ -108,13 +108,13 @@ namespace UniShare.Services
         {
             if (item == null || !string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase)) return;
             var activeStatuses = new[] { "PENDING", "REQUESTED", "ACCEPTED", "APPROVED", "ACTIVE", "ONGOING", "OVERDUE", "RETURN_REQUESTED", "RETURN PENDING", "DISPUTED" };
-            var activeFilter = Builders<BsonDocument>.Filter.Eq("itemId", item.Id) &
+            var activeFilter = Builders<BsonDocument>.Filter.Eq("itemId", item.ItemId) &
                                Builders<BsonDocument>.Filter.In("status", activeStatuses);
             var hasBlockingBooking = MongoDatabase.Bookings.Find(activeFilter).Limit(1).Any() ||
                                      MongoDatabase.Rentals.Find(activeFilter).Limit(1).Any();
             if (hasBlockingBooking) return;
             var previousStatus = item.AvailabilityStatus;
-            MongoDatabase.Items.UpdateOne(x => x.Id == item.Id && x.OwnerId == item.OwnerId && x.AvailabilityStatus == previousStatus,
+            MongoDatabase.Items.UpdateOne(x => x.ItemId == item.ItemId && x.OwnerId == item.OwnerId && x.AvailabilityStatus == previousStatus,
                 Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "AVAILABLE").Set(x => x.UpdatedAt, DateTime.UtcNow));
             item.AvailabilityStatus = "AVAILABLE";
         }
@@ -155,7 +155,7 @@ namespace UniShare.Services
             var imageUrls = GetListingImageUrls(item);
             return new ListingItemViewModel
             {
-                Id = item.Id.ToString(),
+                Id = item.ItemId.ToString(),
                 Title = item.Name,
                 CategoryLabel = category,
                 CategoryBadge = CategoryBadge(category),
@@ -194,9 +194,9 @@ namespace UniShare.Services
 
             return new ItemDetailsViewModel
             {
-                ItemId = item.Id.ToString(),
+                ItemId = item.ItemId.ToString(),
                 OwnerId = item.OwnerId.ToString(),
-                ItemCode = "QCU-" + item.Id.ToString().Substring(18).ToUpperInvariant(),
+                ItemCode = "QCU-" + item.ItemId.ToString().Substring(18).ToUpperInvariant(),
                 Name = item.Name,
                 Title = item.Name,
                 Category = ItemCategoryCatalog.Normalize(item.Category),
@@ -267,8 +267,8 @@ namespace UniShare.Services
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-            if (imageUrls.Count == 0 && item.Id != ObjectId.Empty)
-                imageUrls = GetChildItemImageUrls(item.Id);
+            if (imageUrls.Count == 0 && item.ItemId != ObjectId.Empty)
+                imageUrls = GetChildItemImageUrls(item.ItemId);
             return imageUrls;
         }
 

@@ -39,7 +39,7 @@ namespace UniShare.Controllers
         {
             ObjectId paymentId;
             if (!ObjectId.TryParse((id ?? "").Replace("PAY-", ""), out paymentId)) return HttpNotFound();
-            var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("_id", paymentId)).FirstOrDefault();
+            var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("paymentId", paymentId)).FirstOrDefault();
             var model = payment == null ? null : ToViewModel(payment);
             return model == null ? (ActionResult)HttpNotFound() : PartialView("TransactionDetails", model);
         }
@@ -48,13 +48,13 @@ namespace UniShare.Controllers
         {
             var bookingId = payment.GetValue("bookingId", BsonNull.Value);
             var booking = bookingId.IsObjectId
-                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId)).FirstOrDefault() : null;
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault() : null;
             var borrowerId = payment.GetValue("payerId", booking == null ? BsonNull.Value : booking.GetValue("borrowerId", BsonNull.Value));
             var ownerId = payment.GetValue("ownerId", booking == null ? BsonNull.Value : booking.GetValue("ownerId", BsonNull.Value));
             var borrower = FindUser(borrowerId);
             var owner = FindUser(ownerId);
             var itemValue = booking == null ? BsonNull.Value : booking.GetValue("itemId", BsonNull.Value);
-            var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault() : null;
+            var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemValue.AsObjectId).FirstOrDefault() : null;
             var lateFee = bookingId.IsObjectId ? MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault() : null;
             var amount = Number(payment, "amount");
             var lateAmount = lateFee == null ? 0d : Number(lateFee, lateFee.Contains("finalAmount") ? "finalAmount" : "amount");
@@ -64,7 +64,7 @@ namespace UniShare.Controllers
             var date = ReadDate(payment, "createdAt") ?? DateTime.UtcNow;
             return new TransactionViewModel
             {
-                TransactionId = "PAY-" + payment.GetValue("_id", "").ToString(),
+                TransactionId = "PAY-" + payment.GetValue("paymentId", "").ToString(),
                 BookingId = booking == null ? bookingId.ToString() : booking.GetValue("requestId", bookingId.ToString()).ToString(),
                 BookingObjectId = bookingId.IsObjectId ? bookingId.AsObjectId.ToString() : "",
                 DateLogged = date.ToLocalTime().ToString("MMM dd, yyyy - hh:mm tt", CultureInfo.InvariantCulture),
@@ -89,7 +89,7 @@ namespace UniShare.Controllers
 
         private static UniShare.Models.UserDocument FindUser(BsonValue id)
         {
-            return id.IsObjectId ? MongoDatabase.Users.Find(x => x.Id == id.AsObjectId).FirstOrDefault() : null;
+            return id.IsObjectId ? MongoDatabase.Users.Find(x => x.UserId == id.AsObjectId).FirstOrDefault() : null;
         }
         private static string FullName(UniShare.Models.UserDocument user) { return user == null ? "—" : (user.FirstName + " " + user.LastName).Trim(); }
         private static double Number(BsonDocument doc, string field) { var value = doc.GetValue(field, BsonNull.Value); return value.IsNumeric ? value.ToDouble() : 0d; }

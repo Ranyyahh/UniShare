@@ -48,7 +48,7 @@ namespace UniShare.Services
 
                 var doc = new BsonDocument
                 {
-                    { "_id", ObjectId.GenerateNewId() },
+                    { "notificationId", ObjectId.GenerateNewId() },
                     { "userId", userId },
                     { "type", normalizedType },
                     { "title", title.Trim() },
@@ -80,7 +80,7 @@ namespace UniShare.Services
             var persistentDocs = MongoDatabase.Notifications.Find(userFilter).SortByDescending(x => x["createdAt"]).Limit(50).ToList();
             foreach (var doc in persistentDocs)
             {
-                var idValue = doc.GetValue("_id", BsonNull.Value);
+                var idValue = doc.GetValue("notificationId", BsonNull.Value);
                 if (idValue == null || idValue.IsBsonNull) continue;
                 var created = ReadDate(doc, "createdAt") ?? DateTime.UtcNow;
                 var link = doc.GetValue("linkUrl", "/Notifications").ToString();
@@ -106,7 +106,7 @@ namespace UniShare.Services
             var readKeys = keys.Count == 0
                 ? new HashSet<string>()
                 : new HashSet<string>(MongoDatabase.NotificationReads
-                    .Find(Builders<BsonDocument>.Filter.Eq("userId", userId.ToString()) & Builders<BsonDocument>.Filter.In("eventKey", keys))
+                    .Find((Builders<BsonDocument>.Filter.Eq("userId", userId) | Builders<BsonDocument>.Filter.Eq("userId", userId.ToString())) & Builders<BsonDocument>.Filter.In("eventKey", keys))
                     .ToList()
                     .Where(x => x.GetValue("isRead", false).ToBoolean())
                     .Select(x => x.GetValue("eventKey", "").ToString()));
@@ -218,11 +218,12 @@ namespace UniShare.Services
             foreach (var item in GetForUser(userId))
             {
                 if (IsPersistentKey(item.EventKey)) continue;
-                var filter = Builders<BsonDocument>.Filter.Eq("userId", userId.ToString()) &
+                var filter = Builders<BsonDocument>.Filter.Eq("userId", userId) &
                              Builders<BsonDocument>.Filter.Eq("eventKey", item.EventKey);
                 MongoDatabase.NotificationReads.UpdateOne(
                     filter,
-                    Builders<BsonDocument>.Update.Set("isRead", true).Set("readAt", now),
+                    Builders<BsonDocument>.Update.SetOnInsert("userId", userId).SetOnInsert("eventKey", item.EventKey)
+                        .Set("isRead", true).Set("readAt", now),
                     new UpdateOptions { IsUpsert = true });
             }
         }
@@ -239,7 +240,7 @@ namespace UniShare.Services
             ObjectId notificationId;
             if (TryParsePersistentId(eventKey, out notificationId))
             {
-                var persistentFilter = Builders<BsonDocument>.Filter.Eq("_id", notificationId) &
+                var persistentFilter = Builders<BsonDocument>.Filter.Eq("notificationId", notificationId) &
                                        (Builders<BsonDocument>.Filter.Eq("userId", userId) |
                                         Builders<BsonDocument>.Filter.Eq("userId", userId.ToString()));
                 var persistentUpdate = Builders<BsonDocument>.Update
@@ -250,9 +251,11 @@ namespace UniShare.Services
             }
 
             if (!GetForUser(userId).Any(x => string.Equals(x.EventKey, eventKey, StringComparison.Ordinal))) return false;
-            var filter = Builders<BsonDocument>.Filter.Eq("userId", userId.ToString()) &
+            var filter = Builders<BsonDocument>.Filter.Eq("userId", userId) &
                          Builders<BsonDocument>.Filter.Eq("eventKey", eventKey);
             var update = Builders<BsonDocument>.Update
+                .SetOnInsert("userId", userId)
+                .SetOnInsert("eventKey", eventKey)
                 .Set("isRead", isRead)
                 .Set("readAt", isRead ? (BsonValue)DateTime.UtcNow : BsonNull.Value);
             var result = MongoDatabase.NotificationReads.UpdateOne(filter, update, new UpdateOptions { IsUpsert = true });
@@ -277,7 +280,7 @@ namespace UniShare.Services
 
         private static string EventKey(BsonDocument booking)
         {
-            return booking.GetValue("_id", ObjectId.Empty).ToString() + ":" +
+            return booking.GetValue("bookingId", ObjectId.Empty).ToString() + ":" +
                    booking.GetValue("status", "PENDING").ToString().Trim().ToUpperInvariant() + ":" +
                    (ReadDate(booking, "updatedAt") ?? ReadDate(booking, "createdAt") ?? DateTime.MinValue).Ticks;
         }
@@ -293,7 +296,7 @@ namespace UniShare.Services
             var id = booking.GetValue("itemId", BsonNull.Value);
             if (id.IsObjectId)
             {
-                var item = MongoDatabase.Items.Find(x => x.Id == id.AsObjectId).FirstOrDefault();
+                var item = MongoDatabase.Items.Find(x => x.ItemId == id.AsObjectId).FirstOrDefault();
                 if (item != null && !string.IsNullOrWhiteSpace(item.Name)) return item.Name;
             }
             return booking.GetValue("itemName", "the item").ToString();
@@ -305,7 +308,7 @@ namespace UniShare.Services
             ObjectId borrowerId;
             if (id.IsObjectId) borrowerId = id.AsObjectId;
             else if (!ObjectId.TryParse(id.ToString(), out borrowerId)) return "A student";
-            var user = MongoDatabase.Users.Find(x => x.Id == borrowerId).FirstOrDefault();
+            var user = MongoDatabase.Users.Find(x => x.UserId == borrowerId).FirstOrDefault();
             return user == null ? "A student" : (user.FirstName + " " + user.LastName).Trim();
         }
 

@@ -69,7 +69,7 @@
             BsonDocument disputeDoc = null;
             if (ObjectId.TryParse(item.Id, out disputeOid))
             {
-                disputeDoc = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeOid)).FirstOrDefault();
+                disputeDoc = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("disputeId", disputeOid)).FirstOrDefault();
             }
 
             if (disputeDoc != null && disputeDoc.Contains("createdAt") && disputeDoc["createdAt"].IsValidDateTime)
@@ -83,11 +83,11 @@
             ObjectId bookingOid;
             if (disputeDoc != null && disputeDoc.Contains("bookingId") && disputeDoc["bookingId"].IsObjectId)
             {
-                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeDoc["bookingId"].AsObjectId)).FirstOrDefault();
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", disputeDoc["bookingId"].AsObjectId)).FirstOrDefault();
             }
             else if (ObjectId.TryParse(item.BookingId, out bookingOid))
             {
-                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingOid)).FirstOrDefault();
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid)).FirstOrDefault();
             }
             else if (!String.IsNullOrWhiteSpace(item.BookingId))
             {
@@ -111,7 +111,7 @@
 
                 if (deposit == 0m && bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
                 {
-                    var it = MongoDatabase.Items.Find(x => x.Id == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
+                    var it = MongoDatabase.Items.Find(x => x.ItemId == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
                     if (it != null && it.RentalDetails != null) deposit = Convert.ToDecimal(it.RentalDetails.SecurityDeposit);
                 }
 

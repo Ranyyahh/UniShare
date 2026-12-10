@@ -65,7 +65,7 @@
         {
             ObjectId ratingOid;
             BsonDocument ratingDoc = ObjectId.TryParse(review.Id, out ratingOid)
-                ? MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("_id", ratingOid)).FirstOrDefault()
+                ? MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("ratingId", ratingOid)).FirstOrDefault()
                 : null;
 
             ObjectId? itemOid = (ratingDoc != null && ratingDoc.Contains("itemId") && ratingDoc["itemId"].IsObjectId)
@@ -75,14 +75,14 @@
             BsonDocument bookingDoc = null;
             if (ratingDoc != null && ratingDoc.Contains("bookingId") && ratingDoc["bookingId"].IsObjectId)
             {
-                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", ratingDoc["bookingId"].AsObjectId)).FirstOrDefault();
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", ratingDoc["bookingId"].AsObjectId)).FirstOrDefault();
             }
             else if (!String.IsNullOrWhiteSpace(review.BookingId))
             {
                 ObjectId bkOid;
                 if (ObjectId.TryParse(review.BookingId, out bkOid))
                 {
-                    bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bkOid)).FirstOrDefault();
+                    bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bkOid)).FirstOrDefault();
                 }
             }
 
@@ -108,7 +108,7 @@
 
             if (itemOid.HasValue)
             {
-                var itemDoc = MongoDatabase.Items.Find(x => x.Id == itemOid.Value).FirstOrDefault();
+                var itemDoc = MongoDatabase.Items.Find(x => x.ItemId == itemOid.Value).FirstOrDefault();
                 if (itemDoc != null)
                 {
                     if (info.ItemTitle == "Rental Item" && !String.IsNullOrWhiteSpace(itemDoc.Name)) { info.ItemTitle = itemDoc.Name; }

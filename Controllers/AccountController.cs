@@ -82,7 +82,7 @@ namespace UniShare.Controllers
                 try
                 {
                     restriction = AdminAccountabilityService.GetActiveBlockingRestriction(userId);
-                    var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                    var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                     if (user != null)
                     {
                         ViewBag.RestrictedStudentName = string.Join(" ", new[] { user.FirstName, user.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
@@ -102,7 +102,7 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(userIdString, out userId)) return;
             try
             {
-                var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
                 if (user != null)
                 {
                     session["UserStatus"] = user.Status;
@@ -134,8 +134,8 @@ namespace UniShare.Controllers
 
                 if (user != null)
                 {
-                    AdminAccountabilityService.IsUserRestricted(user.Id);
-                    user = MongoDatabase.Users.Find(x => x.Id == user.Id).FirstOrDefault();
+                    AdminAccountabilityService.IsUserRestricted(user.UserId);
+                    user = MongoDatabase.Users.Find(x => x.UserId == user.UserId).FirstOrDefault();
                 }
                 if (user == null || String.IsNullOrEmpty(user.PasswordHash) || !PasswordHasher.Verify(model.Password, user.PasswordHash))
                 {
@@ -149,7 +149,7 @@ namespace UniShare.Controllers
                     // Migrate legacy rejected student records to ACTIVE account status with REJECTED verificationStatus
                     // so they can sign in to view rejection notes on Verification/Status and re-upload via Verification/Apply.
                     MongoDatabase.Users.UpdateOne(
-                        x => x.Id == user.Id && x.Status == user.Status,
+                        x => x.UserId == user.UserId && x.Status == user.Status,
                         Builders<UserDocument>.Update.Set(x => x.Status, "ACTIVE").Set(x => x.VerificationStatus, "REJECTED").Set(x => x.UpdatedAt, DateTime.UtcNow));
                     user.Status = "ACTIVE";
                     user.VerificationStatus = "REJECTED";
@@ -157,10 +157,10 @@ namespace UniShare.Controllers
                 }
                 if (accountStatus == "DEACTIVATED" || accountStatus == "INACTIVE" || accountStatus == "DISABLED")
                     return RedirectToAction("Login", new { status = "deactivated" });
-                if (accountStatus == "SUSPENDED" || accountStatus == "BANNED" || AdminAccountabilityService.IsUserRestricted(user.Id))
+                if (accountStatus == "SUSPENDED" || accountStatus == "BANNED" || AdminAccountabilityService.IsUserRestricted(user.UserId))
                 {
-                    if (Session != null) Session["RestrictedUserId"] = user.Id.ToString();
-                    return RedirectToAction("Restricted", "Account", new { t = CreateRestrictedToken(user.Id) });
+                    if (Session != null) Session["RestrictedUserId"] = user.UserId.ToString();
+                    return RedirectToAction("Restricted", "Account", new { t = CreateRestrictedToken(user.UserId) });
                 }
                 if (accountStatus != "ACTIVE")
                 {
@@ -170,7 +170,7 @@ namespace UniShare.Controllers
                 Session["UserStatus"] = user.Status;
                 Session["VerificationStatus"] = user.VerificationStatus;
                 var role = (user.Role ?? "STUDENT").Trim().ToUpperInvariant();
-                var ticket = new FormsAuthenticationTicket(1, user.Id.ToString(), DateTime.Now,
+                var ticket = new FormsAuthenticationTicket(1, user.UserId.ToString(), DateTime.Now,
                     DateTime.Now.Add(model.RememberMe ? TimeSpan.FromDays(14) : TimeSpan.FromHours(8)), model.RememberMe, role);
                 Response.Cookies.Add(new HttpCookie(FormsAuthentication.FormsCookieName, FormsAuthentication.Encrypt(ticket))
                 { Path = FormsAuthentication.FormsCookiePath, HttpOnly = true, Secure = Request.IsSecureConnection, SameSite = SameSiteMode.Lax });
@@ -245,9 +245,9 @@ namespace UniShare.Controllers
                 regFormPath = SaveDocument(model.RegistrationFormDocument, userId, "reg-form");
                 MongoDatabase.Users.InsertOne(new UserDocument
                 {
-                    Id = userId, SchoolEmail = email,
-                    FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(), Birthdate = birthdate,
-                    Phone = phone, Section = section, StudentIdNumber = model.StudentIdNumber.Trim(),
+                    UserId = userId, SchoolEmail = email,
+                    FirstName = model.FirstName.Trim(), MiddleName = "", LastName = model.LastName.Trim(), Birthdate = birthdate,
+                    Phone = phone, ContactNumber = phone, Section = section, StudentIdNumber = model.StudentIdNumber.Trim(),
                     Program = model.Program.Trim(), YearLevel = model.YearLevel,
                     SchoolIdPhoto = schoolIdPath, RegistrationForm = regFormPath,
                     Role = "STUDENT", Status = "PENDING", PasswordHash = PasswordHasher.Hash(model.Password),
@@ -256,16 +256,17 @@ namespace UniShare.Controllers
                 userInserted = true;
                 MongoDatabase.Verifications.InsertOne(new VerificationApplicationDocument
                 {
-                    Id = ObjectId.GenerateNewId(), UserId = userId, SchoolEmail = email,
+                    VerificationApplicationId = ObjectId.GenerateNewId(), UserId = userId, SchoolEmail = email,
+                    FirstName = model.FirstName.Trim(), LastName = model.LastName.Trim(),
                     StudentIdNumber = model.StudentIdNumber.Trim(), Program = model.Program.Trim(), YearLevel = model.YearLevel,
                     SchoolIdPath = schoolIdPath, RegistrationFormPath = regFormPath, SubmittedDocument = schoolIdPath,
-                    Status = "PENDING", SubmittedAt = now
+                    Status = "PENDING", SubmittedAt = now, CreatedAt = now, UpdatedAt = now
                 });
                 return RedirectToAction("Pending");
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is IOException)
             {
-                if (userInserted) MongoDatabase.Users.DeleteOne(x => x.Id == userId);
+                if (userInserted) MongoDatabase.Users.DeleteOne(x => x.UserId == userId);
                 DeleteUpload(schoolIdPath);
                 DeleteUpload(regFormPath);
                 ModelState.AddModelError("", "Registration could not be saved. Check the database connection and try again.");
@@ -278,7 +279,7 @@ namespace UniShare.Controllers
         {
             try
             {
-                var user = MongoDatabase.Users.Find(x => x.Id == ObjectId.Parse(User.Identity.Name)).FirstOrDefault();
+                var user = MongoDatabase.Users.Find(x => x.UserId == ObjectId.Parse(User.Identity.Name)).FirstOrDefault();
                 if (user == null) return new HttpUnauthorizedResult();
 
                 var role = (user.Role ?? "STUDENT").Trim().ToUpperInvariant();
@@ -287,6 +288,7 @@ namespace UniShare.Controllers
                     var adminName = !string.IsNullOrWhiteSpace(user.Username) ? user.Username : "Administrator";
                     return Json(new
                     {
+                        userId                 = user.UserId.ToString(),
                         displayName            = adminName,
                         initials               = "A",
                         email                  = user.SchoolEmail,
@@ -307,8 +309,8 @@ namespace UniShare.Controllers
                     }, JsonRequestBehavior.AllowGet);
                 }
 
-                var verif = MongoDatabase.Verifications.Find(x => x.UserId == user.Id).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
-                var standing = AdminAccountabilityService.GetStudentStanding(user.Id);
+                var verif = MongoDatabase.Verifications.Find(x => x.UserId == user.UserId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
+                var standing = AdminAccountabilityService.GetStudentStanding(user.UserId);
                 var studentName = string.Join(" ", new[] { user.FirstName, user.MiddleName, user.LastName }.Where(x => !string.IsNullOrWhiteSpace(x))).Trim();
                 var sFn = (user.FirstName ?? "").Trim();
                 var sLn = (user.LastName ?? "").Trim();
@@ -328,6 +330,7 @@ namespace UniShare.Controllers
 
                 return Json(new
                 {
+                    userId                 = user.UserId.ToString(),
                     displayName            = string.IsNullOrWhiteSpace(studentName) ? "Student" : studentName,
                     initials               = studentInitials,
                     email                  = user.SchoolEmail,
@@ -375,7 +378,7 @@ namespace UniShare.Controllers
         {
             ObjectId userId;
             if (!ObjectId.TryParse(User.Identity.Name, out userId)) return new HttpUnauthorizedResult();
-            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
             if (user == null) return new HttpUnauthorizedResult();
 
             if (User.IsInRole("ADMIN"))
@@ -407,7 +410,7 @@ namespace UniShare.Controllers
             {
                 return isJson ? JsonError(401, "Your session has expired. Sign in again.") : (ActionResult)new HttpUnauthorizedResult();
             }
-            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
             if (user == null)
             {
                 return isJson ? JsonError(401, "Your session has expired. Sign in again.") : (ActionResult)new HttpUnauthorizedResult();
@@ -445,7 +448,7 @@ namespace UniShare.Controllers
                 .Set(x => x.PasswordHash, PasswordHasher.Hash(model.NewPassword))
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
 
-            MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+            MongoDatabase.Users.UpdateOne(x => x.UserId == userId, update);
 
             if (isJson)
             {
@@ -463,7 +466,7 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(User.Identity.Name, out userId))
                 return JsonError(401, "Your session has expired. Sign in again.");
 
-            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
             if (user == null)
                 return JsonError(401, "Your session has expired. Sign in again.");
 
@@ -494,7 +497,7 @@ namespace UniShare.Controllers
             var update = Builders<UserDocument>.Update
                 .Set(x => x.ProfilePhoto, fileName)
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
-            MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+            MongoDatabase.Users.UpdateOne(x => x.UserId == userId, update);
 
             DeleteProfilePhotoFile(previousPhoto);
 
@@ -513,7 +516,7 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(User.Identity.Name, out userId))
                 return JsonError(401, "Your session has expired. Sign in again.");
 
-            var user = MongoDatabase.Users.Find(x => x.Id == userId).FirstOrDefault();
+            var user = MongoDatabase.Users.Find(x => x.UserId == userId).FirstOrDefault();
             if (user == null)
                 return JsonError(401, "Your session has expired. Sign in again.");
 
@@ -521,7 +524,7 @@ namespace UniShare.Controllers
             var update = Builders<UserDocument>.Update
                 .Set(x => x.ProfilePhoto, (string)null)
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
-            MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+            MongoDatabase.Users.UpdateOne(x => x.UserId == userId, update);
 
             DeleteProfilePhotoFile(previousPhoto);
 
@@ -558,7 +561,7 @@ namespace UniShare.Controllers
                 .Set(x => x.ContactNumber, phone)
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
 
-            var result = MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+            var result = MongoDatabase.Users.UpdateOne(x => x.UserId == userId, update);
             if (result.MatchedCount == 0)
                 return JsonError(401, "Your session has expired. Sign in again.");
 
@@ -610,7 +613,7 @@ namespace UniShare.Controllers
                 .Set(x => x.Campus,    (model.Campus    ?? "").Trim())
                 .Set(x => x.Bio,       (model.Bio       ?? "").Trim())
                 .Set(x => x.UpdatedAt, DateTime.UtcNow);
-            var result = MongoDatabase.Users.UpdateOne(x => x.Id == userId, update);
+            var result = MongoDatabase.Users.UpdateOne(x => x.UserId == userId, update);
             if (result.MatchedCount == 0) return new HttpUnauthorizedResult();
             TempData["ProfileSaved"] = "Your owner profile has been updated.";
             return RedirectToAction("Settings");

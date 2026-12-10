@@ -16,16 +16,14 @@
         : "#" + (details.BookingId ?? "BKG").ToUpperInvariant();
 
     string proofUrl = null;
-    string txRef = null;
     try
     {
         ObjectId payOid;
         if (ObjectId.TryParse((details.TransactionId ?? "").Replace("PAY-", ""), out payOid))
         {
-            var payDoc = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("_id", payOid)).FirstOrDefault();
+            var payDoc = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("paymentId", payOid)).FirstOrDefault();
             if (payDoc != null)
             {
-                if (payDoc.Contains("transactionReference") && payDoc["transactionReference"].IsString) { txRef = payDoc["transactionReference"].AsString; }
                 foreach (var pk in new[] { "receiptUrl", "proofUrl", "paymentProofUrl", "screenshotUrl" })
                 {
                     if (payDoc.Contains(pk) && payDoc[pk].IsString && !String.IsNullOrWhiteSpace(payDoc[pk].AsString))
@@ -113,10 +111,6 @@
             </div>
             <div class="payment-method-box">
                 <span>Mode of payment: <strong>@details.Method</strong></span>
-                @if (!String.IsNullOrWhiteSpace(txRef))
-                {
-                    <span>Ref: <strong>@txRef</strong></span>
-                }
             </div>
         </div>
 

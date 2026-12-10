@@ -43,7 +43,7 @@
     {
         ObjectId disputeOid;
         BsonDocument disputeDoc = ObjectId.TryParse(details.Id, out disputeOid)
-            ? MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeOid)).FirstOrDefault()
+            ? MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("disputeId", disputeOid)).FirstOrDefault()
             : null;
 
         if (disputeDoc != null)
@@ -73,13 +73,13 @@
         BsonDocument bookingDoc = null;
         if (disputeDoc != null && disputeDoc.Contains("bookingId") && disputeDoc["bookingId"].IsObjectId)
         {
-            bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", disputeDoc["bookingId"].AsObjectId)).FirstOrDefault();
+            bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", disputeDoc["bookingId"].AsObjectId)).FirstOrDefault();
         }
         else if (!String.IsNullOrWhiteSpace(details.BookingId))
         {
             ObjectId bkOid;
             bookingDoc = ObjectId.TryParse(details.BookingId, out bkOid)
-                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bkOid)).FirstOrDefault()
+                ? MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bkOid)).FirstOrDefault()
                 : MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("requestId", details.BookingId)).FirstOrDefault();
         }
 
@@ -135,7 +135,7 @@
 
             if (bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
             {
-                var itemDoc = MongoDatabase.Items.Find(x => x.Id == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
+                var itemDoc = MongoDatabase.Items.Find(x => x.ItemId == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
                 if (itemDoc != null)
                 {
                     if (!String.IsNullOrWhiteSpace(itemDoc.Condition)) { conditionBefore = itemDoc.Condition; }

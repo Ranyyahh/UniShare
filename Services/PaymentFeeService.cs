@@ -30,7 +30,7 @@ namespace UniShare.Services
             EnsureIndexes();
             ObjectId id;
             if (!ObjectId.TryParse(bookingId, out id)) return false;
-            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) &
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id) &
                 Builders<BsonDocument>.Filter.Eq("borrowerId", borrowerId)).FirstOrDefault();
             if (booking == null || ClosedBookingStatuses.Contains(Status(booking))) return false;
             var now = DateTime.UtcNow;
@@ -38,9 +38,10 @@ namespace UniShare.Services
             if (amount <= 0) return false;
             var filter = Builders<BsonDocument>.Filter.Eq("bookingId", id) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "UNPAID", "PENDING" });
-            var update = Builders<BsonDocument>.Update.Set("bookingId", id).Set("payerId", borrowerId)
+            var update = Builders<BsonDocument>.Update.SetOnInsert("paymentId", ObjectId.GenerateNewId())
+                .Set("bookingId", id).Set("payerId", borrowerId)
                 .Set("ownerId", booking.GetValue("ownerId", BsonNull.Value)).Set("amount", amount)
-                .Set("paymentMethod", "CASH").Unset("transactionReference")
+                .Set("paymentMethod", "CASH")
                 .Set("status", "UNPAID").Set("updatedAt", now).SetOnInsert("createdAt", now);
             UpdateResult saved;
             try { saved = MongoDatabase.Payments.UpdateOne(filter, update, new UpdateOptions { IsUpsert = true }); }
@@ -60,7 +61,7 @@ namespace UniShare.Services
             EnsureIndexes();
             ObjectId id;
             if (!ObjectId.TryParse(bookingId, out id)) return false;
-            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId)).FirstOrDefault();
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId)).FirstOrDefault();
             if (booking == null || ClosedBookingStatuses.Contains(Status(booking))) return false;
             var borrowerId = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
             var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
@@ -74,7 +75,7 @@ namespace UniShare.Services
                 var fee = Number(booking, "estimatedFee", Number(booking, "rentalFee", Number(booking, "totalFee", 0d)));
                 var doc = new BsonDocument
                 {
-                    { "_id", ObjectId.GenerateNewId() },
+                    { "paymentId", ObjectId.GenerateNewId() },
                     { "bookingId", id },
                     { "payerId", payerOid.Value },
                     { "ownerId", ownerId },
@@ -98,7 +99,7 @@ namespace UniShare.Services
                 var method = payment.GetValue("paymentMethod", "CASH").ToString();
                 if (!String.IsNullOrWhiteSpace(method) && !String.Equals(method, "CASH", StringComparison.OrdinalIgnoreCase)) return false;
                 changed = MongoDatabase.Payments.UpdateOne(
-                    Builders<BsonDocument>.Filter.Eq("_id", payment["_id"]) &
+                    Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]) &
                     Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) &
                     Builders<BsonDocument>.Filter.Nin("status", new[] { "PAID", "VOIDED", "REFUNDED", "DISPUTED" }),
                     Builders<BsonDocument>.Update
@@ -132,7 +133,7 @@ namespace UniShare.Services
         public static bool HasConfirmedPayment(BsonDocument booking)
         {
             if (booking == null) return false;
-            var bookingId = ReadObjectId(booking.GetValue("bookingId", booking.GetValue("_id", BsonNull.Value)));
+            var bookingId = ReadObjectId(booking.GetValue("bookingId", BsonNull.Value));
             var ownerId = booking.GetValue("ownerId", BsonNull.Value);
             var borrowerId = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
             if (!bookingId.HasValue || !ReadObjectId(ownerId).HasValue || !ReadObjectId(borrowerId).HasValue) return false;
@@ -170,7 +171,7 @@ namespace UniShare.Services
             {
                 AdminAccountabilityService.LogActivity(adminId, "PAYMENT_REFUNDED", "PAYMENT", id, new BsonDocument { { "reason", reason.Trim() } });
                 var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
-                var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id)).FirstOrDefault();
+                var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
                 var itemName = ResolveBookingItemName(booking);
                 var payerId = payment == null ? null : ReadObjectId(payment.GetValue("payerId", BsonNull.Value));
                 var ownerId = payment == null ? null : ReadObjectId(payment.GetValue("ownerId", BsonNull.Value));
@@ -201,7 +202,7 @@ namespace UniShare.Services
             EnsureIndexes();
             ObjectId id;
             if (!ObjectId.TryParse(bookingId, out id) || finalAmount < 0m || finalAmount > 100000m || (notes ?? "").Length > 1000) return false;
-            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id)).FirstOrDefault();
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
             if (booking == null) return false;
             var ownerValue = booking.GetValue("ownerId", BsonNull.Value);
             if (!isAdmin && (!ownerValue.IsObjectId || ownerValue.AsObjectId != actorId)) return false;
@@ -219,7 +220,7 @@ namespace UniShare.Services
         public static void AssessLateFee(BsonDocument booking, DateTime returnedAt)
         {
             EnsureIndexes();
-            var idValue = booking.GetValue("_id", BsonNull.Value);
+            var idValue = booking.GetValue("bookingId", BsonNull.Value);
             if (!idValue.IsObjectId) return;
             var bookingId = idValue.AsObjectId;
             var scheduledStart = Date(booking, "handoverAt", Date(booking, "startDate", DateTime.UtcNow));
@@ -227,7 +228,7 @@ namespace UniShare.Services
             var durationHours = rawDuration == -3 ? -3 : Math.Max(1, rawDuration);
             var graceSeconds = RentalPricing.DefaultGraceSeconds;
             var itemValue = booking.GetValue("itemId", BsonNull.Value);
-            var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault() : null;
+            var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemValue.AsObjectId).FirstOrDefault() : null;
             var hourlyRate = RentalPricing.GetHourlyRate(item == null ? null : item.RentalDetails);
             var assessment = RentalPricing.CalculateLateFee(hourlyRate, scheduledStart, durationHours, graceSeconds, returnedAt);
             var now = DateTime.UtcNow;
@@ -242,7 +243,7 @@ namespace UniShare.Services
 
         private static BsonDocument GetBooking(ObjectId id, ObjectId participantId)
         {
-            return MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", id) &
+            return MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id) &
                 (Builders<BsonDocument>.Filter.Eq("ownerId", participantId) | Builders<BsonDocument>.Filter.Eq("borrowerId", participantId))).FirstOrDefault();
         }
         private static string ResolveBookingItemName(BsonDocument booking)
@@ -251,7 +252,7 @@ namespace UniShare.Services
             var itemValue = booking.GetValue("itemId", BsonNull.Value);
             if (itemValue.IsObjectId)
             {
-                var item = MongoDatabase.Items.Find(x => x.Id == itemValue.AsObjectId).FirstOrDefault();
+                var item = MongoDatabase.Items.Find(x => x.ItemId == itemValue.AsObjectId).FirstOrDefault();
                 if (item != null && !String.IsNullOrWhiteSpace(item.Name)) return item.Name;
             }
             var fallback = booking.GetValue("itemName", "your rental").ToString();
@@ -278,7 +279,7 @@ namespace UniShare.Services
             BsonValue expected = booking.GetValue("estimatedFee", booking.GetValue("rentalFee", booking.GetValue("totalFee", BsonNull.Value)));
             if (!expected.IsNumeric && bookingId.HasValue)
             {
-                var original = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingId.Value)).FirstOrDefault();
+                var original = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault();
                 if (original != null) expected = original.GetValue("estimatedFee", original.GetValue("rentalFee", original.GetValue("totalFee", BsonNull.Value)));
             }
             var actual = payment.GetValue("amount", BsonNull.Value);

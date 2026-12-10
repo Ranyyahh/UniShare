@@ -76,7 +76,7 @@
         {
             ObjectId incOid;
             BsonDocument incDoc = ObjectId.TryParse(item.Id, out incOid)
-                ? MongoDatabase.NoShowIncidents.Find(Builders<BsonDocument>.Filter.Eq("_id", incOid)).FirstOrDefault()
+                ? MongoDatabase.NoShowIncidents.Find(Builders<BsonDocument>.Filter.Eq("noShowIncidentId", incOid)).FirstOrDefault()
                 : null;
 
             ObjectId? bookingOid = null;
@@ -99,7 +99,7 @@
             BsonDocument bookingDoc = null;
             if (bookingOid.HasValue)
             {
-                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", bookingOid.Value)).FirstOrDefault();
+                bookingDoc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid.Value)).FirstOrDefault();
             }
             else if (!String.IsNullOrWhiteSpace(item.RequestId))
             {
@@ -150,7 +150,7 @@
 
                 if (bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
                 {
-                    var itemDoc = MongoDatabase.Items.Find(x => x.Id == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
+                    var itemDoc = MongoDatabase.Items.Find(x => x.ItemId == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
                     if (itemDoc != null)
                     {
                         if (meta.ItemTitle == "Rental Item" && !String.IsNullOrWhiteSpace(itemDoc.Name)) { meta.ItemTitle = itemDoc.Name; }
@@ -178,7 +178,7 @@
                 {
                     if (meta.SubjectName == "Student")
                     {
-                        var subjUser = MongoDatabase.Users.Find(x => x.Id == subjectOid.Value).FirstOrDefault();
+                        var subjUser = MongoDatabase.Users.Find(x => x.UserId == subjectOid.Value).FirstOrDefault();
                         if (subjUser != null)
                         {
                             var full = String.Join(" ", new[] { subjUser.FirstName, subjUser.LastName }.Where(s => !String.IsNullOrWhiteSpace(s))).Trim();
@@ -191,7 +191,7 @@
                     var pastConfirmed = (int)MongoDatabase.NoShowIncidents.CountDocuments(
                         Builders<BsonDocument>.Filter.Eq("subjectUserId", subjectOid.Value) &
                         Builders<BsonDocument>.Filter.Eq("status", "CONFIRMED") &
-                        Builders<BsonDocument>.Filter.Ne("_id", incOid));
+                        Builders<BsonDocument>.Filter.Ne("noShowIncidentId", incOid));
 
                     var restrictions = MongoDatabase.AccountRestrictions.Find(Builders<BsonDocument>.Filter.Eq("userId", subjectOid.Value))
                         .SortByDescending(x => x["createdAt"]).Limit(6).ToList();

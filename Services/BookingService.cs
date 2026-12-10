@@ -30,11 +30,11 @@ namespace UniShare.Services
 
             if (AdminAccountabilityService.IsUserRestricted(renterId))
                 throw new BookingException("Your account currently has an active restriction and cannot submit rental requests.");
-            var renter = MongoDatabase.Users.Find(x => x.Id == renterId).FirstOrDefault();
+            var renter = MongoDatabase.Users.Find(x => x.UserId == renterId).FirstOrDefault();
             if (renter == null || !string.Equals((renter.Status ?? "").Trim(), "ACTIVE", StringComparison.OrdinalIgnoreCase))
                 throw new BookingException("Your account is not active and cannot submit rental requests.");
 
-            var rawItem = MongoDatabase.Items.Find(x => x.Id == parsedItemId).FirstOrDefault();
+            var rawItem = MongoDatabase.Items.Find(x => x.ItemId == parsedItemId).FirstOrDefault();
             if (rawItem != null && rawItem.OwnerId == renterId)
                 throw new BookingException("You cannot rent or request your own listing.");
             if (rawItem != null && !MarketplaceService.IsOwnerActive(rawItem.OwnerId))
@@ -55,25 +55,36 @@ namespace UniShare.Services
             if (rate <= 0) throw new BookingException("The owner has not configured a valid rental rate.");
             EnsureLockIndex();
             var lockToken = ObjectId.GenerateNewId();
-            AcquireItemLock(item.Id, lockToken);
+            AcquireItemLock(item.ItemId, lockToken);
             try
             {
-            var conflictEnd = GetConflictingBookingEndTime(item.Id, start, end);
+            var conflictEnd = GetConflictingBookingEndTime(item.ItemId, start, end);
             if (conflictEnd.HasValue)
             {
                 var afterText = conflictEnd.Value.ToLocalTime().ToString("MMM d, h:mm tt", CultureInfo.InvariantCulture);
                 throw new BookingException("This item is already booked during your selected schedule. Available after " + afterText + ".");
             }
             var now = DateTime.UtcNow;
+            var bookingId = ObjectId.GenerateNewId();
+            var fee = RentalPricing.CalculateRentalFee(rate, durationHours);
+            var pricePerDay = item.RentalDetails != null ? item.RentalDetails.PricePerDay : 0d;
+            var pickupLocation = new BsonDocument
+            {
+                { "campus", item.Location != null ? (item.Location.Campus ?? "") : "" },
+                { "building", item.Location != null ? (item.Location.Building ?? "") : "" },
+                { "room", item.Location != null && !string.IsNullOrWhiteSpace(item.Location.Room) ? (BsonValue)item.Location.Room : BsonNull.Value }
+            };
             var doc = new BsonDocument {
-                { "_id", ObjectId.GenerateNewId() }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
-                { "itemId", item.Id }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
+                { "bookingId", bookingId }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
+                { "itemId", item.ItemId }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
                 { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours == -3 ? "3 mins" : durationHours + " hours" },
-                { "estimatedFee", RentalPricing.CalculateRentalFee(rate, durationHours) }, { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 0 }, { "lateGraceSeconds", RentalPricing.DefaultGraceSeconds },
-                { "createdAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
+                { "quantity", 1 }, { "pricePerDay", pricePerDay }, { "totalAmount", fee }, { "estimatedFee", fee },
+                { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 0 }, { "lateGraceSeconds", RentalPricing.DefaultGraceSeconds },
+                { "pickupLocation", pickupLocation }, { "purpose", (notes ?? "").Trim() },
+                { "createdAt", now }, { "updatedAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }
             };
             var payment = new BsonDocument {
-                { "_id", ObjectId.GenerateNewId() }, { "bookingId", doc["_id"] }, { "payerId", renterId },
+                { "paymentId", ObjectId.GenerateNewId() }, { "bookingId", bookingId }, { "payerId", renterId },
                 { "ownerId", item.OwnerId }, { "amount", doc["estimatedFee"] }, { "paymentMethod", "CASH" },
                 { "status", "UNPAID" }, { "createdAt", now }, { "updatedAt", now }
             };
@@ -84,7 +95,7 @@ namespace UniShare.Services
             try { MongoDatabase.Payments.InsertOne(payment); }
             catch
             {
-                try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", doc["_id"])); }
+                try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)); }
                 catch { /* Preserve the original write failure; no booking was created. */ }
                 throw;
             }
@@ -93,12 +104,12 @@ namespace UniShare.Services
             catch (MongoException ex)
             {
                 BsonDocument persisted = null;
-                try { persisted = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"])).FirstOrDefault(); }
+                try { persisted = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault(); }
                 catch { /* Keep the payment row if the booking write outcome is unknown. */ }
                 if (persisted != null) return persisted;
                 if (ex is MongoWriteException || ex is MongoCommandException)
                 {
-                    try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", doc["_id"])); }
+                    try { MongoDatabase.Payments.DeleteOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)); }
                     catch { /* A payment without a booking is safer than a booking without its payment. */ }
                 }
                 throw;
@@ -107,11 +118,11 @@ namespace UniShare.Services
                 renterId,
                 "BOOKING_SUBMITTED",
                 "BOOKING",
-                doc["_id"].AsObjectId,
+                bookingId,
                 new BsonDocument
                 {
                     { "requestId", doc["requestId"] },
-                    { "itemId", item.Id },
+                    { "itemId", item.ItemId },
                     { "itemName", item.Name ?? "" },
                     { "ownerId", item.OwnerId },
                     { "durationHours", durationHours },
@@ -121,7 +132,7 @@ namespace UniShare.Services
             }
             finally
             {
-                try { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", item.Id) & Builders<BsonDocument>.Filter.Eq("token", lockToken)); }
+                try { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("itemId", item.ItemId) & Builders<BsonDocument>.Filter.Eq("token", lockToken)); }
                 catch (MongoException) { /* The lock has a TTL; cleanup failure must not mask the saved booking/payment pair. */ }
             }
         }
@@ -131,7 +142,7 @@ namespace UniShare.Services
             var now = DateTime.UtcNow;
             var expiredFilter = Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" }) &
                 (Builders<BsonDocument>.Filter.Lte("expiresAt", now) | Builders<BsonDocument>.Filter.Lte("createdAt", now.AddHours(-24)));
-            var expiredIds = MongoDatabase.Bookings.Find(expiredFilter).Project(x => x["_id"]).ToList();
+            var expiredIds = MongoDatabase.Bookings.Find(expiredFilter).Project(x => x["bookingId"]).ToList();
             if (expiredIds.Count == 0) return;
             MongoDatabase.Bookings.UpdateMany(expiredFilter,
                 Builders<BsonDocument>.Update.Set("status", "EXPIRED").Set("expiredAt", now).Set("updatedAt", now));
@@ -144,7 +155,7 @@ namespace UniShare.Services
             if (!PermittedDurationHours.Contains(durationHours)) throw new BookingException("Choose one of the available rental durations.");
             ExpirePending();
             var bookings = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("itemId", itemId)).ToList();
-            var item = MongoDatabase.Items.Find(x => x.Id == itemId).FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.ItemId == itemId).FirstOrDefault();
             var ownerActive = item != null && MarketplaceService.IsOwnerActive(item.OwnerId);
             var unavailable = new List<string>();
             foreach (var slot in GetHandoverSlots(item))
@@ -165,7 +176,7 @@ namespace UniShare.Services
 
         public static List<string> GetHandoverSlots(ObjectId itemId)
         {
-            var item = MongoDatabase.Items.Find(x => x.Id == itemId).FirstOrDefault();
+            var item = MongoDatabase.Items.Find(x => x.ItemId == itemId).FirstOrDefault();
             return GetHandoverSlots(item);
         }
 
@@ -201,7 +212,7 @@ namespace UniShare.Services
         {
             ExpirePending();
             var idFilter = ObjectId.TryParse(id, out var oid)
-                ? Builders<BsonDocument>.Filter.Eq("_id", oid)
+                ? Builders<BsonDocument>.Filter.Eq("bookingId", oid)
                 : Builders<BsonDocument>.Filter.Eq("requestId", id);
             return MongoDatabase.Bookings.Find(idFilter &
                 (Builders<BsonDocument>.Filter.Eq("borrowerId", userId) | Builders<BsonDocument>.Filter.Eq("ownerId", userId))).FirstOrDefault();
@@ -213,7 +224,7 @@ namespace UniShare.Services
             var lockId = ObjectId.GenerateNewId();
             var now = DateTime.UtcNow;
             BsonDocument booking = null;
-            var ownerFilter = Builders<BsonDocument>.Filter.Eq("_id", bookingId) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" });
+            var ownerFilter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" });
             booking = MongoDatabase.Bookings.Find(ownerFilter).FirstOrDefault();
             if (booking == null) return false;
             var borrowerId = booking.GetValue("borrowerId", BsonNull.Value);
@@ -223,7 +234,7 @@ namespace UniShare.Services
             if (IsExpired(booking, now)) { ExpirePending(); return false; }
             var itemId = booking.GetValue("itemId", BsonNull.Value);
             if (!itemId.IsObjectId) return false;
-            var ownedItem = MongoDatabase.Items.Find(x => x.Id == itemId.AsObjectId && x.OwnerId == ownerId).FirstOrDefault();
+            var ownedItem = MongoDatabase.Items.Find(x => x.ItemId == itemId.AsObjectId && x.OwnerId == ownerId).FirstOrDefault();
             if (ownedItem == null) return false;
             try { AcquireItemLock(itemId.AsObjectId, lockId); }
             catch (BookingException) { return false; }
@@ -266,12 +277,12 @@ namespace UniShare.Services
                         new BsonDocument { { "reason", (reason ?? "").Trim() }, { "notes", (notes ?? "").Trim() } });
                 return changed;
             }
-            finally { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", itemId) & Builders<BsonDocument>.Filter.Eq("token", lockId)); }
+            finally { MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("itemId", itemId) & Builders<BsonDocument>.Filter.Eq("token", lockId)); }
         }
 
         public static bool Cancel(ObjectId bookingId, ObjectId renterId)
         {
-            var filter = Builders<BsonDocument>.Filter.Eq("_id", bookingId) & Builders<BsonDocument>.Filter.Eq("borrowerId", renterId) &
+            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) & Builders<BsonDocument>.Filter.Eq("borrowerId", renterId) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "PENDING", "REQUESTED" });
             var now = DateTime.UtcNow;
             var cancelled = MongoDatabase.Bookings.UpdateOne(filter, Builders<BsonDocument>.Update.Set("status", "CANCELLED").Set("cancelledAt", now).Set("updatedAt", now)).ModifiedCount == 1;
@@ -287,7 +298,7 @@ namespace UniShare.Services
         public static bool CancelAcceptedByOwner(ObjectId bookingId, ObjectId ownerId)
         {
             var now = DateTime.UtcNow;
-            var filter = Builders<BsonDocument>.Filter.Eq("_id", bookingId) &
+            var filter = Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
                 Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) &
                 Builders<BsonDocument>.Filter.In("status", new[] { "ACCEPTED", "APPROVED" }) &
                 Builders<BsonDocument>.Filter.Ne("ownerHandoverConfirmed", true) &
@@ -372,7 +383,7 @@ namespace UniShare.Services
         {
             var f = (Builders<BsonDocument>.Filter.Eq("itemId", itemId) | Builders<BsonDocument>.Filter.Eq("itemId", itemId.ToString())) &
                     Builders<BsonDocument>.Filter.In("status", AcceptedStatuses);
-            if (except.HasValue) f &= Builders<BsonDocument>.Filter.Ne("_id", except.Value);
+            if (except.HasValue) f &= Builders<BsonDocument>.Filter.Ne("bookingId", except.Value);
             var conflicts = MongoDatabase.Bookings.Find(f).ToList()
                 .Where(x => Overlaps(x, start, end))
                 .Select(x =>
@@ -450,15 +461,14 @@ namespace UniShare.Services
         private static int Number(BsonDocument d, string key, int fallback) { var v = d.GetValue(key, BsonNull.Value); return v.IsNumeric ? v.ToInt32() : fallback; }
         private static void EnsureLockIndex()
         {
-            // MongoDB creates a unique _id index automatically; explicitly setting unique on it
-            // is rejected by some server versions.
             MongoDatabase.BookingLocks.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("expiresAt"), new CreateIndexOptions { ExpireAfter = TimeSpan.Zero }));
+            MongoDatabase.BookingLocks.Indexes.CreateOne(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("itemId"), new CreateIndexOptions { Unique = true, Name = "itemId_unique" }));
         }
         private static void AcquireItemLock(ObjectId itemId, ObjectId token)
         {
             var now = DateTime.UtcNow;
-            MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("_id", itemId) & Builders<BsonDocument>.Filter.Lte("expiresAt", now));
-            try { MongoDatabase.BookingLocks.InsertOne(new BsonDocument { { "_id", itemId }, { "token", token }, { "expiresAt", now.AddSeconds(30) } }); }
+            MongoDatabase.BookingLocks.DeleteOne(Builders<BsonDocument>.Filter.Eq("itemId", itemId) & Builders<BsonDocument>.Filter.Lte("expiresAt", now));
+            try { MongoDatabase.BookingLocks.InsertOne(new BsonDocument { { "bookingLockId", ObjectId.GenerateNewId() }, { "itemId", itemId }, { "token", token }, { "expiresAt", now.AddSeconds(30) } }); }
             catch (MongoWriteException) { throw new BookingException("Another request is updating this item schedule. Please try again."); }
         }
     }

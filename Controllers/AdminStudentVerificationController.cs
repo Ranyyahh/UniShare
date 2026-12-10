@@ -85,7 +85,7 @@ namespace UniShare.Controllers
                 var students = MongoDatabase.Users.Find(x => x.Role == "STUDENT").ToList();
                 if (students.Count == 0) return;
 
-                var studentIds = students.Select(s => s.Id).ToList();
+                var studentIds = students.Select(s => s.UserId).ToList();
                 var existingApps = MongoDatabase.Verifications.Find(x => studentIds.Contains(x.UserId)).ToList();
                 var appByUserId = existingApps
                     .GroupBy(x => x.UserId)
@@ -100,15 +100,17 @@ namespace UniShare.Controllers
                     if (!new[] { "PENDING", "APPROVED", "REJECTED" }.Contains(rawStatus)) rawStatus = "PENDING";
 
                     VerificationApplicationDocument app;
-                    if (!appByUserId.TryGetValue(student.Id, out app))
+                    if (!appByUserId.TryGetValue(student.UserId, out app))
                     {
                         var submitted = student.CreatedAt != default(DateTime) ? student.CreatedAt : now;
                         toInsert.Add(new VerificationApplicationDocument
                         {
-                            Id = ObjectId.GenerateNewId(),
-                            UserId = student.Id,
+                            VerificationApplicationId = ObjectId.GenerateNewId(),
+                            UserId = student.UserId,
                             SchoolEmail = student.SchoolEmail,
                             StudentIdNumber = student.StudentIdNumber,
+                            FirstName = student.FirstName,
+                            LastName = student.LastName,
                             Program = student.Program,
                             YearLevel = student.YearLevel,
                             SchoolIdPath = student.SchoolIdPhoto,
@@ -118,6 +120,7 @@ namespace UniShare.Controllers
                             Status = rawStatus,
                             SubmittedAt = submitted,
                             CreatedAt = submitted,
+                            UpdatedAt = submitted,
                             ReviewedAt = (rawStatus == "APPROVED" || rawStatus == "REJECTED") ? (student.UpdatedAt != default(DateTime) ? (DateTime?)student.UpdatedAt : submitted) : null
                         });
                     }
@@ -126,7 +129,7 @@ namespace UniShare.Controllers
                         if (!string.Equals(app.Status, rawStatus, StringComparison.OrdinalIgnoreCase))
                         {
                             MongoDatabase.Verifications.UpdateOne(
-                                x => x.Id == app.Id,
+                                x => x.VerificationApplicationId == app.VerificationApplicationId,
                                 Builders<VerificationApplicationDocument>.Update.Set(x => x.Status, rawStatus));
                         }
                     }
@@ -151,10 +154,10 @@ namespace UniShare.Controllers
                 new BsonDocument("$sort", new BsonDocument("_sortDate", -1)),
                 new BsonDocument("$group", new BsonDocument { { "_id", "$userId" }, { "application", new BsonDocument("$first", "$$ROOT") } }),
                 new BsonDocument("$replaceRoot", new BsonDocument("newRoot", "$application")),
-                new BsonDocument("$lookup", new BsonDocument { { "from", "users" }, { "localField", "userId" }, { "foreignField", "_id" }, { "as", "student" } }),
+                new BsonDocument("$lookup", new BsonDocument { { "from", "users" }, { "localField", "userId" }, { "foreignField", "userId" }, { "as", "student" } }),
                 new BsonDocument("$unwind", "$student"),
                 new BsonDocument("$match", new BsonDocument("student.role", "STUDENT")),
-                new BsonDocument("$sort", new BsonDocument { { "_sortDate", -1 }, { "_id", 1 } })
+                new BsonDocument("$sort", new BsonDocument { { "_sortDate", -1 }, { "verificationApplicationId", 1 } })
             };
             if (status != "ALL") stages.Add(new BsonDocument("$match", new BsonDocument("status", status)));
             if (!string.IsNullOrWhiteSpace(search))
@@ -201,23 +204,25 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(User.Identity.Name, out adminId)) return new HttpUnauthorizedResult();
             try
             {
-                var application = MongoDatabase.Verifications.Find(x => x.Id == parsedId).FirstOrDefault();
+                var application = MongoDatabase.Verifications.Find(x => x.VerificationApplicationId == parsedId).FirstOrDefault();
                 if (application == null)
                 {
                     application = MongoDatabase.Verifications.Find(x => x.UserId == parsedId).SortByDescending(x => x.SubmittedAt).FirstOrDefault();
                 }
                 if (application == null)
                 {
-                    var studentUser = MongoDatabase.Users.Find(x => x.Id == parsedId && x.Role == "STUDENT").FirstOrDefault();
+                    var studentUser = MongoDatabase.Users.Find(x => x.UserId == parsedId && x.Role == "STUDENT").FirstOrDefault();
                     if (studentUser != null)
                     {
                         var createTime = studentUser.CreatedAt != default(DateTime) ? studentUser.CreatedAt : DateTime.UtcNow;
                         application = new VerificationApplicationDocument
                         {
-                            Id = ObjectId.GenerateNewId(),
-                            UserId = studentUser.Id,
+                            VerificationApplicationId = ObjectId.GenerateNewId(),
+                            UserId = studentUser.UserId,
                             SchoolEmail = studentUser.SchoolEmail,
                             StudentIdNumber = studentUser.StudentIdNumber,
+                            FirstName = studentUser.FirstName,
+                            LastName = studentUser.LastName,
                             Program = studentUser.Program,
                             YearLevel = studentUser.YearLevel,
                             SchoolIdPath = studentUser.SchoolIdPhoto,
@@ -226,48 +231,52 @@ namespace UniShare.Controllers
                             SubmittedDocument = studentUser.SubmittedDocument ?? studentUser.SchoolIdPhoto ?? studentUser.RegistrationForm,
                             Status = "PENDING",
                             SubmittedAt = createTime,
-                            CreatedAt = createTime
+                            CreatedAt = createTime,
+                            UpdatedAt = createTime
                         };
                         MongoDatabase.Verifications.InsertOne(application);
                     }
                 }
                 if (application == null) return HttpNotFound();
 
-                var student = MongoDatabase.Users.Find(x => x.Id == application.UserId && x.Role == "STUDENT").FirstOrDefault();
+                var student = MongoDatabase.Users.Find(x => x.UserId == application.UserId && x.Role == "STUDENT").FirstOrDefault();
                 if (student == null) return HttpNotFound("Student account not found.");
 
                 var now = DateTime.UtcNow;
                 var update = Builders<VerificationApplicationDocument>.Update.Set(x => x.Status, decision)
-                    .Set(x => x.ReviewNotes, notes).Set(x => x.ReviewedAt, now).Set(x => x.ReviewedBy, adminId);
+                    .Set(x => x.ReviewNotes, notes).Set(x => x.Remarks, notes).Set(x => x.ReviewedAt, now).Set(x => x.ReviewedBy, adminId).Set(x => x.UpdatedAt, now);
                 var result = MongoDatabase.Verifications.UpdateOne(
-                    x => x.Id == application.Id && x.UserId == application.UserId && x.Status == "PENDING", update);
+                    x => x.VerificationApplicationId == application.VerificationApplicationId && x.UserId == application.UserId && x.Status == "PENDING", update);
                 if (result.ModifiedCount != 1)
                     return new HttpStatusCodeResult(409, "This application is no longer pending review.");
 
                 var currentAccountStatus = (student.Status ?? "").Trim().ToUpperInvariant();
                 var preserveRestriction = currentAccountStatus == "SUSPENDED" || currentAccountStatus == "BANNED";
                 var nextAccountStatus = preserveRestriction ? currentAccountStatus : "ACTIVE";
-                var userResult = MongoDatabase.Users.UpdateOne(x => x.Id == application.UserId && x.Role == "STUDENT",
+                var userResult = MongoDatabase.Users.UpdateOne(x => x.UserId == application.UserId && x.Role == "STUDENT",
                     Builders<UserDocument>.Update.Set(x => x.VerificationStatus, decision)
                         .Set(x => x.Status, nextAccountStatus)
                         .Set(x => x.UpdatedAt, now));
                 if (userResult.MatchedCount != 1)
                 {
                     MongoDatabase.Verifications.UpdateOne(
-                        x => x.Id == application.Id && x.UserId == application.UserId && x.Status == decision && x.ReviewedBy == adminId,
+                        x => x.VerificationApplicationId == application.VerificationApplicationId && x.UserId == application.UserId && x.Status == decision && x.ReviewedBy == adminId,
                         Builders<VerificationApplicationDocument>.Update.Set(x => x.Status, "PENDING")
-                            .Unset(x => x.ReviewNotes).Unset(x => x.ReviewedAt).Unset(x => x.ReviewedBy));
+                            .Unset(x => x.ReviewNotes).Unset(x => x.Remarks).Unset(x => x.ReviewedAt).Unset(x => x.ReviewedBy));
                     return new HttpStatusCodeResult(409, "The student account changed while the decision was being saved. Reload and try again.");
                 }
 
                 try
                 {
+                    string ipAddress = null;
+                    try { ipAddress = Request?.UserHostAddress; } catch { }
                     MongoDatabase.AuditLogs.InsertOne(new AuditLogDocument
                     {
-                        Id = ObjectId.GenerateNewId(), UserId = adminId,
+                        AuditLogId = ObjectId.GenerateNewId(), UserId = adminId,
                         Action = decision == "APPROVED" ? "APPROVE_STUDENT" : "REJECT_STUDENT",
                         EntityType = "USER", EntityId = application.UserId,
-                        Details = new BsonDocument { { "verificationId", application.Id }, { "status", decision }, { "notes", notes ?? "" } },
+                        Details = new BsonDocument { { "verificationApplicationId", application.VerificationApplicationId }, { "status", decision }, { "notes", notes ?? "" } },
+                        IpAddress = ipAddress,
                         CreatedAt = now
                     });
                 }
@@ -294,7 +303,7 @@ namespace UniShare.Controllers
                         "/Verification/Status");
                 }
 
-                return Json(new { success = true, id = application.Id.ToString(), status = decision, message = decision == "APPROVED" ? "Student account approved." : "Application rejected." });
+                return Json(new { success = true, id = application.VerificationApplicationId.ToString(), verificationApplicationId = application.VerificationApplicationId.ToString(), status = decision, message = decision == "APPROVED" ? "Student account approved." : "Application rejected." });
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException || ex is FormatException)
             {
@@ -311,9 +320,10 @@ namespace UniShare.Controllers
             var registrationFile = !string.IsNullOrWhiteSpace(app.RegistrationFormPath) ? app.RegistrationFormPath : (app.SubmittedDocument ?? user.RegistrationForm ?? user.SubmittedDocument);
             var idFile = !string.IsNullOrWhiteSpace(app.SchoolIdPath) ? app.SchoolIdPath : (user.SchoolIdPhoto ?? app.SubmittedDocument ?? user.SubmittedDocument);
             var photoFile = !string.IsNullOrWhiteSpace(app.OneByOnePhotoPath) ? app.OneByOnePhotoPath : user.OneByOnePhoto;
+            var appId = app.VerificationApplicationId.ToString();
             return new
             {
-                id = app.Id.ToString(), userId = user.Id.ToString(), studentId = app.StudentIdNumber ?? user.StudentIdNumber ?? "",
+                id = appId, verificationApplicationId = appId, userId = user.UserId.ToString(), studentId = app.StudentIdNumber ?? user.StudentIdNumber ?? "",
                 name = string.IsNullOrWhiteSpace(name) ? "Student" : name,
                 initials = Initials(name), program = app.Program ?? user.Program ?? "", yearLevel = app.YearLevel ?? user.YearLevel ?? "",
                 campus = user.Campus ?? "", section = user.Section ?? "", email = app.SchoolEmail ?? user.SchoolEmail ?? "",
@@ -323,9 +333,9 @@ namespace UniShare.Controllers
                 reviewNotes = app.ReviewNotes ?? app.Remarks ?? "",
                 documents = new
                 {
-                    id = DocumentInfo(idFile, app.Id.ToString(), "id"),
-                    photo = DocumentInfo(photoFile, app.Id.ToString(), "photo"),
-                    form = DocumentInfo(registrationFile, app.Id.ToString(), "form")
+                    id = DocumentInfo(idFile, appId, "id"),
+                    photo = DocumentInfo(photoFile, appId, "photo"),
+                    form = DocumentInfo(registrationFile, appId, "form")
                 }
             };
         }
