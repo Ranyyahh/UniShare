@@ -67,6 +67,7 @@ namespace UniShare.Models
         public string SettlementStatus { get; set; }
         public DateTime? SettlementDueAt { get; set; }
         public string SettlementDueAtFormatted { get; set; }
+        public List<string> SettlementProofUrls { get; set; }
         public DateTime? SettledAt { get; set; }
         public string SettledAtFormatted { get; set; }
         public bool SettlementEscalated { get; set; }
@@ -76,9 +77,16 @@ namespace UniShare.Models
         public bool LenderSettlementConfirmed { get; set; }
         public bool IsSettlementPayer { get; set; }
         public bool IsSettlementRecipient { get; set; }
-        public bool CanConfirmSettlementPaid { get; set; }
+        public bool CanSubmitSettlementProof { get; set; }
         public bool CanConfirmSettlementReceived { get; set; }
         public bool CanEscalateSettlement { get; set; }
+        public decimal OverdueFeeAmount { get; set; }
+        public string OverduePaymentStatus { get; set; }
+        public string OverduePaymentProofUrl { get; set; }
+        public bool OverduePaymentConfirmed { get; set; }
+        public string OverdueProofSubmittedAtFormatted { get; set; }
+        public string OverduePaymentSubmittedAtFormatted { get; set; }
+        public string OverduePaymentConfirmedAtFormatted { get; set; }
         public string TransactionId { get; set; }
         public string About { get; set; }
         public string Status { get; set; }          // Pending (approved, awaiting handover) / Ongoing / Completed / Disputed
@@ -109,6 +117,7 @@ namespace UniShare.Models
         public DateTime? HandoverOn { get; set; }
         public DateTime? CompletedOn { get; set; }
         public DateTime? HandoverAt { get; set; }    // exact moment the handover was confirmed (starts the rental timer)
+        public DateTime? ExpectedReturnAt { get; set; }
 
         public int Hours { get { return Math.Abs((End - Start).TotalMinutes - 3d) < 0.5d ? -3 : (int)Math.Round((End - Start).TotalHours); } }
         public decimal TotalPaid { get { return PaidAmount ?? (Hours == -3 ? PricePerHour * (3m / 60m) : PricePerHour * Hours); } }

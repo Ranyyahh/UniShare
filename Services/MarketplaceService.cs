@@ -121,9 +121,26 @@ namespace UniShare.Services
 
         public static Tuple<double?, int> GetOwnerRatingSummary(ObjectId ownerId)
         {
-            var filter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId);
-            var documents = MongoDatabase.Ratings.Find(filter).ToList();
+            var revieweeFilter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", ownerId) |
+                                 Builders<BsonDocument>.Filter.Eq("revieweeId", ownerId);
+            var roleFilter = Builders<BsonDocument>.Filter.Eq("reviewerRole", "BORROWER") |
+                             Builders<BsonDocument>.Filter.Exists("reviewerRole", false);
+            var visibleFilter = Builders<BsonDocument>.Filter.Ne("isHidden", true);
+            var documents = MongoDatabase.Ratings.Find(revieweeFilter & roleFilter & visibleFilter).ToList();
             var values = documents.Select(x => x.GetValue("rating", BsonNull.Value))
+                .Where(x => x.IsNumeric).Select(x => x.ToDouble()).ToList();
+            return Tuple.Create(values.Count == 0 ? (double?)null : values.Average(), values.Count);
+        }
+
+        public static Tuple<double?, int> GetBorrowerRatingSummary(ObjectId borrowerId)
+        {
+            if (borrowerId == ObjectId.Empty) return Tuple.Create((double?)null, 0);
+            var revieweeFilter = Builders<BsonDocument>.Filter.Eq("reviewedUserId", borrowerId) |
+                                 Builders<BsonDocument>.Filter.Eq("revieweeId", borrowerId);
+            var roleFilter = Builders<BsonDocument>.Filter.Eq("reviewerRole", "LENDER");
+            var visibleFilter = Builders<BsonDocument>.Filter.Ne("isHidden", true);
+            var documents = MongoDatabase.Ratings.Find(revieweeFilter & roleFilter & visibleFilter).ToList();
+            var values = documents.Select(x => x.GetValue("rating", x.GetValue("borrowerRating", BsonNull.Value)))
                 .Where(x => x.IsNumeric).Select(x => x.ToDouble()).ToList();
             return Tuple.Create(values.Count == 0 ? (double?)null : values.Average(), values.Count);
         }

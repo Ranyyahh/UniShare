@@ -29,6 +29,7 @@ namespace UniShare.Models
     public class ChatMessageViewModel
     {
         public string Id { get; set; }
+        public string Type { get; set; }
         public bool Mine { get; set; }
         public bool IsUnsent { get; set; }
         public bool IsSeen { get; set; }

@@ -30,6 +30,8 @@ namespace UniShare.Models
         public DateTime RequestDate { get; set; }
         public string RequestDateFormatted { get; set; }
         public DateTime HandoverDate { get; set; }
+        public string HandoverAt { get; set; }
+        public string ExpectedReturnAt { get; set; }
         public string HandoverScheduleFormatted { get; set; }
         public string Duration { get; set; }
         public decimal RentalFee { get; set; }
@@ -94,6 +96,7 @@ namespace UniShare.Models
         public string SettlementStatus { get; set; }
         public DateTime? SettlementDueAt { get; set; }
         public string SettlementDueAtFormatted { get; set; }
+        public List<string> SettlementProofUrls { get; set; }
         public DateTime? SettledAt { get; set; }
         public string SettledAtFormatted { get; set; }
         public bool SettlementEscalated { get; set; }
@@ -103,9 +106,16 @@ namespace UniShare.Models
         public bool LenderSettlementConfirmed { get; set; }
         public bool IsSettlementPayer { get; set; }
         public bool IsSettlementRecipient { get; set; }
-        public bool CanConfirmSettlementPaid { get; set; }
+        public bool CanSubmitSettlementProof { get; set; }
         public bool CanConfirmSettlementReceived { get; set; }
         public bool CanEscalateSettlement { get; set; }
+        public decimal OverdueFeeAmount { get; set; }
+        public string OverduePaymentStatus { get; set; }
+        public string OverduePaymentProofUrl { get; set; }
+        public bool OverduePaymentConfirmed { get; set; }
+        public string OverdueProofSubmittedAtFormatted { get; set; }
+        public string OverduePaymentSubmittedAtFormatted { get; set; }
+        public string OverduePaymentConfirmedAtFormatted { get; set; }
         public decimal PaymentAmount { get; set; }
         public string PaymentPaidAt { get; set; }
         public string PaymentConfirmedAt { get; set; }
@@ -117,6 +127,13 @@ namespace UniShare.Models
         public bool CanFinalizeLateFee { get; set; }
         public bool CanReportNoShow { get; set; }
         public bool NoShowReported { get; set; }
+        public double? BorrowerRating { get; set; }
+        public int BorrowerReviewCount { get; set; }
+        public bool CanReviewBorrower { get; set; }
+        public bool HasReviewedBorrower { get; set; }
+        public int? SubmittedBorrowerRating { get; set; }
+        public string SubmittedBorrowerReview { get; set; }
+        public string SubmittedBorrowerRatedAtFormatted { get; set; }
     }
 
     /// <summary>Strongly typed page model for Views/MyRentals/Index.cshtml.</summary>

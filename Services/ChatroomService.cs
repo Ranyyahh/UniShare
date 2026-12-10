@@ -32,6 +32,10 @@ namespace UniShare.Services
                 Builders<BsonDocument>.IndexKeys.Ascending("conversationId").Ascending("readBy"),
                 new CreateIndexOptions { Name = "conversationReadby" }));
 
+            MongoDatabase.EnsureIndex(MongoDatabase.Messages, new CreateIndexModel<BsonDocument>(
+                Builders<BsonDocument>.IndexKeys.Ascending("bookingId").Ascending("type"),
+                new CreateIndexOptions { Name = "bookingSystemTypeIdx" }));
+
             return true;
         });
 
@@ -156,6 +160,127 @@ namespace UniShare.Services
             }
 
             return conversationId;
+        }
+
+        public static void PostRentalCompletedSystemMessage(BsonDocument bookingDoc)
+        {
+            if (bookingDoc == null) return;
+            EnsureIndexes();
+
+            var bookingIdVal = bookingDoc.GetValue("bookingId", BsonNull.Value);
+            ObjectId bookingId;
+            if (bookingIdVal.IsObjectId) bookingId = bookingIdVal.AsObjectId;
+            else if (!ObjectId.TryParse(bookingIdVal.ToString(), out bookingId)) return;
+
+            var sourceDoc = bookingDoc;
+            if (!sourceDoc.Contains("itemId") || !sourceDoc.Contains("ownerId"))
+            {
+                var linked = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault();
+                if (linked != null) sourceDoc = linked;
+            }
+
+            var itemVal = sourceDoc.GetValue("itemId", BsonNull.Value);
+            var ownerVal = sourceDoc.GetValue("ownerId", BsonNull.Value);
+            var borrowerVal = sourceDoc.GetValue("borrowerId", sourceDoc.GetValue("renterId", BsonNull.Value));
+
+            ObjectId itemId, ownerId, borrowerId;
+            if (itemVal.IsObjectId) itemId = itemVal.AsObjectId;
+            else if (!ObjectId.TryParse(itemVal.ToString(), out itemId)) return;
+            if (ownerVal.IsObjectId) ownerId = ownerVal.AsObjectId;
+            else if (!ObjectId.TryParse(ownerVal.ToString(), out ownerId)) return;
+            if (borrowerVal.IsObjectId) borrowerId = borrowerVal.AsObjectId;
+            else if (!ObjectId.TryParse(borrowerVal.ToString(), out borrowerId)) return;
+            if (ownerId == borrowerId) return;
+
+            var conversationId = StartOrFind(borrowerId, ownerId, itemId, bookingId);
+            var participants = new[] { ownerId, borrowerId }.OrderBy(x => x.ToString(), StringComparer.Ordinal).ToArray();
+            var convFilter = Builders<BsonDocument>.Filter.Eq("itemId", itemId) &
+                             Builders<BsonDocument>.Filter.Eq("participantA", participants[0]) &
+                             Builders<BsonDocument>.Filter.Eq("participantB", participants[1]);
+
+            if (!conversationId.HasValue)
+            {
+                var existingConv = MongoDatabase.Conversations.Find(convFilter).FirstOrDefault();
+                if (existingConv != null && existingConv.GetValue("conversationId", BsonNull.Value).IsObjectId)
+                {
+                    conversationId = existingConv["conversationId"].AsObjectId;
+                }
+                else
+                {
+                    var nowConv = DateTime.UtcNow;
+                    var newConvId = ObjectId.GenerateNewId();
+                    var convDoc = new BsonDocument
+                    {
+                        { "conversationId", newConvId },
+                        { "itemId", itemId },
+                        { "participantA", participants[0] },
+                        { "participantB", participants[1] },
+                        { "bookingId", bookingId },
+                        { "createdAt", nowConv },
+                        { "updatedAt", nowConv },
+                        { "lastMessage", "" },
+                        { "lastMessageAt", BsonNull.Value },
+                        { "lastMessageBy", BsonNull.Value }
+                    };
+                    try
+                    {
+                        MongoDatabase.Conversations.InsertOne(convDoc);
+                        conversationId = newConvId;
+                    }
+                    catch (MongoWriteException ex) when (ex.WriteError != null && ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+                    {
+                        var dup = MongoDatabase.Conversations.Find(convFilter).FirstOrDefault();
+                        if (dup != null && dup.GetValue("conversationId", BsonNull.Value).IsObjectId)
+                            conversationId = dup["conversationId"].AsObjectId;
+                    }
+                }
+            }
+
+            if (!conversationId.HasValue) return;
+
+            var eventKey = "RENTAL_COMPLETED:" + bookingId;
+            var alreadyPosted = MongoDatabase.Messages.Find(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                (Builders<BsonDocument>.Filter.Eq("eventKey", eventKey) |
+                 (Builders<BsonDocument>.Filter.Eq("type", "SYSTEM") &
+                  Builders<BsonDocument>.Filter.Regex("text", new BsonRegularExpression("^Rental completed", "i")))))
+                .Limit(1)
+                .Any();
+            if (alreadyPosted) return;
+
+            var codeVal = sourceDoc.GetValue("requestId", sourceDoc.GetValue("transactionId", BsonNull.Value));
+            var code = codeVal != null && !codeVal.IsBsonNull ? codeVal.ToString().Trim() : "";
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                var rawBid = bookingId.ToString();
+                code = "#BKG-" + rawBid.Substring(Math.Max(0, rawBid.Length - 5)).ToUpperInvariant();
+            }
+
+            var text = "Rental completed (" + code + ") — return confirmed by both parties.";
+            var now = DateTime.UtcNow;
+            var message = new BsonDocument
+            {
+                { "messageId", ObjectId.GenerateNewId() },
+                { "conversationId", conversationId.Value },
+                { "bookingId", bookingId },
+                { "type", "SYSTEM" },
+                { "isSystem", true },
+                { "eventKey", eventKey },
+                { "senderId", BsonNull.Value },
+                { "text", text },
+                { "readBy", new BsonArray() },
+                { "createdAt", now }
+            };
+
+            MongoDatabase.Messages.InsertOne(message);
+            MongoDatabase.Conversations.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("conversationId", conversationId.Value),
+                Builders<BsonDocument>.Update
+                    .Set("bookingId", bookingId)
+                    .Set("lastMessage", text)
+                    .Set("lastMessageAt", now)
+                    .Set("lastMessageBy", BsonNull.Value)
+                    .Set("updatedAt", now));
         }
 
         public static string FindConversationIdForBooking(ObjectId userId, ObjectId bookingId)
@@ -323,9 +448,15 @@ namespace UniShare.Services
                 {
                     var createdAt = ReadDate(m, "createdAt") ?? now;
 
-                    bool isUnsent = m.GetValue("isUnsent", false).ToBoolean();
+                    bool isSystem =
+                        string.Equals(m.GetValue("type", "").ToString(), "SYSTEM", StringComparison.OrdinalIgnoreCase) ||
+                        m.GetValue("isSystem", false).ToBoolean() ||
+                        m.GetValue("isSystemStarter", false).ToBoolean();
+
+                    bool isUnsent = !isSystem && m.GetValue("isUnsent", false).ToBoolean();
 
                     bool mine =
+                        !isSystem &&
                         m.GetValue("senderId", BsonNull.Value).IsObjectId &&
                         m["senderId"].AsObjectId == userId;
 
@@ -340,11 +471,12 @@ namespace UniShare.Services
                     return new ChatMessageViewModel
                     {
                         Id = m.GetValue("messageId", BsonNull.Value).ToString(),
+                        Type = isSystem ? "SYSTEM" : "USER",
 
                         Mine = mine,
                         IsUnsent = isUnsent,
                         IsSeen = isSeen,
-                        IsSystem = m.GetValue("isSystemStarter", false).ToBoolean(),
+                        IsSystem = isSystem,
 
                         Text = isUnsent
                             ? "This message was unsent."

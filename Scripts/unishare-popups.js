@@ -220,6 +220,11 @@
         panel.innerHTML = '<header><strong>' + esc(c.person) + '</strong>' + (c.item ? '<span class="us-muted"> &bull; ' + esc(c.item) + '</span>' : '') + '</header>' +
             '<div class="us-chat__body" id="pm-chat-body">' +
             (c.messages.length ? c.messages.map(function (m) {
+                var isSys = !!m.isSystem || String(m.type || '').toUpperCase() === 'SYSTEM';
+                if (isSys) {
+                    return '<div style="margin:8px auto;padding:7px 14px;border-radius:999px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.28);color:#cbd5e1;font-size:12px;text-align:center;max-width:85%;">' +
+                        '<div>' + esc(m.text) + '</div><small style="color:#64748b;font-size:10.5px;">' + esc(m.time) + '</small></div>';
+                }
                 return '<div class="us-bubble' + (m.mine ? ' is-mine' : '') + '"><p>' + esc(m.text) + '</p><small>' + esc(m.time) + '</small></div>';
             }).join('') : '<p class="pm-empty">Say hello to ' + esc(c.person) + '.</p>') + '</div>' +
             '<form class="us-chat__form" id="pm-chat-form"><input type="text" name="text" maxlength="500" placeholder="Type a message..." autocomplete="off" required />' +

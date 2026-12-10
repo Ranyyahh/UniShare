@@ -896,6 +896,7 @@
    5. Filter Modal
    -------------------------------------------------------------------------- */
 .my-rentals-modal-overlay {
+    box-sizing: border-box;
     position: fixed;
     top: 0;
     left: 0;
@@ -925,6 +926,7 @@
     }
 
 .my-rentals-modal {
+    box-sizing: border-box;
     width: 100%;
     max-width: 440px;
     background: #151e32;
@@ -998,9 +1000,12 @@
     }
 
 .my-rentals-modal__body {
+    box-sizing: border-box;
     padding: 18px 20px;
     overflow-y: auto;
+    overflow-x: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 /* Details modal */

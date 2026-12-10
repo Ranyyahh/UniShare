@@ -347,11 +347,13 @@
 
         @if (details.SettlementType == "DAMAGE_FINE" || details.SettlementType == "REFUND")
         {
-            var settleBadgeClass = details.SettlementStatus == "SETTLED" ? "dm-pill--resolved"
-                : (details.SettlementStatus == "OVERDUE" ? "dm-pill--urgent" : "dm-pill--high");
-            var settleBadgeLabel = details.SettlementStatus == "SETTLED" ? "Settled"
-                : (details.SettlementStatus == "OVERDUE" ? "Overdue" : "Pending Settlement");
-            var settleTypeLabel = details.SettlementType == "DAMAGE_FINE" ? "Damage Replacement Fine (Borrower -> Lender)" : "Refund Settlement (Lender -> Borrower)";
+            var settleBadgeClass = details.SettlementStatus == "PROOF_SUBMITTED" ? "dm-pill--review"
+                : (details.SettlementStatus == "SETTLED" ? "dm-pill--resolved"
+                : (details.SettlementStatus == "OVERDUE" ? "dm-pill--urgent" : "dm-pill--high"));
+            var settleBadgeLabel = details.SettlementStatus == "PROOF_SUBMITTED" ? "Proof Submitted"
+                : (details.SettlementStatus == "SETTLED" ? "Settled"
+                : (details.SettlementStatus == "OVERDUE" ? "Overdue" : "Pending Settlement"));
+            var settleTypeLabel = details.SettlementType == "DAMAGE_FINE" ? "Damage Replacement Fine" : "Refund Settlement";
 
             <section class="dm-section-card">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
@@ -385,6 +387,24 @@
                     <span class="dm-pill @(details.LenderSettlementConfirmed ? "dm-pill--resolved" : "dm-pill--high")">
                         Lender (@(details.SettlementType == "DAMAGE_FINE" ? "Recipient" : "Payer")): @(details.LenderSettlementConfirmed ? "Confirmed" : "Pending")
                     </span>
+                </div>
+                <div style="margin-top:10px;">
+                    <span class="dm-stat-mini__label" style="margin-bottom:6px;">Uploaded Proof of Payment</span>
+                    @if (details.SettlementProofUrls != null && details.SettlementProofUrls.Count > 0)
+                    {
+                        <div class="dm-evidence-grid">
+                            @foreach (var proofUrl in details.SettlementProofUrls)
+                            {
+                                <a class="dm-evidence-thumb" href="@Url.Content(proofUrl)" target="_blank" rel="noopener">
+                                    <img src="@Url.Content(proofUrl)" alt="Settlement payment proof" />
+                                </a>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="dm-evidence-empty">No proof of payment uploaded yet.</p>
+                    }
                 </div>
             </section>
         }
@@ -440,10 +460,16 @@
                             <strong>Settlement Overdue:</strong> The 72-hour settlement deadline passed without both confirmations. Issue a warning or account restriction on the delinquent payer (@details.PayerDisplayName) below to unlock <strong>Resolve Case</strong>.
                         </div>
                     }
+                    else if (details.SettlementStatus == "PROOF_SUBMITTED")
+                    {
+                        <div class="dm-gate-notice">
+                            <strong>Proof of Payment Submitted:</strong> Waiting for the recipient to verify the uploaded proof and click <strong>Confirm Settlement Received</strong> before <strong>Resolve Case</strong> can proceed.
+                        </div>
+                    }
                     else
                     {
                         <div class="dm-gate-notice">
-                            <strong>Awaiting Two-Party Cash Settlement:</strong> Waiting for both Borrower and Lender to confirm cash settlement within 72 hours before <strong>Resolve Case</strong> can proceed.
+                            <strong>Awaiting Two-Party Settlement:</strong> Waiting for the payer to upload proof of payment and the recipient to confirm receipt within 72 hours before <strong>Resolve Case</strong> can proceed.
                         </div>
                     }
                 }

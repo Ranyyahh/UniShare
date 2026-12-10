@@ -118,6 +118,12 @@
             if (value != null) node.textContent = value;
             return node;
         }
+        function isSystemMessage(m) {
+            if (!m) return false;
+            var msgType = String(prop(m, 'Type', 'type') || '').toUpperCase();
+            var msgText = text(prop(m, 'Text', 'text'));
+            return msgType === 'SYSTEM' || !!prop(m, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(msgText);
+        }
         function api(url, options) {
             options = options || { credentials: 'same-origin' };
             if (!options.cache) options.cache = 'no-store';
@@ -231,8 +237,7 @@
                 var lastMineIdx = -1;
                 for (var idx = messages.length - 1; idx >= 0; idx--) {
                     var mCheck = messages[idx];
-                    var mTextCheck = text(prop(mCheck, 'Text', 'text'));
-                    var mSysCheck = !!prop(mCheck, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(mTextCheck);
+                    var mSysCheck = isSystemMessage(mCheck);
                     if (!mSysCheck && !!prop(mCheck, 'Mine', 'mine') && !prop(mCheck, 'IsUnsent', 'isUnsent')) {
                         lastMineIdx = idx;
                         break;
@@ -248,18 +253,24 @@
                         history.appendChild(dateRow);
                     }
                     var messageText = text(prop(message, 'Text', 'text'));
-                    var isSystem = !!prop(message, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(messageText);
+                    var isSystem = isSystemMessage(message);
 
                     if (isSystem) {
-                        var sysCard = make('div', 'cr-system-event');
+                        var isCompletedEvent = /^Rental completed/i.test(messageText);
+                        var sysRow = make('div', 'cr-system-divider');
+                        var sysCard = make('div', 'cr-system-event' + (isCompletedEvent ? ' cr-system-event--completed' : ''));
                         var sysIcon = make('span', 'cr-system-event-icon');
                         sysIcon.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
                         var sysCopy = make('div', 'cr-system-event-copy');
+                        if (isCompletedEvent) {
+                            sysCopy.appendChild(make('strong', 'cr-system-event-title', 'Rental Completed'));
+                        }
                         sysCopy.appendChild(make('span', '', messageText));
                         sysCopy.appendChild(make('time', '', text(prop(message, 'Time', 'time'))));
                         sysCard.appendChild(sysIcon);
                         sysCard.appendChild(sysCopy);
-                        history.appendChild(sysCard);
+                        sysRow.appendChild(sysCard);
+                        history.appendChild(sysRow);
                         return;
                     }
 
@@ -268,8 +279,8 @@
 
                     var prev = i > 0 ? messages[i - 1] : null;
                     var next = i < messages.length - 1 ? messages[i + 1] : null;
-                    var prevIsSys = prev ? (!!prop(prev, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(text(prop(prev, 'Text', 'text')))) : false;
-                    var nextIsSys = next ? (!!prop(next, 'IsSystem', 'isSystem') || /^Rental request\s+#?.+was accepted\./i.test(text(prop(next, 'Text', 'text')))) : false;
+                    var prevIsSys = isSystemMessage(prev);
+                    var nextIsSys = isSystemMessage(next);
                     var prevSame = !!(prev && !prevIsSys && (text(prop(prev, 'Day', 'day')) || dayKey) === dayKey && !!prop(prev, 'Mine', 'mine') === mine);
                     var nextSame = !!(next && !nextIsSys && (text(prop(next, 'Day', 'day')) || dayKey) === dayKey && !!prop(next, 'Mine', 'mine') === mine);
 

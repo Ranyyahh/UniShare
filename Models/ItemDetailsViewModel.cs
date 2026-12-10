@@ -68,6 +68,8 @@ namespace UniShare.Models
         public string ProgramCode { get; set; }         // e.g. "BSCE"
         public double? Rating { get; set; }
         public int ReviewCount { get; set; }
+        public double? BorrowerRating { get; set; }
+        public int BorrowerReviewCount { get; set; }
         public int CompletedRentals { get; set; }
         public bool IsVerified { get; set; }
     }
@@ -91,6 +93,8 @@ namespace UniShare.Models
         public bool IsVerified { get; set; }
         public double? Rating { get; set; }
         public int ReviewCount { get; set; }
+        public double? BorrowerRating { get; set; }
+        public int BorrowerReviewCount { get; set; }
         public int CompletedRentals { get; set; }
         public List<ListingItemViewModel> Listings { get; set; } = new List<ListingItemViewModel>();
         public List<PublicReviewViewModel> Reviews { get; set; } = new List<PublicReviewViewModel>();
@@ -120,6 +124,7 @@ namespace UniShare.Models
         public string Id { get; set; }
         public string ReviewerId { get; set; }
         public string ReviewerName { get; set; }
+        public string ReviewerRole { get; set; }
         public int? ItemRating { get; set; }
         public int? OwnerRating { get; set; }
         public string Review { get; set; }

@@ -24,7 +24,10 @@ namespace UniShare.Controllers
                 ? new System.Collections.Generic.List<UserDocument>()
                 : MongoDatabase.Users.Find(Builders<UserDocument>.Filter.In(x => x.UserId, ownerIds)).ToList();
             var ownerMap = owners.ToDictionary(x => x.UserId);
-            var ratingDocs = MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
+            var ratingFilter = (Builders<BsonDocument>.Filter.Eq("reviewerRole", "BORROWER") |
+                                Builders<BsonDocument>.Filter.Exists("reviewerRole", false)) &
+                               Builders<BsonDocument>.Filter.Ne("isHidden", true);
+            var ratingDocs = MongoDatabase.Ratings.Find(ratingFilter).ToList();
             var ratingMap = ratingDocs.Where(x => x.GetValue("reviewedUserId", BsonNull.Value).IsObjectId && x.GetValue("rating", BsonNull.Value).IsNumeric)
                 .GroupBy(x => x["reviewedUserId"].AsObjectId).ToDictionary(g => g.Key, g => new { Average = g.Average(x => x["rating"].ToDouble()), Count = g.Count() });
             var bookingDocs = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Empty).ToList();
@@ -161,7 +164,8 @@ namespace UniShare.Controllers
                         var alreadyReviewedIds = new System.Collections.Generic.HashSet<ObjectId>(
                             MongoDatabase.Ratings.Find(
                                 Builders<BsonDocument>.Filter.In("bookingId", candidateIds) &
-                                Builders<BsonDocument>.Filter.Eq("reviewerId", currentUserId))
+                                (Builders<BsonDocument>.Filter.Eq("reviewerRole", "BORROWER") |
+                                 Builders<BsonDocument>.Filter.Eq("reviewerId", currentUserId)))
                             .ToList()
                             .Select(x => x.GetValue("bookingId", BsonNull.Value))
                             .Where(x => x.IsObjectId)
@@ -216,6 +220,8 @@ namespace UniShare.Controllers
                 IsVerified = string.Equals(owner.VerificationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase),
                 Rating = MarketplaceService.GetOwnerRatingSummary(ownerId).Item1,
                 ReviewCount = MarketplaceService.GetOwnerRatingSummary(ownerId).Item2,
+                BorrowerRating = MarketplaceService.GetBorrowerRatingSummary(ownerId).Item1,
+                BorrowerReviewCount = MarketplaceService.GetBorrowerRatingSummary(ownerId).Item2,
                 CompletedRentals = MarketplaceService.GetCompletedRentalCount(ownerId),
                 Listings = ownerItems,
                 IsOwnProfile = isOwnProfile,
@@ -225,13 +231,14 @@ namespace UniShare.Controllers
                 {
                     var reviewerIdValue = x.GetValue("reviewerId", BsonNull.Value);
                     var reviewerId = reviewerIdValue.IsObjectId ? (ObjectId?)reviewerIdValue.AsObjectId : null;
-                    var itemValue = x.GetValue("itemRating", BsonNull.Value);
+                    var itemValue = x.GetValue("itemConditionRating", x.GetValue("itemRating", BsonNull.Value));
                     var ownerValue = x.GetValue("ownerRating", x.GetValue("rating", BsonNull.Value));
                     var createdValue = x.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow));
                     return new PublicReviewViewModel
                     {
                         Id = x.GetValue("ratingId", ObjectId.Empty).ToString(), ReviewerId = reviewerId.HasValue ? reviewerId.Value.ToString() : "",
                         ReviewerName = reviewerId.HasValue && reviewerNames.ContainsKey(reviewerId.Value) ? reviewerNames[reviewerId.Value] : "Student",
+                        ReviewerRole = x.GetValue("reviewerRole", "BORROWER").ToString(),
                         ItemRating = itemValue.IsNumeric ? (int?)itemValue.ToInt32() : null, OwnerRating = ownerValue.IsNumeric ? (int?)ownerValue.ToInt32() : null,
                         Review = x.GetValue("review", "").ToString(), CreatedAt = createdValue.IsValidDateTime ? createdValue.ToUniversalTime().ToLocalTime() : DateTime.MinValue
                     };

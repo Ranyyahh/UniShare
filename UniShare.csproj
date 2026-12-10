@@ -437,20 +437,28 @@
   </Target> -->
   <ItemGroup>
     <Compile Include="Controllers\Dispute Management\DisputeManagement.cs" />
+    <Compile Include="Controllers\SupportController.cs" />
+    <Compile Include="Controllers\SupportTicketsController.cs" />
     <Compile Include="Controllers\Transaction &amp; Payment Records\TransactionPaymentRecords.cs" />
     <Compile Include="Models\DisputeViewModel.cs" />
+    <Compile Include="Models\SupportTicketModels.cs" />
     <Compile Include="Models\TransactionViewModel.cs" />
     <Compile Include="Models\MyRentalsViewModels.cs" />
     <Compile Include="Models\ChatroomViewModels.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Services\SupportTicketService.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Content\DisputeManagement.css" />
     <Content Include="Content\TransactionPaymentRecords.css" />
     <Content Include="Scripts\dispute-management.js" />
+    <Content Include="Scripts\support-tickets.js" />
     <Content Include="Scripts\transaction-records.js" />
     <Content Include="Views\DisputeManagement\DisputeManagement.cshtml" />
     <Content Include="Views\DisputeManagement\DisputeDetails.cshtml" />
+    <Content Include="Views\Support\Index.cshtml" />
+    <Content Include="Views\SupportTickets\Index.cshtml" />
+    <Content Include="Views\SupportTickets\_TicketDetails.cshtml" />
     <Content Include="Views\TransactionPaymentRecords\TransactionPaymentRecords.cshtml" />
     <Content Include="Views\TransactionPaymentRecords\TransactionDetails.cshtml" />
     <Content Include="Web.Debug.config">

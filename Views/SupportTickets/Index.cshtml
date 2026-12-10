@@ -1,0 +1,226 @@
+@model System.Collections.Generic.IList<UniShare.Models.SupportTicketViewModel>
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@{
+    ViewBag.Title = "Support Tickets";
+    ViewBag.ShowAdminSidebar = true;
+
+    Func<string, string> cssVer = relPath =>
+    {
+        var physical = Server.MapPath(relPath);
+        return Url.Content(relPath) + (System.IO.File.Exists(physical) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(physical).Ticks : "");
+    };
+
+    var tickets = Model ?? new List<UniShare.Models.SupportTicketViewModel>();
+    var totalCount = ViewBag.TotalTickets != null ? Convert.ToInt32(ViewBag.TotalTickets) : tickets.Count;
+    var openCount = ViewBag.OpenTickets != null ? Convert.ToInt32(ViewBag.OpenTickets) : tickets.Count(x => x.Status == "OPEN");
+    var inProgressCount = ViewBag.InProgressTickets != null ? Convert.ToInt32(ViewBag.InProgressTickets) : tickets.Count(x => x.Status == "IN_PROGRESS");
+    var resolvedCount = ViewBag.ResolvedTickets != null ? Convert.ToInt32(ViewBag.ResolvedTickets) : tickets.Count(x => x.Status == "RESOLVED");
+}
+
+@section Styles {
+    <link rel="stylesheet" href="@cssVer("~/Content/DisputeManagement.css")" />
+}
+
+<div class="dm-page" id="supAdminRoot" data-details-url="@Url.Action("Details", "SupportTickets")">
+    @if (TempData["Success"] != null) { <div class="aa-alert">@TempData["Success"]</div> }
+    @if (TempData["Error"] != null) { <div class="aa-alert aa-alert--error">@TempData["Error"]</div> }
+    @if (ViewBag.DatabaseUnavailable == true) { <div class="aa-alert aa-alert--error">Support tickets are unavailable. Check the database connection.</div> }
+
+    <header class="dm-header">
+        <div>
+            <p class="dm-header__eyebrow">Campus Helpdesk Queue</p>
+            <h1 class="dm-header__title">Support Tickets</h1>
+            <p class="dm-header__sub">Review student and guest inquiries, inspect screenshots, send admin replies, and update ticket resolution status.</p>
+        </div>
+    </header>
+
+    <section class="dm-kpi-grid" aria-label="Support ticket overview metrics">
+        <button type="button" class="dm-kpi-card dm-kpi-card--blue" data-sup-tab-target="">
+            <div class="dm-kpi-card__top">
+                <span class="dm-kpi-card__label">Total Tickets</span>
+                <span class="dm-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+                </span>
+            </div>
+            <p class="dm-kpi-card__value">@totalCount</p>
+            <span class="dm-kpi-card__desc">All submitted inquiries</span>
+        </button>
+
+        <button type="button" class="dm-kpi-card dm-kpi-card--rose" data-sup-tab-target="OPEN">
+            <div class="dm-kpi-card__top">
+                <span class="dm-kpi-card__label">Open Tickets</span>
+                <span class="dm-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 8v4M12 16h.01" /></svg>
+                </span>
+            </div>
+            <p class="dm-kpi-card__value">@openCount</p>
+            <span class="dm-kpi-card__desc">Awaiting initial triage</span>
+        </button>
+
+        <button type="button" class="dm-kpi-card dm-kpi-card--cyan" data-sup-tab-target="IN_PROGRESS">
+            <div class="dm-kpi-card__top">
+                <span class="dm-kpi-card__label">In Progress</span>
+                <span class="dm-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+                </span>
+            </div>
+            <p class="dm-kpi-card__value">@inProgressCount</p>
+            <span class="dm-kpi-card__desc">Currently being investigated</span>
+        </button>
+
+        <button type="button" class="dm-kpi-card dm-kpi-card--emerald" data-sup-tab-target="RESOLVED">
+            <div class="dm-kpi-card__top">
+                <span class="dm-kpi-card__label">Resolved</span>
+                <span class="dm-kpi-card__icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
+                </span>
+            </div>
+            <p class="dm-kpi-card__value">@resolvedCount</p>
+            <span class="dm-kpi-card__desc">Answered and closed</span>
+        </button>
+    </section>
+
+    <section class="dm-controls-card" aria-label="Support ticket filters">
+        <div class="dm-tabs-row">
+            <div class="dm-status-tabs" role="tablist" aria-label="Quick status tabs">
+                <button type="button" role="tab" class="dm-status-tab is-active" data-sup-tab="">
+                    <span>All</span>
+                    <span class="dm-status-tab__count">@totalCount</span>
+                </button>
+                <button type="button" role="tab" class="dm-status-tab" data-sup-tab="OPEN">
+                    <span>Open</span>
+                    <span class="dm-status-tab__count">@openCount</span>
+                </button>
+                <button type="button" role="tab" class="dm-status-tab" data-sup-tab="IN_PROGRESS">
+                    <span>In Progress</span>
+                    <span class="dm-status-tab__count">@inProgressCount</span>
+                </button>
+                <button type="button" role="tab" class="dm-status-tab" data-sup-tab="RESOLVED">
+                    <span>Resolved</span>
+                    <span class="dm-status-tab__count">@resolvedCount</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="dm-filter-row">
+            <div class="dm-search-wrap">
+                <span class="dm-search-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+                </span>
+                <input type="text" id="supSearchBox" class="dm-search-input" placeholder="Search by ticket code, name, email, reference ID, or subject..." autocomplete="off" />
+            </div>
+
+            <select id="supStatusFilter" class="dm-select" aria-label="Filter by ticket status">
+                <option value="">All Statuses</option>
+                <option value="OPEN">Open</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="RESOLVED">Resolved</option>
+            </select>
+
+            <select id="supCategoryFilter" class="dm-select" aria-label="Filter by category">
+                <option value="">All Categories</option>
+                <option value="ACCOUNT_VERIFICATION">Account &amp; Verification</option>
+                <option value="BOOKING_HANDOVER">Booking &amp; Handover</option>
+                <option value="LISTING_APPEAL">Listing Appeal</option>
+                <option value="SAFETY_CONDUCT">Safety &amp; Conduct</option>
+                <option value="BUG_REPORT">Bug Report</option>
+            </select>
+
+            <button type="button" id="supBtnReset" class="dm-btn-reset">Reset</button>
+        </div>
+    </section>
+
+    <section class="dm-table-card" aria-label="Support ticket register">
+        <div class="dm-table-card__head">
+            <div class="dm-table-card__title">
+                <span>Incoming Support Queue</span>
+                <span class="dm-record-pill" id="supRecordCount">@tickets.Count @(tickets.Count == 1 ? "Ticket" : "Tickets")</span>
+            </div>
+            <span class="dm-table-card__meta">Helpdesk Queue</span>
+        </div>
+
+        <div class="dm-table-scroll">
+            <table class="dm-table" id="supTable">
+                <thead>
+                    <tr>
+                        <th>Ticket &amp; Subject</th>
+                        <th>Category</th>
+                        <th>Requester</th>
+                        <th>Submitted</th>
+                        <th>Status</th>
+                        <th class="dm-col-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (tickets.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="aa-empty">No support tickets have been submitted yet.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var item in tickets)
+                        {
+                            string sClass = item.Status == "RESOLVED" ? "dm-pill--resolved"
+                                : (item.Status == "IN_PROGRESS" ? "dm-pill--review" : "dm-pill--open");
+                            <tr class="clickable-row"
+                                data-id="@item.Id"
+                                data-status="@item.Status"
+                                data-category="@item.Category"
+                                data-keywords="@item.TicketCode @item.FullName @item.SchoolEmail @item.CategoryLabel @item.ReferenceId @item.Subject @item.Description @item.StatusLabel">
+                                <td>
+                                    <div class="dm-case-meta">
+                                        <span class="dm-case-title">@item.Subject</span>
+                                        <div class="dm-ref-row">
+                                            <span class="dm-copy-chip">#@item.TicketCode</span>
+                                            @if (!String.IsNullOrWhiteSpace(item.ReferenceId))
+                                            {
+                                                <span class="dm-bkg-tag">Ref: @item.ReferenceId</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="dm-category-pill">@item.CategoryLabel</span>
+                                </td>
+                                <td>
+                                    <div class="dm-parties-cell">
+                                        <span class="dm-party-name">@item.FullName</span>
+                                        <span class="dm-filed-time">@item.SchoolEmail</span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="dm-filed-time" title="@item.CreatedAtFormatted">@item.RelativeCreated</span>
+                                </td>
+                                <td>
+                                    <span class="dm-pill @sClass">@item.StatusLabel</span>
+                                </td>
+                                <td class="dm-col-right">
+                                    <button type="button" class="dm-btn-review">View Ticket &rarr;</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    <tr id="supNoMatchesRow" style="display:none;">
+                        <td colspan="6" class="aa-empty">No support tickets match your active search or filters.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <footer class="admin-table-footer" id="supPaginationFooter"></footer>
+    </section>
+
+    <div id="supModalOverlay" class="dm-drawer-overlay" style="display:none;"></div>
+    <aside id="supModalContent" class="dm-drawer-panel" role="dialog" aria-modal="true" aria-label="Support Ticket Drawer" style="display:none;"></aside>
+</div>
+
+@section Scripts {
+    @{
+        var supScriptPath = Server.MapPath("~/Scripts/support-tickets.js");
+        var supVer = System.IO.File.Exists(supScriptPath) ? "?v=" + System.IO.File.GetLastWriteTimeUtc(supScriptPath).Ticks : "";
+    }
+    <script src="@(Url.Content("~/Scripts/support-tickets.js") + supVer)"></script>
+}

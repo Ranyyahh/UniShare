@@ -22,6 +22,8 @@ namespace UniShare
             routes.MapRoute("Messages",      "messages",       new { controller = "Messages",      action = "Index" });
             routes.MapRoute("Notifications", "notifications",  new { controller = "Notifications", action = "Index" });
             routes.MapRoute("Login",         "login",          new { controller = "Account",       action = "Login" });
+            routes.MapRoute("Support",       "Support",        new { controller = "Support",       action = "Index" });
+            routes.MapRoute("ContactSupport","ContactSupport", new { controller = "Support",       action = "Index" });
 
             // Fallback: /{controller}/{action}/{id}
             routes.MapRoute(

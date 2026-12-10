@@ -363,6 +363,7 @@ namespace UniShare.Services
                     .Set("settlementAmount", Convert.ToDouble(settlementAmount))
                     .Set("settlementStatus", settlementStatus)
                     .Set("settlementDueAt", settlementDueAt.HasValue ? (BsonValue)settlementDueAt.Value : BsonNull.Value)
+                    .Set("settlementProofUrls", new BsonArray())
                     .Set("payerSettlementConfirmed", false)
                     .Set("recipientSettlementConfirmed", false)
                     .Unset("payerSettlementConfirmedAt")
@@ -1349,7 +1350,7 @@ namespace UniShare.Services
                 { "priority", "MEDIUM" }, { "status", "OPEN" }, { "evidenceUrls", new BsonArray((evidenceUrls ?? Enumerable.Empty<string>()).Select(x => (BsonValue)x)) }, { "events", new BsonArray() },
                 { "damageFineAmount", BsonNull.Value }, { "isDamageFineApplied", false },
                 { "settlementType", "NONE" }, { "settlementAmount", 0d }, { "settlementStatus", "NOT_REQUIRED" },
-                { "settlementDueAt", BsonNull.Value },
+                { "settlementDueAt", BsonNull.Value }, { "settlementProofUrls", new BsonArray() },
                 { "payerSettlementConfirmed", false }, { "recipientSettlementConfirmed", false },
                 { "settledAt", BsonNull.Value },
                 { "createdAt", now }, { "updatedAt", now }
@@ -1495,19 +1496,7 @@ namespace UniShare.Services
             return true;
         }
 
-        public static bool ConfirmSettlementPaid(ObjectId actorId, string recordId, out string error)
-        {
-            BsonDocument updated;
-            return ConfirmSettlementParty(actorId, recordId, true, out updated, out error);
-        }
-
-        public static bool ConfirmSettlementReceived(ObjectId actorId, string recordId, string notes, out string error)
-        {
-            BsonDocument updated;
-            return ConfirmSettlementParty(actorId, recordId, false, out updated, out error);
-        }
-
-        internal static bool ConfirmSettlementParty(ObjectId actorId, string recordId, bool isPayerAction, out BsonDocument updatedDoc, out string error)
+        public static bool SubmitSettlementProof(ObjectId actorId, string recordId, IEnumerable<string> proofUrls, out BsonDocument updatedDoc, out string error)
         {
             error = null;
             updatedDoc = null;
@@ -1527,76 +1516,58 @@ namespace UniShare.Services
                 error = "No two-party settlement is required for this dispute.";
                 return false;
             }
-            if (settlementStatus != "PENDING_SETTLEMENT" && settlementStatus != "PROOF_SUBMITTED" && settlementStatus != "OVERDUE")
+            if (settlementStatus != "PENDING_SETTLEMENT" && settlementStatus != "OVERDUE")
             {
-                error = "This settlement is already settled or closed.";
+                error = "Settlement proof has already been submitted or settled.";
                 return false;
             }
 
             var isPayer = (settlementType == "DAMAGE_FINE" && borrowerId.HasValue && borrowerId.Value == actorId) ||
                           (settlementType == "REFUND" && ownerId.HasValue && ownerId.Value == actorId);
-            var isRecipient = (settlementType == "DAMAGE_FINE" && ownerId.HasValue && ownerId.Value == actorId) ||
-                              (settlementType == "REFUND" && borrowerId.HasValue && borrowerId.Value == actorId);
-
-            if (isPayerAction && !isPayer)
+            if (!isPayer)
             {
-                error = "Only the designated payer can confirm settlement paid.";
-                return false;
-            }
-            if (!isPayerAction && !isRecipient)
-            {
-                error = "Only the settlement recipient can confirm receipt.";
+                error = "Only the designated payer can submit proof of payment.";
                 return false;
             }
 
-            var confirmField = isPayerAction ? "payerSettlementConfirmed" : "recipientSettlementConfirmed";
-            var confirmAtField = isPayerAction ? "payerSettlementConfirmedAt" : "recipientSettlementConfirmedAt";
-            var eventType = isPayerAction ? "PAYER_SETTLEMENT_CONFIRMED" : "RECIPIENT_SETTLEMENT_CONFIRMED";
+            var urls = (proofUrls ?? Enumerable.Empty<string>())
+                .Where(x => !String.IsNullOrWhiteSpace(x))
+                .Select(x => x.StartsWith("~/") ? System.Web.VirtualPathUtility.ToAbsolute(x) : (x.StartsWith("/") || x.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? x : "/" + x))
+                .Take(5)
+                .ToList();
+            if (urls.Count == 0)
+            {
+                error = "Please upload at least one proof of payment image.";
+                return false;
+            }
 
             var now = DateTime.UtcNow;
             var disputeId = dispute["disputeId"].AsObjectId;
-            var otherField = isPayerAction ? "recipientSettlementConfirmed" : "payerSettlementConfirmed";
-            var otherAlreadyConfirmed = Bool(dispute, otherField);
-
             var update = Builders<BsonDocument>.Update
-                .Set(confirmField, true)
-                .Set(confirmAtField, now)
+                .Set("settlementStatus", "PROOF_SUBMITTED")
+                .Set("settlementProofUrls", new BsonArray(urls.Select(x => (BsonValue)x)))
+                .Set("payerSettlementConfirmed", true)
+                .Set("payerSettlementConfirmedAt", now)
+                .Set("settlementSubmittedBy", actorId)
                 .Set("status", "AWAITING_SETTLEMENT")
                 .Set("updatedAt", now)
                 .Push("events", new BsonDocument
                 {
-                    { "type", eventType },
+                    { "type", "SETTLEMENT_PROOF_SUBMITTED" },
                     { "actorId", actorId },
-                    { "createdAt", now }
+                    { "createdAt", now },
+                    { "proofCount", urls.Count }
                 });
-            if (otherAlreadyConfirmed)
-            {
-                update = update.Set("settlementStatus", "SETTLED").Set("settledAt", now);
-            }
 
             updatedDoc = MongoDatabase.Disputes.FindOneAndUpdate(
                 Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) &
-                Builders<BsonDocument>.Filter.In("settlementStatus", new[] { "PENDING_SETTLEMENT", "PROOF_SUBMITTED", "OVERDUE" }) &
-                Builders<BsonDocument>.Filter.Ne(confirmField, true),
+                Builders<BsonDocument>.Filter.In("settlementStatus", new[] { "PENDING_SETTLEMENT", "OVERDUE" }),
                 update,
                 new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After });
-
             if (updatedDoc == null)
             {
-                error = "Your confirmation was already recorded or settlement status changed. Refresh and try again.";
+                error = "Settlement status changed. Refresh and try again.";
                 return false;
-            }
-
-            // Re-check atomically in case both parties confirmed concurrently.
-            var payerConfirmedNow = Bool(updatedDoc, "payerSettlementConfirmed");
-            var recipientConfirmedNow = Bool(updatedDoc, "recipientSettlementConfirmed");
-            var bothConfirmed = payerConfirmedNow && recipientConfirmedNow;
-            if (bothConfirmed && !String.Equals(ReadString(updatedDoc, "settlementStatus"), "SETTLED", StringComparison.OrdinalIgnoreCase))
-            {
-                updatedDoc = MongoDatabase.Disputes.FindOneAndUpdate(
-                    Builders<BsonDocument>.Filter.Eq("disputeId", disputeId),
-                    Builders<BsonDocument>.Update.Set("settlementStatus", "SETTLED").Set("settledAt", now).Set("updatedAt", now),
-                    new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After });
             }
 
             var bookingId = ReadObjectId(dispute, "bookingId") ?? ReadObjectId(booking, "bookingId") ?? disputeId;
@@ -1604,45 +1575,114 @@ namespace UniShare.Services
             var amount = ResolveSettlementAmount(updatedDoc, booking, payment);
             var itemName = ReadString(booking, "itemName", ReadString(dispute, "itemName", "your rental item"));
 
-            WriteAudit(actorId, eventType, "DISPUTE", disputeId,
-                new BsonDocument { { "bookingId", bookingId }, { "settlementType", settlementType }, { "amount", Convert.ToDouble(amount) }, { "bothConfirmed", bothConfirmed } });
+            WriteAudit(actorId, "SETTLEMENT_PROOF_SUBMITTED", "DISPUTE", disputeId,
+                new BsonDocument { { "bookingId", bookingId }, { "settlementType", settlementType }, { "amount", Convert.ToDouble(amount) }, { "proofCount", urls.Count } });
 
-            var otherPartyId = isPayerAction ? (settlementType == "DAMAGE_FINE" ? ownerId : borrowerId) : (settlementType == "DAMAGE_FINE" ? borrowerId : ownerId);
-            var otherUrl = (settlementType == "DAMAGE_FINE") == isPayerAction ? "/MyRentals/Index" : "/BorrowedItems/Index";
-            var actorUrl = otherUrl == "/MyRentals/Index" ? "/BorrowedItems/Index" : "/MyRentals/Index";
-
-            if (bothConfirmed)
+            var recipientId = settlementType == "DAMAGE_FINE" ? ownerId : borrowerId;
+            if (recipientId.HasValue && recipientId.Value != ObjectId.Empty)
             {
-                if (otherPartyId.HasValue && otherPartyId.Value != ObjectId.Empty)
-                {
-                    NotificationService.Create(
-                        otherPartyId.Value,
-                        "SETTLEMENT_CONFIRMED",
-                        "Settlement Completed",
-                        "Both parties confirmed the ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " cash settlement for \"" + itemName + "\". Awaiting final case closure by QCU Admin.",
-                        otherUrl);
-                }
-
-                var admins = MongoDatabase.Users.Find(x => x.Role == "ADMIN" && x.Status == "ACTIVE").ToList();
-                foreach (var admin in admins)
-                {
-                    NotificationService.Create(
-                        admin.UserId,
-                        "SETTLEMENT_CONFIRMED",
-                        "Settlement Confirmed — Ready to Resolve",
-                        "Both parties confirmed the ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " settlement for \"" + itemName + "\". You can now click Resolve Case.",
-                        "/DisputeManagement/Index");
-                }
+                NotificationService.Create(
+                    recipientId.Value,
+                    "SETTLEMENT_PROOF_SUBMITTED",
+                    "Proof of Payment Submitted",
+                    "Proof of ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " payment for \"" + itemName + "\" was uploaded. Please inspect it and confirm receipt.",
+                    settlementType == "DAMAGE_FINE" ? "/MyRentals/Index" : "/BorrowedItems/Index");
             }
-            else if (otherPartyId.HasValue && otherPartyId.Value != ObjectId.Empty)
+            return true;
+        }
+
+        public static bool ConfirmSettlementReceived(ObjectId actorId, string recordId, out BsonDocument updatedDoc, out string error)
+        {
+            error = null;
+            updatedDoc = null;
+            var dispute = FindDisputeByRecordId(recordId);
+            if (dispute == null) { error = "Dispute record not found."; return false; }
+
+            var booking = FindDisputeBooking(dispute);
+            if (booking == null) { error = "Associated booking not found."; return false; }
+
+            var ownerId = ReadObjectId(booking, "ownerId");
+            var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
+            var settlementType = ReadString(dispute, "settlementType", "NONE").Trim().ToUpperInvariant();
+            var settlementStatus = ReadString(dispute, "settlementStatus", "NOT_REQUIRED").Trim().ToUpperInvariant();
+
+            if (settlementType != "DAMAGE_FINE" && settlementType != "REFUND")
             {
-                var title = isPayerAction ? "Cash Settlement Marked Paid" : "Settlement Receipt Confirmed";
-                var body = isPayerAction
-                    ? "The other party marked the ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " cash settlement for \"" + itemName + "\" as paid. Please confirm once received."
-                    : "The other party confirmed receipt of ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " for \"" + itemName + "\". Please click Confirm Settlement Paid to complete settlement.";
-                NotificationService.Create(otherPartyId.Value, eventType, title, body, otherUrl);
+                error = "No two-party settlement is required for this dispute.";
+                return false;
+            }
+            if (settlementStatus != "PROOF_SUBMITTED" && !ReadStringArray(dispute, "settlementProofUrls").Any())
+            {
+                error = "The payer must upload proof of payment before receipt can be confirmed.";
+                return false;
             }
 
+            var isRecipient = (settlementType == "DAMAGE_FINE" && ownerId.HasValue && ownerId.Value == actorId) ||
+                              (settlementType == "REFUND" && borrowerId.HasValue && borrowerId.Value == actorId);
+            if (!isRecipient)
+            {
+                error = "Only the settlement recipient can confirm receipt.";
+                return false;
+            }
+
+            var now = DateTime.UtcNow;
+            var disputeId = dispute["disputeId"].AsObjectId;
+            var update = Builders<BsonDocument>.Update
+                .Set("recipientSettlementConfirmed", true)
+                .Set("recipientSettlementConfirmedAt", now)
+                .Set("payerSettlementConfirmed", true)
+                .Set("settlementStatus", "SETTLED")
+                .Set("settledAt", now)
+                .Set("settlementConfirmedBy", actorId)
+                .Set("status", "AWAITING_SETTLEMENT")
+                .Set("updatedAt", now)
+                .Push("events", new BsonDocument
+                {
+                    { "type", "SETTLEMENT_CONFIRMED" },
+                    { "actorId", actorId },
+                    { "createdAt", now }
+                });
+
+            updatedDoc = MongoDatabase.Disputes.FindOneAndUpdate(
+                Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) &
+                Builders<BsonDocument>.Filter.In("settlementStatus", new[] { "PENDING_SETTLEMENT", "PROOF_SUBMITTED", "OVERDUE" }),
+                update,
+                new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After });
+            if (updatedDoc == null)
+            {
+                error = "Settlement status changed or is already settled. Refresh and try again.";
+                return false;
+            }
+
+            var bookingId = ReadObjectId(dispute, "bookingId") ?? ReadObjectId(booking, "bookingId") ?? disputeId;
+            var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault();
+            var amount = ResolveSettlementAmount(updatedDoc, booking, payment);
+            var itemName = ReadString(booking, "itemName", ReadString(dispute, "itemName", "your rental item"));
+
+            WriteAudit(actorId, "SETTLEMENT_CONFIRMED", "DISPUTE", disputeId,
+                new BsonDocument { { "bookingId", bookingId }, { "settlementType", settlementType }, { "amount", Convert.ToDouble(amount) } });
+
+            var payerId = settlementType == "DAMAGE_FINE" ? borrowerId : ownerId;
+            if (payerId.HasValue && payerId.Value != ObjectId.Empty)
+            {
+                NotificationService.Create(
+                    payerId.Value,
+                    "SETTLEMENT_CONFIRMED",
+                    "Settlement Confirmed",
+                    "Receipt of your ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " settlement for \"" + itemName + "\" has been confirmed. Awaiting final case closure by QCU Admin.",
+                    settlementType == "DAMAGE_FINE" ? "/BorrowedItems/Index" : "/MyRentals/Index");
+            }
+
+            var admins = MongoDatabase.Users.Find(x => x.Role == "ADMIN" && x.Status == "ACTIVE").ToList();
+            foreach (var admin in admins)
+            {
+                NotificationService.Create(
+                    admin.UserId,
+                    "SETTLEMENT_CONFIRMED",
+                    "Settlement Confirmed — Ready to Resolve",
+                    "Proof of ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " settlement for \"" + itemName + "\" was confirmed received. You can now click Resolve Case.",
+                    "/DisputeManagement/Index");
+            }
             return true;
         }
 
@@ -1997,6 +2037,7 @@ namespace UniShare.Services
                 SettlementStatus = settlementStatus,
                 SettlementDueAt = settlementDueAt,
                 SettlementDueAtFormatted = settlementDueAt.HasValue ? settlementDueAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "",
+                SettlementProofUrls = ReadStringArray(doc, "settlementProofUrls"),
                 PayerSettlementConfirmed = payerConfirmed,
                 RecipientSettlementConfirmed = recipientConfirmed,
                 BorrowerSettlementConfirmed = borrowerConfirmed,

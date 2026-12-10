@@ -293,11 +293,13 @@
                                 : (item.Status == "Awaiting Settlement" ? "dm-pill--high"
                                 : (item.Status == "Resolved" ? "dm-pill--resolved" : "dm-pill--review"));
                             var hasSettlement = item.SettlementType == "DAMAGE_FINE" || item.SettlementType == "REFUND";
-                            string settleLabel = item.SettlementStatus == "SETTLED" ? "Settled"
+                            string settleLabel = item.SettlementStatus == "PROOF_SUBMITTED" ? "Proof Submitted"
+                                : (item.SettlementStatus == "SETTLED" ? "Settled"
                                 : (item.SettlementStatus == "OVERDUE" ? (item.SettlementEscalated ? "Overdue (Escalated)" : "Settlement Overdue")
-                                : "Pending Settlement");
-                            string settleClass = item.SettlementStatus == "SETTLED" ? "dm-pill--resolved"
-                                : (item.SettlementStatus == "OVERDUE" ? "dm-pill--urgent" : "dm-pill--high");
+                                : "Pending Settlement"));
+                            string settleClass = item.SettlementStatus == "PROOF_SUBMITTED" ? "dm-pill--review"
+                                : (item.SettlementStatus == "SETTLED" ? "dm-pill--resolved"
+                                : (item.SettlementStatus == "OVERDUE" ? "dm-pill--urgent" : "dm-pill--high"));
 
                             <tr class="clickable-row"
                                 data-id="@item.Id"

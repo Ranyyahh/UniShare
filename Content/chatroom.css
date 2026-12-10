@@ -2816,13 +2816,29 @@
     }
 
 /* System / Automated Booking Timeline Card */
+.cr-system-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+    width: 100%;
+}
+
+.cr-system-divider::before,
+.cr-system-divider::after {
+    content: "";
+    flex: 1 1 auto;
+    height: 1px;
+    background: rgba(148, 163, 184, 0.16);
+}
+
 .cr-system-event {
-    margin: 10px auto;
+    margin: 0 auto;
     max-width: 28rem;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 16px;
-    padding: 10px 16px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 999px;
+    padding: 8px 16px;
     text-align: center;
     font-size: 12px;
     line-height: 1.45;
@@ -2831,6 +2847,21 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
+}
+
+.cr-system-event--completed {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: rgba(16, 185, 129, 0.3);
+    border-radius: 16px;
+    padding: 10px 16px;
+}
+
+.cr-system-event-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #34d399;
 }
 
 .cr-system-event-icon {

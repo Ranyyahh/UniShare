@@ -35,7 +35,8 @@
 
     items.forEach(function (it) {
         it.category = categoryAliases[it.category] || it.category;
-        it.endsAt = (it.remaining !== null && it.remaining !== undefined) ? now + it.remaining * 1000 : null;
+        var expMs = it.expectedReturnAt ? new Date(it.expectedReturnAt).getTime() : NaN;
+        it.endsAt = !isNaN(expMs) ? expMs : ((it.remaining !== null && it.remaining !== undefined) ? now + it.remaining * 1000 : null);
         it.pausedMs = (it.pausedMs !== null && it.pausedMs !== undefined) ? Number(it.pausedMs) : null;
         it.lateMs = (it.lateMs !== null && it.lateMs !== undefined) ? Number(it.lateMs) : null;
 
@@ -65,9 +66,17 @@
         return pad(Math.floor(s / 3600)) + ':' + pad(Math.floor((s % 3600) / 60)) + ':' + pad(s % 60);
     }
     function today() { return new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+    function formatHandoverStamp(iso) {
+        if (!iso) { return ''; }
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) { return ''; }
+        var datePart = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        var timePart = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+        return datePart + ' \u00b7 ' + timePart;
+    }
     function byId(id) { for (var i = 0; i < items.length; i++) { if (items[i].id === id) { return items[i]; } } return null; }
     function isAwaiting(it) { return !!it.canConfirmHandover; }
-    function isInUse(it) { return (it.status === 'Ongoing' || it.status === 'Return Requested') && it.handover; }
+    function isInUse(it) { return (it.status === 'Ongoing' || it.status === 'Overdue' || it.status === 'Return Requested') && it.handover; }
     function lower(s) { return String(s).toLowerCase(); }
     function money(n) { return PESO + n.toFixed(2); }
     function priceText(n) { var value = Number(n); return (isFinite(value) ? value : 0).toFixed(2); }
@@ -92,6 +101,14 @@
             ms: ms, graceMs: graceMs, inGrace: ms > 0 && ms <= graceMs, over: ms > graceMs,
             minutes: minutes, fee: fee, live: isInUse(it)
         };
+    }
+    function overdueAmountFor(it) {
+        if (it.overdueFeeAmount > 0) return Number(it.overdueFeeAmount);
+        var l = lateInfo(it);
+        if (!l.over) return 0;
+        var chargeMs = Math.max(0, l.ms - l.graceMs);
+        var billableHours = Math.ceil(chargeMs / 3600000);
+        return Math.round(billableHours * Number(it.price || 0) * 100) / 100;
     }
     function stageOf(it) { var l = lateInfo(it); return l.over ? 'late' : (l.ms > 0 ? 'grace' : 'none'); }
 
@@ -195,8 +212,13 @@
             ? '<div style="text-align:right;"><div><span style="text-decoration:line-through;color:#94a3b8;font-size:13px;margin-right:8px;">' + money(totalVal) + '</span><strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(0) + '</strong></div>' +
               '<small style="display:block;color:#94a3b8;font-size:11px;margin-top:2px;">' + money(totalVal) + (it.paymentStatus === 'Refunded' ? ' refunded per dispute resolution' : ' charge voided per dispute resolution') + '</small></div>'
             : '<strong class="bi-total-row__value" data-ltotal="' + id + '">' + money(totalVal) + '</strong>';
+        var startedText = formatHandoverStamp(it.handoverAt);
+        var expectedReturnText = formatHandoverStamp(it.expectedReturnAt);
         return '<dl class="bi-facts">' +
-            row('Rental Period', esc(it.period)) + row('Pick-up Point', esc(it.pickup)) +
+            row('Rental Period', esc(it.period)) +
+            (startedText ? row('Rental Started', esc(startedText)) : '') +
+            (expectedReturnText ? row('Expected Return', esc(expectedReturnText)) : '') +
+            row('Pick-up Point', esc(it.pickup)) +
             row('Payment Method', esc(it.payment)) + row('Payment Status', payStatusPill(it.paymentStatus)) +
             row('Transaction ID', esc(it.txn)) +
             row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + ')</small>', PESO + fee.toFixed(2)) +
@@ -307,9 +329,53 @@
 
     function settlementBadgeMeta(status) {
         var st = String(status || 'NOT_REQUIRED').toUpperCase();
+        if (st === 'PROOF_SUBMITTED') return { cls: 'us-settle-badge--proof', label: 'Proof Submitted' };
         if (st === 'SETTLED') return { cls: 'us-settle-badge--settled', label: 'Settled' };
         if (st === 'OVERDUE') return { cls: 'us-settle-badge--overdue', label: 'Overdue' };
         return { cls: 'us-settle-badge--pending', label: 'Pending Settlement' };
+    }
+
+    function overdueSettlementCardHTML(it, overdueDue) {
+        var oStatus = String(it.overduePaymentStatus || (it.overduePaymentConfirmed ? 'CONFIRMED' : (it.overduePaymentProofUrl ? 'PROOF_SUBMITTED' : 'UNSUBMITTED'))).toUpperCase();
+        var isOverdueState = overdueDue > 0 || oStatus !== 'UNSUBMITTED' || !!it.overduePaymentProofUrl || !!it.overduePaymentConfirmed || String(it.status || '').toLowerCase() === 'overdue';
+        if (!isInUse(it) || !isOverdueState) return '';
+
+        var confirmed = oStatus === 'CONFIRMED' || !!it.overduePaymentConfirmed;
+        var hasProof = !!it.overduePaymentProofUrl;
+        var badgeCls = confirmed ? 'us-settle-badge--settled' : (oStatus === 'PROOF_SUBMITTED' || hasProof ? 'us-settle-badge--proof' : 'us-settle-badge--overdue');
+        var badgeLabel = confirmed ? 'Confirmed' : (oStatus === 'PROOF_SUBMITTED' || hasProof ? 'Proof Submitted' : 'Awaiting Proof');
+
+        var html = '<div class="us-settlement-card" id="bi-overdue-card">' +
+            '<div class="us-settlement-card__head">' +
+            '<span class="us-settlement-card__title">Overdue Late Fee Payment</span>' +
+            '<span class="us-settle-badge ' + badgeCls + '">' + esc(badgeLabel) + '</span></div>' +
+            '<div class="us-settlement-meta">' +
+            '<div class="us-settlement-meta__item"><span>Computed Overdue Fee</span><strong data-overdue-due="' + it.id + '">' + money(overdueDue) + '</strong></div>' +
+            '<div class="us-settlement-meta__item"><span>Return Gate</span><strong>' + (confirmed ? 'Unlocked (Confirmed)' : 'Locked until Lender Confirms') + '</strong></div>' +
+            '</div>';
+
+        if (hasProof) {
+            html += '<div class="us-settlement-proofs"><a class="us-settlement-proof-thumb" href="' + esc(it.overduePaymentProofUrl) + '" target="_blank" rel="noopener">' +
+                '<img src="' + esc(it.overduePaymentProofUrl) + '" alt="Overdue payment proof" /></a></div>';
+        }
+        if (confirmed) {
+            html += '<div class="bi-notice bi-notice--block" style="margin-top:8px;">' + SVG_CHECK + ' Overdue payment confirmed by the lender. You can now return the item.</div>';
+        } else {
+            if (oStatus === 'PROOF_SUBMITTED' && hasProof) {
+                html += '<p style="font-size:12px;color:#93c5fd;margin:8px 0 0;">Proof uploaded' + (it.overdueProofSubmittedAt ? ' on ' + esc(it.overdueProofSubmittedAt) : '') + '. Waiting for lender confirmation.</p>';
+            }
+            html += '<form class="us-settlement-form" id="bi-overdue-proof-form">' +
+                '<div style="font-size:12px;font-weight:600;color:#e2e8f0;">' + (hasProof ? 'Replace Proof of Overdue Payment' : 'Upload Proof of Overdue Payment') + '</div>' +
+                '<label class="bi-dropzone" id="bi-overdue-dropzone" for="bi-overdue-proof-file">' +
+                '<input id="bi-overdue-proof-file" class="bi-file-hidden" type="file" name="proofFile" accept="image/*" />' +
+                '<span class="bi-dropzone__title">Click to choose proof of payment image</span>' +
+                '<span class="bi-dropzone__help">Image files up to 5 MB (JPG, PNG, WEBP, GIF)</span></label>' +
+                '<div class="bi-photo-previews" id="bi-overdue-proof-preview" hidden></div>' +
+                '<div class="us-settlement-actions"><button type="submit" class="us-settlement-btn us-settlement-btn--primary" id="bi-overdue-proof-btn">Submit Proof of Payment</button></div>' +
+                '</form>';
+        }
+        html += '</div>';
+        return html;
     }
 
     function settlementCardHTML(it) {
@@ -317,12 +383,15 @@
         if (sType !== 'DAMAGE_FINE' && sType !== 'REFUND') return '';
 
         var badge = settlementBadgeMeta(it.settlementStatus);
-        var typeLabel = sType === 'DAMAGE_FINE' ? 'Damage Replacement Fine (Cash)' : 'Refund Settlement (Cash)';
+        var typeLabel = sType === 'DAMAGE_FINE' ? 'Damage Replacement Fine' : 'Refund Settlement';
         var amt = PESO + Number(it.settlementAmount || 0).toFixed(2);
         var bConf = !!it.borrowerSettlementConfirmed;
         var lConf = !!it.lenderSettlementConfirmed;
         var bRole = sType === 'DAMAGE_FINE' ? 'Payer' : 'Recipient';
         var lRole = sType === 'DAMAGE_FINE' ? 'Recipient' : 'Payer';
+        var proofs = (it.settlementProofUrls || []).map(function (u, idx) {
+            return '<a class="us-settlement-proof-thumb" href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Settlement proof ' + (idx + 1) + '" /></a>';
+        }).join('');
 
         var html = '<div class="us-settlement-card" id="bi-settlement-card">' +
             '<div class="us-settlement-card__head">' +
@@ -334,7 +403,7 @@
             '</div>' +
             '<div class="us-settlement-parties">' +
             '<span class="us-settle-party ' + (bConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
-            '<strong>Borrower (' + bRole + '):</strong> ' + (bConf ? 'Confirmed' : 'Pending') + '</span>' +
+            '<strong>Borrower (' + bRole + '):</strong> ' + (bConf ? 'Proof / Confirmed' : 'Pending') + '</span>' +
             '<span class="us-settle-party ' + (lConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
             '<strong>Lender (' + lRole + '):</strong> ' + (lConf ? 'Confirmed' : 'Pending') + '</span>' +
             '</div>';
@@ -342,11 +411,21 @@
         if (it.settlementEscalated) {
             html += '<div class="bi-notice bi-notice--danger bi-notice--block" style="margin:8px 0;">' + SVG_ALERT + ' Escalated to QCU Admin Dispute Management due to overdue non-payment.</div>';
         }
-        if (it.canConfirmSettlementPaid || it.canConfirmSettlementReceived || it.canEscalateSettlement) {
+        if (proofs) {
+            html += '<div class="us-settlement-proofs">' + proofs + '</div>';
+        }
+        if (it.canSubmitSettlementProof) {
+            html += '<form class="us-settlement-form" id="bi-settlement-proof-form">' +
+                '<div><label class="bi-dropzone" id="bi-settle-dropzone" for="bi-settle-photos">' +
+                '<input id="bi-settle-photos" class="bi-file-hidden" type="file" name="proofFiles" accept="image/jpeg,image/png" multiple />' +
+                '<span class="bi-dropzone__title">Click to upload or drag &amp; drop proof of payment</span>' +
+                '<span class="bi-dropzone__help">JPG or PNG, up to 5 photos (5 MB each)</span></label>' +
+                '<div class="bi-photo-previews" id="bi-settle-previews" hidden></div></div>' +
+                '<div class="us-settlement-actions"><button type="submit" class="us-settlement-btn us-settlement-btn--primary" id="bi-settle-submit-btn">Submit Proof of Payment</button></div>' +
+                '</form>';
+        }
+        if (it.canConfirmSettlementReceived || it.canEscalateSettlement) {
             html += '<div class="us-settlement-actions">';
-            if (it.canConfirmSettlementPaid) {
-                html += '<button type="button" class="us-settlement-btn us-settlement-btn--primary" id="bi-settle-paid-btn">Confirm Settlement Paid</button>';
-            }
             if (it.canConfirmSettlementReceived) {
                 html += '<button type="button" class="us-settlement-btn us-settlement-btn--success" id="bi-settle-confirm-btn">Confirm Settlement Received</button>';
             }
@@ -361,6 +440,9 @@
 
     function detailHTML(it) {
         var actions = '';
+        var overdueDue = overdueAmountFor(it);
+        var overdueGateCard = overdueSettlementCardHTML(it, overdueDue);
+        var overdueBlocked = overdueDue > 0 && !it.overduePaymentConfirmed;
         if ((it.status === 'Pending' || it.status === 'Accepted') && it.noShowReported) {
             actions = '<div class="bi-notice bi-notice--danger bi-notice--block">' + SVG_ALERT + ' A no-show report has been submitted and is awaiting administrator review.</div>';
         } else if ((it.status === 'Pending' || it.status === 'Accepted') && it.borrowerHandoverConfirmed) {
@@ -376,15 +458,32 @@
         } else if (it.returnRequested) {
             actions = '<div class="bi-notice bi-notice--block">' + SVG_RETURN + ' Return request sent to the lender' + (it.returnRequestedOn ? ' on ' + esc(it.returnRequestedOn) : '') + '. Completion is recorded after lender confirmation.</div>';
         } else if (isInUse(it)) {
-            actions = '<div class="bi-modal-actions"><button type="button" class="us-btn us-btn--danger" data-act="report" data-id="' + it.id + '">Report a problem</button>' +
-                '<button type="button" class="us-btn us-btn--primary" data-act="return" data-id="' + it.id + '">' + SVG_RETURN + ' Return Item</button></div>';
+            actions = overdueGateCard +
+                '<div class="bi-modal-actions"><button type="button" class="us-btn us-btn--danger" data-act="report" data-id="' + it.id + '">Report a problem</button>' +
+                '<button type="button" class="us-btn us-btn--primary" data-act="return" data-id="' + it.id + '"' + (overdueBlocked ? ' disabled title="Submit overdue payment proof and wait for lender confirmation before returning."' : '') + '>' + SVG_RETURN + ' Return Item</button></div>';
         } else if (it.status === 'Completed') {
             actions = '<h4 class="bi-h4">Rating &amp; Review</h4>';
             if (it.hasReviewed || it.rating) {
-                actions += '<div class="bi-review__row">' + starsStatic(it.rating || 5, true) + '<span class="bi-review__done">Reviewed &#10003;</span></div>' +
-                    (it.review ? '<p class="bi-review__text">&ldquo;' + esc(it.review) + '&rdquo;</p>' : '');
+                var oScore = Math.max(1, Math.min(5, Number(it.ownerRating || it.rating) || 5));
+                var iScore = Math.max(1, Math.min(5, Number(it.itemRating || it.rating) || 5));
+                var oStars = '';
+                var iStars = '';
+                for (var rs = 0; rs < 5; rs++) {
+                    oStars += rs < oScore ? '\u2605' : '\u2606';
+                    iStars += rs < iScore ? '\u2605' : '\u2606';
+                }
+                actions += '<div class="us-review-card">' +
+                    '<div class="us-review-card__head">' +
+                    '<span class="us-review-card__label">Your Review of Lender &amp; Item</span>' +
+                    '</div>' +
+                    '<div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px;font-size:12px;color:#cbd5e1;">' +
+                    '<span>Lender: <span class="us-review-card__stars" style="font-size:13px;">' + oStars + '<small>' + oScore + '/5</small></span></span>' +
+                    '<span>Item Condition: <span class="us-review-card__stars" style="font-size:13px;">' + iStars + '<small>' + iScore + '/5</small></span></span>' +
+                    '</div>' +
+                    (it.review ? '<p class="us-review-card__body">' + esc(it.review) + '</p>' : '<p class="us-review-card__body" style="color:#94a3b8;font-style:italic;">No written comment added.</p>') +
+                    '</div>';
             } else if (it.canReview) {
-                actions += '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">Leave a Review</button>';
+                actions += '<button type="button" class="us-btn us-btn--primary us-btn--block" data-act="rate" data-id="' + it.id + '">Rate Lender &amp; Item</button>';
             } else {
                 actions += '<div class="bi-notice">Only completed rentals can be reviewed</div>';
             }
@@ -502,14 +601,111 @@
         var tokenEl = root.querySelector('input[name="__RequestVerificationToken"]');
         var tokenVal = tokenEl ? tokenEl.value : '';
 
-        function sendPartyConfirm(btnEl, urlAttr, isPayerAction) {
-            if (!btnEl) return;
-            btnEl.addEventListener('click', function () {
-                btnEl.disabled = true;
+        var overdueForm = $('bi-overdue-proof-form');
+        if (overdueForm) {
+            var overdueFileInput = $('bi-overdue-proof-file');
+            var overduePreview = $('bi-overdue-proof-preview');
+            var selectedOverdueFile = null;
+
+            if (overdueFileInput) {
+                overdueFileInput.addEventListener('change', function () {
+                    var file = overdueFileInput.files && overdueFileInput.files[0] ? overdueFileInput.files[0] : null;
+                    if (!file) {
+                        selectedOverdueFile = null;
+                        if (overduePreview) { overduePreview.innerHTML = ''; overduePreview.hidden = true; }
+                        return;
+                    }
+                    if (!/^image\//i.test(file.type)) {
+                        toast('Select a valid image file (JPG, PNG, WEBP, or GIF).');
+                        overdueFileInput.value = '';
+                        selectedOverdueFile = null;
+                        if (overduePreview) { overduePreview.innerHTML = ''; overduePreview.hidden = true; }
+                        return;
+                    }
+                    if (file.size > 5 * 1024 * 1024) {
+                        toast('Proof of payment image must be 5 MB or smaller.');
+                        overdueFileInput.value = '';
+                        selectedOverdueFile = null;
+                        if (overduePreview) { overduePreview.innerHTML = ''; overduePreview.hidden = true; }
+                        return;
+                    }
+                    selectedOverdueFile = file;
+                    if (overduePreview) {
+                        var url = URL.createObjectURL(file);
+                        overduePreview.innerHTML = '<div class="bi-photo-preview"><img src="' + esc(url) + '" alt="Selected overdue proof" /></div>';
+                        overduePreview.hidden = false;
+                    }
+                });
+            }
+
+            overdueForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var file = selectedOverdueFile || (overdueFileInput && overdueFileInput.files && overdueFileInput.files[0] ? overdueFileInput.files[0] : null);
+                if (!file) { toast('Attach a proof of payment image first.'); return; }
+                var btn = $('bi-overdue-proof-btn');
+                if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
+                var body = new FormData();
+                if (tokenVal) body.append('__RequestVerificationToken', tokenVal);
+                body.append('id', bookingId);
+                body.append('proofFile', file, file.name);
+                fetch(root.getAttribute('data-overdue-proof-url'), { method: 'POST', credentials: 'same-origin', body: body })
+                    .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Could not submit overdue proof.'); return res; }); })
+                    .then(function (res) {
+                        it.overdueFeeAmount = res.overdueFeeAmount || overdueAmountFor(it);
+                        it.overduePaymentStatus = res.overduePaymentStatus || 'PROOF_SUBMITTED';
+                        it.overduePaymentProofUrl = res.overduePaymentProofUrl || it.overduePaymentProofUrl;
+                        it.overdueProofSubmittedAt = res.overdueProofSubmittedAtFormatted || it.overdueProofSubmittedAt;
+                        it.overduePaymentConfirmed = !!res.overduePaymentConfirmed;
+                        renderDetail();
+                        toast(res.message || 'Overdue proof of payment submitted.');
+                    })
+                    .catch(function (err) {
+                        if (btn) { btn.disabled = false; btn.textContent = 'Submit Proof of Payment'; }
+                        toast(err.message || 'Could not submit overdue proof.');
+                    });
+            });
+        }
+
+        var proofForm = $('bi-settlement-proof-form');
+        if (proofForm) {
+            var uploader = createBiPhotoUploader($('bi-settle-photos'), $('bi-settle-dropzone'), $('bi-settle-previews'), 5);
+            proofForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var files = uploader.getFiles();
+                if (!files.length) { toast('Please upload at least one proof of payment image.'); return; }
+                var btn = $('bi-settle-submit-btn');
+                if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
+                var body = new FormData();
+                if (tokenVal) body.append('__RequestVerificationToken', tokenVal);
+                body.append('id', bookingId);
+                files.forEach(function (file) { body.append('proofFiles', file, file.name); });
+                fetch(root.getAttribute('data-settlement-proof-url'), { method: 'POST', credentials: 'same-origin', body: body })
+                    .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Could not submit proof of payment.'); return res; }); })
+                    .then(function (res) {
+                        it.settlementStatus = res.settlementStatus || 'PROOF_SUBMITTED';
+                        it.settlementProofUrls = res.settlementProofUrls || it.settlementProofUrls || [];
+                        it.payerSettlementConfirmed = true;
+                        it.borrowerSettlementConfirmed = !!res.borrowerSettlementConfirmed || it.borrowerSettlementConfirmed;
+                        it.lenderSettlementConfirmed = !!res.lenderSettlementConfirmed || it.lenderSettlementConfirmed;
+                        it.canSubmitSettlementProof = false;
+                        renderDetail();
+                        toast(res.message || 'Proof of payment submitted.');
+                    })
+                    .catch(function (err) {
+                        if (btn) { btn.disabled = false; btn.textContent = 'Submit Proof of Payment'; }
+                        toast(err.message || 'Could not submit proof of payment.');
+                    });
+            });
+        }
+
+        var confirmBtn = $('bi-settle-confirm-btn');
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', function () {
+                confirmBtn.disabled = true;
                 var body = new URLSearchParams();
                 if (tokenVal) body.append('__RequestVerificationToken', tokenVal);
                 body.append('id', bookingId);
-                fetch(root.getAttribute(urlAttr), {
+                fetch(root.getAttribute('data-settlement-confirm-url'), {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
@@ -517,29 +713,23 @@
                 })
                     .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Could not confirm settlement.'); return res; }); })
                     .then(function (res) {
-                        it.settlementStatus = res.settlementStatus || it.settlementStatus;
-                        it.payerSettlementConfirmed = !!res.payerSettlementConfirmed;
-                        it.recipientSettlementConfirmed = !!res.recipientSettlementConfirmed;
-                        it.borrowerSettlementConfirmed = !!res.borrowerSettlementConfirmed;
-                        it.lenderSettlementConfirmed = !!res.lenderSettlementConfirmed;
-                        if (res.settledAtFormatted) it.settledAt = res.settledAtFormatted;
-                        if (isPayerAction) it.canConfirmSettlementPaid = false;
-                        else {
-                            it.canConfirmSettlementReceived = false;
-                            it.canEscalateSettlement = false;
-                        }
+                        it.settlementStatus = res.settlementStatus || 'SETTLED';
+                        it.payerSettlementConfirmed = true;
+                        it.recipientSettlementConfirmed = true;
+                        it.borrowerSettlementConfirmed = true;
+                        it.lenderSettlementConfirmed = true;
+                        it.settledAt = res.settledAtFormatted || today();
+                        it.canConfirmSettlementReceived = false;
+                        it.canEscalateSettlement = false;
                         renderDetail();
-                        toast(res.message || 'Settlement confirmation saved.');
+                        toast(res.message || 'Settlement receipt confirmed.');
                     })
                     .catch(function (err) {
-                        btnEl.disabled = false;
+                        confirmBtn.disabled = false;
                         toast(err.message || 'Could not confirm settlement.');
                     });
             });
         }
-
-        sendPartyConfirm($('bi-settle-paid-btn'), 'data-settlement-paid-url', true);
-        sendPartyConfirm($('bi-settle-confirm-btn'), 'data-settlement-confirm-url', false);
 
         var escalateBtn = $('bi-settle-escalate-btn');
         if (escalateBtn) {
@@ -775,6 +965,11 @@
                 [].slice.call(root.querySelectorAll('[data-lover="' + id + '"]')).forEach(function (el) { el.textContent = human(late.ms) + ' late'; });
                 [].slice.call(root.querySelectorAll('[data-ltotal="' + id + '"]')).forEach(function (el) { el.textContent = money(Number(it.total) + late.fee); });
                 [].slice.call(root.querySelectorAll('[data-lcalc="' + id + '"]')).forEach(function (el) { el.textContent = '(' + late.minutes + ' min x ' + money(perMinute(it)) + ')'; });
+                var dueAmt = overdueAmountFor(it);
+                [].slice.call(root.querySelectorAll('[data-overdue-due="' + id + '"]')).forEach(function (el) { el.textContent = money(dueAmt); });
+                if (state.detailId === id && !$('bi-overdue-card') && dueAmt > 0) {
+                    renderDetail();
+                }
             }
         });
     }
@@ -917,7 +1112,15 @@
                 it.borrowerHandoverConfirmed = true; it.canConfirmHandover = false;
                 it.handover = !!it.ownerHandoverConfirmed;
                 if (it.handover) {
-                    it.status = 'Ongoing'; it.endsAt = Date.now() + (it.hours === -3 ? 3 * 60000 : it.hours * 3600000); it.steps.handover = today();
+                    var startIso = result.handoverAt || new Date().toISOString();
+                    var fallbackEndMs = Date.now() + (it.hours === -3 ? 3 * 60000 : it.hours * 3600000);
+                    var endIso = result.expectedReturnAt || new Date(fallbackEndMs).toISOString();
+                    var parsedEndMs = new Date(endIso).getTime();
+                    it.status = 'Ongoing';
+                    it.handoverAt = startIso;
+                    it.expectedReturnAt = endIso;
+                    it.endsAt = !isNaN(parsedEndMs) ? parsedEndMs : fallbackEndMs;
+                    it.steps.handover = today();
                 } else {
                     it.status = 'Accepted'; it.endsAt = null;
                 }
@@ -988,7 +1191,7 @@
         });
     }
 
-    function doRate(id, itemRating, ownerRating, review) {
+    function doRate(id, itemRating, ownerRating, review, onDone, onError) {
         var it = byId(id);
         if (!it || !it.canReview || it.hasReviewed) {
             var errMsg = 'Only completed, unreviewed rentals can be reviewed.';
@@ -997,22 +1200,25 @@
             } else {
                 toast(errMsg);
             }
+            if (onError) onError();
             return;
         }
-        postAction(root.getAttribute('data-rate-url'), { id: id, itemRating: itemRating, ownerRating: ownerRating, review: review || '' }, function (result) {
+        postAction(root.getAttribute('data-rate-url'), { id: id, rating: ownerRating, ownerRating: ownerRating, itemConditionRating: itemRating, itemRating: itemRating, review: review || '' }, function (result) {
             it.rating = itemRating;
             it.itemRating = itemRating;
             it.ownerRating = ownerRating;
             it.review = review || '';
             it.canReview = false;
             it.hasReviewed = true;
+            if (onDone) onDone();
             render();
+            if (state.detailId === id && detail && detail.open) { renderDetail(); }
             if (window.UniShareUI && window.UniShareUI.toast && typeof window.UniShareUI.toast.success === 'function') {
                 window.UniShareUI.toast.success(result.message);
             } else {
                 toast(result.message);
             }
-        });
+        }, onError);
     }
 
     function act(name, id) {
@@ -1033,8 +1239,14 @@
             }
             state.pendingId = id;
             $('bi-rate-form').reset();
+            if ($('bi-rate-avatar')) $('bi-rate-avatar').textContent = it.initials || 'ST';
             $('bi-rate-item').textContent = it.name;
             $('bi-rate-lender').textContent = it.lender;
+            var rateThumb = $('bi-rate-thumb');
+            if (rateThumb) {
+                rateThumb.innerHTML = it.image ? '<img src="' + esc(it.image) + '" alt="" />' : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>';
+            }
+            if (typeof resetRateLenderUI === 'function') resetRateLenderUI();
             openDialog($('bi-rate'));
         }
         else if (name === 'history') {
@@ -1102,15 +1314,104 @@
         });
     }
 
+    var OWNER_RATE_LABELS = { 1: '1 \u2014 Poor', 2: '2 \u2014 Fair', 3: '3 \u2014 Good', 4: '4 \u2014 Very Good', 5: '5 \u2014 Excellent' };
+    var ITEM_RATE_LABELS = { 1: '1 \u2014 Poor Condition', 2: '2 \u2014 Fair Condition', 3: '3 \u2014 Good Condition', 4: '4 \u2014 Very Good Condition', 5: '5 \u2014 Like New / Accurate' };
+    var resetRateLenderUI = null;
+    (function () {
+        var tagsWrap = $('bi-rate-tags');
+        var textarea = $('rate-review');
+        var counter = $('bi-rate-counter');
+        var submitBtn = $('bi-rate-submit');
+
+        function wireStarGroup(wrapId, descId, inputId, labels) {
+            var wrap = $(wrapId);
+            var desc = $(descId);
+            var input = $(inputId);
+            var currentVal = 5;
+
+            function paint(val, hover) {
+                if (!wrap) return;
+                var btns = wrap.querySelectorAll('.us-review-star-btn');
+                for (var i = 0; i < btns.length; i++) {
+                    var s = Number(btns[i].getAttribute('data-star')) || 0;
+                    btns[i].classList.toggle('is-active', !hover && s <= currentVal);
+                    btns[i].classList.toggle('is-hover', !!hover && s <= val);
+                }
+                if (desc) desc.textContent = labels[hover ? val : currentVal] || labels[5];
+            }
+
+            if (wrap) {
+                wrap.addEventListener('click', function (e) {
+                    var btn = e.target.closest('.us-review-star-btn');
+                    if (!btn) return;
+                    currentVal = Number(btn.getAttribute('data-star')) || 5;
+                    if (input) input.value = String(currentVal);
+                    paint(currentVal, false);
+                });
+                wrap.addEventListener('mouseover', function (e) {
+                    var btn = e.target.closest('.us-review-star-btn');
+                    if (btn) paint(Number(btn.getAttribute('data-star')) || currentVal, true);
+                });
+                wrap.addEventListener('mouseleave', function () { paint(currentVal, false); });
+            }
+
+            return function reset() {
+                currentVal = 5;
+                if (input) input.value = '5';
+                paint(5, false);
+            };
+        }
+
+        var resetOwnerStars = wireStarGroup('bi-rate-owner-stars', 'bi-rate-owner-descriptor', 'bi-rate-owner-val', OWNER_RATE_LABELS);
+        var resetItemStars = wireStarGroup('bi-rate-item-stars', 'bi-rate-item-descriptor', 'bi-rate-item-val', ITEM_RATE_LABELS);
+
+        resetRateLenderUI = function () {
+            resetOwnerStars();
+            resetItemStars();
+            if (tagsWrap) {
+                var tags = tagsWrap.querySelectorAll('.us-review-tag');
+                for (var t = 0; t < tags.length; t++) tags[t].classList.remove('is-selected');
+            }
+            if (counter) counter.textContent = '0 / 300';
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Review'; }
+        };
+
+        if (tagsWrap) {
+            tagsWrap.addEventListener('click', function (e) {
+                var tag = e.target.closest('.us-review-tag');
+                if (tag) tag.classList.toggle('is-selected');
+            });
+        }
+        if (textarea && counter) {
+            textarea.addEventListener('input', function () {
+                counter.textContent = textarea.value.length + ' / 300';
+            });
+        }
+    })();
+
     $('bi-rate-form').addEventListener('submit', function (e) {
         e.preventDefault();
-        var f = e.target;
-        var itemRating = f.querySelector('input[name="itemRating"]:checked');
-        var ownerRating = f.querySelector('input[name="ownerRating"]:checked');
-        if (!itemRating || !ownerRating) return;
+        var itemRating = parseInt(($('bi-rate-item-val') && $('bi-rate-item-val').value) || '5', 10);
+        var ownerRating = parseInt(($('bi-rate-owner-val') && $('bi-rate-owner-val').value) || '5', 10);
+        var rawComment = ($('rate-review') ? $('rate-review').value : '').trim();
+        var selectedTags = [];
+        var tagsWrap = $('bi-rate-tags');
+        if (tagsWrap) {
+            var activeTags = tagsWrap.querySelectorAll('.us-review-tag.is-selected');
+            for (var i = 0; i < activeTags.length; i++) selectedTags.push(activeTags[i].getAttribute('data-tag'));
+        }
+        var combined = rawComment;
+        if (selectedTags.length) {
+            var tagText = selectedTags.join(', ');
+            combined = combined ? (combined + ' \u00b7 ' + tagText) : tagText;
+        }
+        if (combined.length > 300) combined = combined.substring(0, 300);
 
-        closeDialog($('bi-rate'));
-        doRate(state.pendingId, parseInt(itemRating.value, 10), parseInt(ownerRating.value, 10), f.elements.review.value.trim());
+        var submitBtn = $('bi-rate-submit');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting...'; }
+        doRate(state.pendingId, itemRating, ownerRating, combined,
+            function () { closeDialog($('bi-rate')); },
+            function () { if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Review'; } });
     });
 
     [].slice.call(root.querySelectorAll('dialog.bi-dialog')).forEach(function (d) {

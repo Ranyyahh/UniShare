@@ -1,0 +1,96 @@
+@model UniShare.Models.SupportTicketViewModel
+@using System
+@{
+    Layout = null;
+    var ticket = Model;
+    string sClass = ticket.Status == "RESOLVED" ? "dm-pill--resolved"
+        : (ticket.Status == "IN_PROGRESS" ? "dm-pill--review" : "dm-pill--open");
+}
+
+<div class="dm-drawer">
+    <header class="dm-drawer__header">
+        <div class="dm-drawer__title-group">
+            <span class="dm-drawer__eyebrow">Support Ticket &bull; #@ticket.TicketCode</span>
+            <h2 class="dm-drawer__title">@ticket.Subject</h2>
+            <p class="dm-drawer__sub">Submitted @ticket.CreatedAtFormatted &bull; @ticket.CategoryLabel</p>
+        </div>
+        <div class="dm-drawer__header-right">
+            <span class="dm-pill @sClass">@ticket.StatusLabel</span>
+            <button type="button" class="dm-drawer__close" id="btnCloseSupModal" aria-label="Close ticket drawer">&times;</button>
+        </div>
+    </header>
+
+    <div class="dm-drawer__body">
+        <section class="dm-section-card">
+            <h3 class="dm-section-label">Requester &amp; Ticket Info</h3>
+            <div class="dm-finance-bar">
+                <div class="dm-finance-pair">
+                    <span>Requester</span>
+                    <strong>@ticket.FullName</strong>
+                </div>
+                <div class="dm-finance-pair">
+                    <span>Email</span>
+                    <strong>@ticket.SchoolEmail</strong>
+                </div>
+                <div class="dm-finance-pair">
+                    <span>Account Status</span>
+                    <strong>@(ticket.IsAuthenticatedUser ? "Authenticated User" : "Guest / Logged Out")</strong>
+                </div>
+                <div class="dm-finance-pair">
+                    <span>Reference ID</span>
+                    <strong>@(!String.IsNullOrWhiteSpace(ticket.ReferenceId) ? ticket.ReferenceId : "—")</strong>
+                </div>
+            </div>
+        </section>
+
+        <section class="dm-section-card">
+            <h3 class="dm-section-label">Issue Description</h3>
+            <div class="dm-statement-box">@ticket.Description</div>
+
+            @if (ticket.AttachmentUrls != null && ticket.AttachmentUrls.Count > 0)
+            {
+                <div style="margin-top:12px;">
+                    <span class="dm-stat-mini__label" style="margin-bottom:6px;">Uploaded Screenshots</span>
+                    <div class="dm-evidence-grid">
+                        @foreach (var url in ticket.AttachmentUrls)
+                        {
+                            <a class="dm-evidence-thumb" href="@Url.Content(url)" target="_blank" rel="noopener">
+                                <img src="@Url.Content(url)" alt="Support ticket screenshot" />
+                            </a>
+                        }
+                    </div>
+                </div>
+            }
+            else
+            {
+                <p class="dm-evidence-empty" style="margin-top:10px;">No screenshots attached.</p>
+            }
+        </section>
+
+        <section class="dm-section-card">
+            <h3 class="dm-section-label">Admin Response &amp; Status</h3>
+            @if (!String.IsNullOrWhiteSpace(ticket.ResolvedByName) && ticket.Status == "RESOLVED")
+            {
+                <div class="dm-ruling-banner">
+                    <strong>Resolved by @ticket.ResolvedByName</strong> on @ticket.UpdatedAtFormatted
+                </div>
+            }
+
+            @using (Html.BeginForm("UpdateTicket", "SupportTickets", FormMethod.Post, new { id = "supAdminUpdateForm" }))
+            {
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@ticket.Id" />
+
+                <div style="margin-bottom:12px;">
+                    <label class="dm-stat-mini__label" for="supAdminReply" style="margin-bottom:6px;">Admin Reply (visible to user on My Submitted Tickets)</label>
+                    <textarea id="supAdminReply" name="adminReply" class="dm-textarea" maxlength="2000" placeholder="Write a helpful response or resolution instructions...">@ticket.AdminReply</textarea>
+                </div>
+
+                <div class="dm-actions-grid">
+                    <button type="submit" name="status" value="IN_PROGRESS" class="dm-btn dm-btn--primary">Mark In Progress</button>
+                    <button type="submit" name="status" value="RESOLVED" class="dm-btn dm-btn--emerald">Resolve Ticket</button>
+                </div>
+            }
+        </section>
+    </div>
+</div>

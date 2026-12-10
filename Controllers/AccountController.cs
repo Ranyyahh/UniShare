@@ -335,9 +335,16 @@ namespace UniShare.Controllers
                     studentInitials = sLn.Substring(0, Math.Min(2, sLn.Length)).ToUpperInvariant();
                 }
 
+                var lenderSummary = MarketplaceService.GetOwnerRatingSummary(user.UserId);
+                var borrowerSummary = MarketplaceService.GetBorrowerRatingSummary(user.UserId);
+
                 return Json(new
                 {
                     userId                 = user.UserId.ToString(),
+                    lenderRating           = lenderSummary.Item1,
+                    lenderReviewCount      = lenderSummary.Item2,
+                    borrowerRating         = borrowerSummary.Item1,
+                    borrowerReviewCount    = borrowerSummary.Item2,
                     displayName            = string.IsNullOrWhiteSpace(studentName) ? "Student" : studentName,
                     initials               = studentInitials,
                     email                  = user.SchoolEmail,

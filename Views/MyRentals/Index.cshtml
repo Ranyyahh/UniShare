@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyRentals.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyRentals.css")).Ticks)" />
 }
 
-<div class="my-rentals-page" data-messages-url="@Url.Action("Index", "Messages")" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-settlement-paid-url="@Url.Action("ConfirmSettlementPaid", "BorrowedItems")" data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")" data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
+<div class="my-rentals-page" data-messages-url="@Url.Action("Index", "Messages")" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-settlement-proof-url="@Url.Action("SubmitSettlementProof", "BorrowedItems")" data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")" data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")" data-overdue-proof-url="@Url.Action("SubmitOverduePaymentProof", "BorrowedItems")" data-overdue-confirm-url="@Url.Action("ConfirmOverduePayment", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")" data-borrower-review-url="@Url.Action("SubmitBorrowerReview", "MyRentals")">
     @Html.AntiForgeryToken()
     <!-- A. Page Header -->
     <header class="my-rentals-header">
@@ -185,6 +185,16 @@
                                     <div class="borrower-meta">
                                         <span class="borrower-name">@item.BorrowerName</span>
                                         <span class="borrower-program">@item.BorrowerProgram</span>
+                                        <span class="borrower-rep" data-borrower-rep-id="@item.BorrowerId" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#f59e0b;margin-top:2px;">
+                                            @if (item.BorrowerRating.HasValue && item.BorrowerReviewCount > 0)
+                                            {
+                                                <text>★ @item.BorrowerRating.Value.ToString("0.0") (@item.BorrowerReviewCount)</text>
+                                            }
+                                            else
+                                            {
+                                                <span style="color:#94a3b8;font-weight:500;">New Borrower</span>
+                                            }
+                                        </span>
                                     </div>
                                 </div>
                             </td>
@@ -464,6 +474,7 @@
                     <div class="rm-borrower-info">
                         <span class="rm-borrower-name" id="pendingBorrowerName"></span>
                         <span class="rm-borrower-program" id="pendingBorrowerProgram"></span>
+                        <span class="rm-borrower-rep" id="pendingBorrowerRating" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:#f59e0b;margin-top:3px;"></span>
                     </div>
                     <span class="rm-verified-badge">&#10003; Verified</span>
                 </div>
@@ -802,6 +813,7 @@
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOngoingClose">Close</button>
                 <span class="rm-footer-group">
                     <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnOngoingConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
+                    <button type="button" class="my-rentals-btn rm-btn-dispute" id="btnOngoingReportOverdue" hidden>Report Overdue / Issue</button>
                     <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOngoingConfirmReturn" disabled title="The borrower must submit the return request first.">Awaiting Borrower Return</button>
                 </span>
             </footer>
@@ -941,11 +953,13 @@
                     </dl>
                     <p class="rm-breakdown-note">Late fees are charged per started hour once the grace period has passed. This estimate keeps updating until the item is returned.</p>
                 </div>
+                <div id="mr-overdue-payment-box"></div>
             </div>
             <footer class="my-rentals-modal__footer rm-footer-split">
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOverdueClose">Close</button>
                 <span class="rm-footer-group">
                     <button type="button" class="my-rentals-btn rm-btn-confirm-cash" id="btnOverdueConfirmPayment" hidden><span aria-hidden="true">&#8369;</span><span>Confirm Cash Payment</span></button>
+                    <button type="button" class="my-rentals-btn rm-btn-dispute" id="btnOverdueReportOverdue" hidden>Report Overdue / Issue</button>
                     <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnOverdueProceedReturn" disabled title="The borrower must submit the return request first.">Awaiting Borrower Return</button>
                 </span>
             </footer>
@@ -1709,6 +1723,7 @@
                     <div class="rm-borrower-info">
                         <span class="rm-borrower-name" id="completedBorrowerName"></span>
                         <span class="rm-borrower-program" id="completedBorrowerProgram"></span>
+                        <span class="rm-borrower-rep" id="completedBorrowerRating" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:#f59e0b;margin-top:3px;"></span>
                     </div>
                     <span class="rm-verified-badge">&#10003; Verified</span>
                 </div>
@@ -1792,6 +1807,80 @@
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnCompletedClose">Close</button>
             </footer>
         </div>
+    </div>
+
+    <!-- Standalone Rate Borrower modal -->
+    <div id="modalRateBorrower"
+         class="my-rentals-modal-overlay"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="rateBorrowerModalTitle">
+        <form id="mrRateBorrowerForm" class="us-review-modal">
+            <header class="us-mhead">
+                <div class="us-mhead__left">
+                    <span class="us-mhead__icon us-mhead__icon--indigo" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    </span>
+                    <div class="us-mhead__copy">
+                        <span class="us-mhead__eyebrow">LENDER REVIEW</span>
+                        <h2 id="rateBorrowerModalTitle" class="us-mhead__title">Rate Borrower</h2>
+                        <p class="us-mhead__sub">Share your rental experience with the borrower.</p>
+                    </div>
+                </div>
+                <button type="button" class="us-mhead__close" id="btnCloseRateBorrowerModal" aria-label="Close">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+                </button>
+            </header>
+            <div class="us-review-modal__body">
+                <div class="us-review-summary">
+                    <div class="us-review-summary__person">
+                        <span class="us-review-summary__avatar" id="rateBorrowerAvatar">ST</span>
+                        <div class="us-review-summary__meta">
+                            <span class="us-review-summary__name" id="rateBorrowerName"></span>
+                            <span class="us-review-summary__badge">&#10003; Verified Borrower</span>
+                        </div>
+                    </div>
+                    <div class="us-review-summary__item">
+                        <div class="us-review-summary__thumb" id="rateBorrowerThumb" aria-hidden="true"></div>
+                        <span class="us-review-summary__item-title" id="rateBorrowerItem"></span>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="us-review-field-label">
+                        <span>Overall Rating</span>
+                        <span class="us-review-descriptor" id="mrRateBorrowerDescriptor">5 — Excellent</span>
+                    </div>
+                    <div class="us-review-stars-row" id="mrRateBorrowerStars" role="radiogroup" aria-label="Overall Rating">
+                        <button type="button" class="us-review-star-btn is-active" data-star="1" aria-label="1 star">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="2" aria-label="2 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="3" aria-label="3 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="4" aria-label="4 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="5" aria-label="5 stars">&#9733;</button>
+                    </div>
+                    <input type="hidden" id="mrRateBorrowerVal" value="5" />
+                </div>
+
+                <div>
+                    <div class="us-review-field-label"><span>Quick Highlights (Optional)</span></div>
+                    <div class="us-review-tags" id="mrRateBorrowerTags">
+                        <button type="button" class="us-review-tag" data-tag="On-Time Return">On-Time Return</button>
+                        <button type="button" class="us-review-tag" data-tag="Handled With Care">Handled With Care</button>
+                        <button type="button" class="us-review-tag" data-tag="Smooth Communication">Smooth Communication</button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="us-review-field-label" for="mrRateBorrowerComment"><span>Comment (Optional)</span></label>
+                    <textarea id="mrRateBorrowerComment" class="us-review-textarea" rows="3" maxlength="300" placeholder="Punctual return, took good care of the item..."></textarea>
+                    <div class="us-review-counter" id="mrRateBorrowerCounter">0 / 300</div>
+                </div>
+            </div>
+            <footer class="my-rentals-modal__footer" style="justify-content:flex-end;">
+                <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnCancelRateBorrower">Cancel</button>
+                <button type="submit" class="my-rentals-btn my-rentals-btn-primary" id="btnSubmitRateBorrower">Submit Review</button>
+            </footer>
+        </form>
     </div>
 
     <!-- Confirmation step shared by Mark as Returned / Mark as Completed / Mark as Resolved -->

@@ -46,6 +46,7 @@ namespace UniShare.Models
         public string SettlementStatus { get; set; } = "NOT_REQUIRED";
         public DateTime? SettlementDueAt { get; set; }
         public string SettlementDueAtFormatted { get; set; }
+        public IList<string> SettlementProofUrls { get; set; } = new List<string>();
         public bool PayerSettlementConfirmed { get; set; }
         public bool RecipientSettlementConfirmed { get; set; }
         public bool BorrowerSettlementConfirmed { get; set; }

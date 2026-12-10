@@ -80,6 +80,22 @@
                     </div>
 
                     <div class="op-stat-tile">
+                        <span class="op-stat-tile__label">Borrower Rating</span>
+                        <div class="op-stat-tile__value op-stat-tile__value--rating">
+                            <span class="op-star" aria-hidden="true">★</span>
+                            @if (Model.BorrowerRating.HasValue && Model.BorrowerReviewCount > 0)
+                            {
+                                <span>@Model.BorrowerRating.Value.ToString("0.0")</span>
+                                <small>(@Model.BorrowerReviewCount)</small>
+                            }
+                            else
+                            {
+                                <span>New Borrower</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="op-stat-tile">
                         <span class="op-stat-tile__label">Completed @(Model.CompletedRentals == 1 ? "Rental" : "Rentals")</span>
                         <div class="op-stat-tile__value tabular-nums">@Model.CompletedRentals</div>
                     </div>
@@ -298,12 +314,13 @@
                         <div class="op-review-head">
                             <div class="op-review-author">
                                 <strong>@review.ReviewerName</strong>
+                                <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(99,102,241,0.12);color:#4f46e5;">@(string.Equals(review.ReviewerRole, "LENDER", StringComparison.OrdinalIgnoreCase) ? "From Lender" : "From Borrower")</span>
                                 <time datetime="@review.CreatedAt.ToString("yyyy-MM-dd")">@review.CreatedAt.ToString("MMM d, yyyy")</time>
                             </div>
                             <div class="op-review-ratings">
                                 @if (review.OwnerRating.HasValue)
                                 {
-                                    <span><small>Owner</small> ★ @review.OwnerRating.Value.ToString("0.0")</span>
+                                    <span><small>@(string.Equals(review.ReviewerRole, "LENDER", StringComparison.OrdinalIgnoreCase) ? "Borrower" : "Owner")</small> ★ @review.OwnerRating.Value.ToString("0.0")</span>
                                 }
                                 @if (review.ItemRating.HasValue)
                                 {

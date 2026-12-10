@@ -95,12 +95,14 @@
         ongoingModal: document.getElementById('modalOngoing'),
         btnCloseOngoingModal: document.getElementById('btnCloseOngoingModal'),
         btnOngoingClose: document.getElementById('btnOngoingClose'),
+        btnOngoingReportOverdue: document.getElementById('btnOngoingReportOverdue'),
         btnOngoingConfirmReturn: document.getElementById('btnOngoingConfirmReturn'),
 
         // Overdue / Return / Dispute modals
         overdueModal: document.getElementById('modalOverdue'),
         btnCloseOverdueModal: document.getElementById('btnCloseOverdueModal'),
         btnOverdueClose: document.getElementById('btnOverdueClose'),
+        btnOverdueReportOverdue: document.getElementById('btnOverdueReportOverdue'),
         btnOverdueProceedReturn: document.getElementById('btnOverdueProceedReturn'),
         returnModal: document.getElementById('modalReturn'),
         btnCloseReturnModal: document.getElementById('btnCloseReturnModal'),
@@ -131,6 +133,7 @@
 
         // Accepted / Declined / Disputed / Completed modals and the shared confirmation step
         acceptedModal: document.getElementById('modalAccepted'),
+        rateBorrowerModal: document.getElementById('modalRateBorrower'),
         btnCloseAcceptedModal: document.getElementById('btnCloseAcceptedModal'),
         btnAcceptedCancelRental: document.getElementById('btnAcceptedCancelRental'),
         btnAcceptedReportNoShow: document.getElementById('btnAcceptedReportNoShow'),
@@ -408,6 +411,22 @@
         }
 
         return new Date(y, mo, d, h, mi, sec);
+    }
+
+    function getActualStartDate(rental) {
+        return rental ? (parseIsoDate(rental.HandoverAt) || parseIsoDate(rental.HandoverDate)) : null;
+    }
+
+    function getExpectedReturnDate(rental) {
+        if (!rental) return null;
+        var explicitEnd = parseIsoDate(rental.ExpectedReturnAt) || parseIsoDate(rental.ExpectedReturnDate);
+        if (explicitEnd) return explicitEnd;
+        var actualStart = parseIsoDate(rental.HandoverAt);
+        return actualStart ? new Date(actualStart.getTime() + durationMs(rental.DurationHours)) : null;
+    }
+
+    function formatDateTimeLocal(d) {
+        return d ? formatDateOnly(d) + ' \u00b7 ' + formatTimeOfDay(d) : '';
     }
 
     function parseItemDate(dateVal) {
@@ -802,7 +821,8 @@
         borrowerState.className = borrowerConfirmed ? 'is-confirmed' : 'is-awaiting';
         activeDetailRental = rental;
         var timerField = document.getElementById('detailsTimerField');
-        if (timerField) timerField.hidden = !(ownerConfirmed && borrowerConfirmed && rental.HandoverDate);
+        var actualStart = getActualStartDate(rental);
+        if (timerField) timerField.hidden = !(ownerConfirmed && borrowerConfirmed && actualStart);
         updateDetailsTimer();
         if (detailsTimer) clearInterval(detailsTimer);
         if (timerField && !timerField.hidden) detailsTimer = setInterval(updateDetailsTimer, 1000);
@@ -831,9 +851,11 @@
     function updateDetailsTimer() {
         var el = document.getElementById('detailsTimer');
         if (!el || !activeDetailRental) return;
-        var start = parseIsoDate(activeDetailRental.HandoverDate);
+        var start = getActualStartDate(activeDetailRental);
         if (!start) { el.textContent = 'Timer starts after both confirmations.'; return; }
-        var seconds = Math.max(0, Math.floor((start.getTime() + durationMs(activeDetailRental.DurationHours) - Date.now()) / 1000));
+        var end = getExpectedReturnDate(activeDetailRental);
+        var endMs = end ? end.getTime() : (start.getTime() + durationMs(activeDetailRental.DurationHours));
+        var seconds = Math.max(0, Math.floor((endMs - Date.now()) / 1000));
         el.textContent = seconds > 0 ? 'Time remaining: ' + formatClock(seconds * 1000) : 'Rental period ended';
     }
 
@@ -894,7 +916,7 @@
         return [elements.pendingModal, elements.acceptModal, elements.declineModal, elements.ongoingModal,
         elements.overdueModal, elements.returnModal, elements.disputeModal,
         elements.acceptedModal, elements.declinedModal, elements.disputedModal, elements.completedModal,
-        elements.statusConfirmModal];
+        elements.rateBorrowerModal, elements.statusConfirmModal];
     }
 
     function getOpenFlowModal() {
@@ -1053,6 +1075,7 @@
         setText('pendingBorrowerInitials', rental.BorrowerInitials);
         setText('pendingBorrowerName', rental.BorrowerName);
         setText('pendingBorrowerProgram', rental.BorrowerProgram);
+        renderBorrowerRepBadge(document.getElementById('pendingBorrowerRating'), rental);
         setText('pendingHandoverDate', rental.HandoverDateFormatted);
         setText('pendingHandoverTime', rental.HandoverTimeFormatted);
         setText('pendingDuration', rental.Duration);
@@ -1557,7 +1580,10 @@
                 rental.OwnerHandoverConfirmed = !!result.ownerConfirmed;
                 rental.BorrowerHandoverConfirmed = !!result.borrowerConfirmed;
                 rental.Status = result.status === 'ONGOING' ? 'Ongoing' : 'Accepted';
+                rental.HandoverAt = result.handoverAt || rental.HandoverAt;
+                rental.ExpectedReturnAt = result.expectedReturnAt || rental.ExpectedReturnAt;
                 rental.HandoverDate = result.handoverAt || rental.HandoverDate;
+                if (result.expectedReturnAt) rental.ExpectedReturnDate = result.expectedReturnAt;
                 if (isOwner) {
                     rental.OwnerHandoverConfirmedAt = formatDateTime(new Date());
                 } else {
@@ -1976,6 +2002,7 @@
         flow.returnFocus = null;
 
         fillStatusModal('completed', rental);
+        renderBorrowerRepBadge(document.getElementById('completedBorrowerRating'), rental);
         setText('completedRequestedOn', rental.RequestDateFormatted);
         setText('completedStartedOn', rental.HandoverScheduleFormatted);
         setText('completedReturnedOn', rental.ReturnedAtFormatted);
@@ -2021,27 +2048,251 @@
                     '</div>';
                 outcomeHtml += buildSettlementCardHtml(rental, 'completed');
             }
+            outcomeHtml += buildBorrowerReviewSectionHtml(rental);
             outcomeHtml += '</div>';
             completedBody.insertAdjacentHTML('beforeend', outcomeHtml);
             bindSettlementControls(completedBody.querySelector('#mr-completed-outcome'), rental);
+            bindBorrowerReviewControls(completedBody.querySelector('#mr-completed-outcome'), rental);
         }
 
         showFlowModal(elements.completedModal, elements.btnCloseCompletedModal);
+    }
+
+    function renderBorrowerRepBadge(el, rental) {
+        if (!el || !rental) return;
+        var count = Number(rental.BorrowerReviewCount) || 0;
+        var rating = rental.BorrowerRating;
+        if (rating !== null && rating !== undefined && !isNaN(Number(rating)) && count > 0) {
+            el.style.color = '#f59e0b';
+            el.textContent = '\u2605 ' + Number(rating).toFixed(1) + ' (' + count + ')';
+        } else {
+            el.style.color = '#94a3b8';
+            el.textContent = 'New Borrower';
+        }
+    }
+
+    function updateTableBorrowerRepBadges(borrowerId, rating, count) {
+        if (!borrowerId) return;
+        var els = document.querySelectorAll('.borrower-rep[data-borrower-rep-id="' + borrowerId + '"]');
+        for (var i = 0; i < els.length; i++) {
+            renderBorrowerRepBadge(els[i], { BorrowerRating: rating, BorrowerReviewCount: count });
+        }
+    }
+
+    function buildBorrowerReviewSectionHtml(rental) {
+        if (!rental || !rental.CanManageRequest) return '';
+        if (rental.HasReviewedBorrower) {
+            var starsCount = Math.max(1, Math.min(5, Number(rental.SubmittedBorrowerRating) || 5));
+            var starsText = '';
+            for (var i = 0; i < 5; i++) starsText += i < starsCount ? '\u2605' : '\u2606';
+            return '<div id="mr-borrower-review-section" class="us-review-card">' +
+                '<div class="us-review-card__head">' +
+                '<span class="us-review-card__label">Your Review of Borrower</span>' +
+                '<span class="us-review-card__stars">' + starsText + '<small>' + starsCount + '/5</small></span>' +
+                '</div>' +
+                (rental.SubmittedBorrowerReview
+                    ? '<p class="us-review-card__body">' + esc(rental.SubmittedBorrowerReview) + '</p>'
+                    : '<p class="us-review-card__body" style="color:#94a3b8;font-style:italic;">No written comment added.</p>') +
+                (rental.SubmittedBorrowerRatedAtFormatted
+                    ? '<div class="us-review-card__meta">Submitted on ' + esc(rental.SubmittedBorrowerRatedAtFormatted) + '</div>'
+                    : '') +
+                '</div>';
+        }
+        if (!rental.CanReviewBorrower) return '';
+        return '<div id="mr-borrower-review-section" class="us-review-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
+            '<div><div style="font-size:13px;font-weight:700;color:#f8fafc;">Rate Borrower</div>' +
+            '<div style="font-size:12px;color:#94a3b8;">Share how ' + esc(rental.BorrowerName || 'the borrower') + ' handled the item and return.</div></div>' +
+            '<button type="button" id="btnOpenRateBorrowerModal" class="my-rentals-btn my-rentals-btn-primary" style="padding:8px 16px;font-size:13px;">Rate Borrower</button>' +
+            '</div>';
+    }
+
+    var activeRateBorrowerRental = null;
+    var MR_RATE_LABELS = { 1: '1 \u2014 Poor', 2: '2 \u2014 Fair', 3: '3 \u2014 Good', 4: '4 \u2014 Very Good', 5: '5 \u2014 Excellent' };
+
+    (function initRateBorrowerModal() {
+        var modal = document.getElementById('modalRateBorrower');
+        var form = document.getElementById('mrRateBorrowerForm');
+        if (!modal || !form) return;
+
+        var closeBtn = document.getElementById('btnCloseRateBorrowerModal');
+        var cancelBtn = document.getElementById('btnCancelRateBorrower');
+        var submitBtn = document.getElementById('btnSubmitRateBorrower');
+        var starsWrap = document.getElementById('mrRateBorrowerStars');
+        var descEl = document.getElementById('mrRateBorrowerDescriptor');
+        var valInput = document.getElementById('mrRateBorrowerVal');
+        var tagsWrap = document.getElementById('mrRateBorrowerTags');
+        var commentInput = document.getElementById('mrRateBorrowerComment');
+        var counterEl = document.getElementById('mrRateBorrowerCounter');
+        var currentVal = 5;
+
+        function paintStars(val, hover) {
+            if (!starsWrap) return;
+            var btns = starsWrap.querySelectorAll('.us-review-star-btn');
+            for (var i = 0; i < btns.length; i++) {
+                var s = Number(btns[i].getAttribute('data-star')) || 0;
+                btns[i].classList.toggle('is-active', !hover && s <= currentVal);
+                btns[i].classList.toggle('is-hover', !!hover && s <= val);
+            }
+            if (descEl) descEl.textContent = MR_RATE_LABELS[hover ? val : currentVal] || '5 \u2014 Excellent';
+        }
+
+        function closeRateModal() {
+            modal.classList.remove('is-open');
+        }
+
+        window.__openRateBorrowerModal = function (rental) {
+            activeRateBorrowerRental = rental;
+            form.reset();
+            currentVal = 5;
+            if (valInput) valInput.value = '5';
+            paintStars(5, false);
+            if (tagsWrap) {
+                var tags = tagsWrap.querySelectorAll('.us-review-tag');
+                for (var t = 0; t < tags.length; t++) tags[t].classList.remove('is-selected');
+            }
+            if (counterEl) counterEl.textContent = '0 / 300';
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Review'; }
+
+            setText('rateBorrowerAvatar', rental.BorrowerInitials || 'ST');
+            setText('rateBorrowerName', rental.BorrowerName || 'Student');
+            setText('rateBorrowerItem', rental.ItemName || 'Rental Item');
+            var thumbEl = document.getElementById('rateBorrowerThumb');
+            if (thumbEl) {
+                thumbEl.innerHTML = rental.ItemImageUrl
+                    ? '<img src="' + esc(rental.ItemImageUrl) + '" alt="" />'
+                    : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>';
+            }
+
+            modal.classList.add('is-open');
+            if (commentInput) commentInput.focus();
+        };
+
+        if (closeBtn) closeBtn.addEventListener('click', closeRateModal);
+        if (cancelBtn) cancelBtn.addEventListener('click', closeRateModal);
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) closeRateModal();
+        });
+
+        if (starsWrap) {
+            starsWrap.addEventListener('click', function (e) {
+                var btn = e.target.closest ? e.target.closest('.us-review-star-btn') : null;
+                if (!btn) return;
+                currentVal = Number(btn.getAttribute('data-star')) || 5;
+                if (valInput) valInput.value = String(currentVal);
+                paintStars(currentVal, false);
+            });
+            starsWrap.addEventListener('mouseover', function (e) {
+                var btn = e.target.closest ? e.target.closest('.us-review-star-btn') : null;
+                if (btn) paintStars(Number(btn.getAttribute('data-star')) || currentVal, true);
+            });
+            starsWrap.addEventListener('mouseleave', function () { paintStars(currentVal, false); });
+        }
+
+        if (tagsWrap) {
+            tagsWrap.addEventListener('click', function (e) {
+                var tag = e.target.closest ? e.target.closest('.us-review-tag') : null;
+                if (tag) tag.classList.toggle('is-selected');
+            });
+        }
+
+        if (commentInput && counterEl) {
+            commentInput.addEventListener('input', function () {
+                counterEl.textContent = commentInput.value.length + ' / 300';
+            });
+        }
+
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var rental = activeRateBorrowerRental;
+            if (!rental) return;
+
+            var selectedRating = parseInt((valInput && valInput.value) || String(currentVal), 10) || 5;
+            var rawComment = (commentInput ? commentInput.value : '').trim();
+            var selectedTags = [];
+            if (tagsWrap) {
+                var activeTags = tagsWrap.querySelectorAll('.us-review-tag.is-selected');
+                for (var i = 0; i < activeTags.length; i++) selectedTags.push(activeTags[i].getAttribute('data-tag'));
+            }
+            var combined = rawComment;
+            if (selectedTags.length) {
+                var tagText = selectedTags.join(', ');
+                combined = combined ? (combined + ' \u00b7 ' + tagText) : tagText;
+            }
+            if (combined.length > 300) combined = combined.substring(0, 300);
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Submitting...';
+            }
+
+            postRentalAction('data-borrower-review-url', rental.BookingObjectId, function (res) {
+                if (!res || !res.ok) {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Submit Review';
+                    }
+                    if (window.UniShareUI && window.UniShareUI.toast) {
+                        window.UniShareUI.toast.error((res && res.message) || 'Could not submit borrower review.', 'Review Error');
+                    }
+                    return;
+                }
+
+                rental.HasReviewedBorrower = true;
+                rental.CanReviewBorrower = false;
+                rental.SubmittedBorrowerRating = res.rating || selectedRating;
+                rental.SubmittedBorrowerReview = res.review !== undefined ? res.review : combined;
+                rental.SubmittedBorrowerRatedAtFormatted = res.ratedAtFormatted || '';
+                if (res.borrowerRating !== undefined) rental.BorrowerRating = res.borrowerRating;
+                if (res.borrowerReviewCount !== undefined) rental.BorrowerReviewCount = res.borrowerReviewCount;
+
+                renderBorrowerRepBadge(document.getElementById('completedBorrowerRating'), rental);
+                updateTableBorrowerRepBadges(rental.BorrowerId, rental.BorrowerRating, rental.BorrowerReviewCount);
+
+                var completedBody = elements.completedModal ? elements.completedModal.querySelector('.my-rentals-modal__body') : null;
+                var section = completedBody ? completedBody.querySelector('#mr-borrower-review-section') : null;
+                if (section) {
+                    section.outerHTML = buildBorrowerReviewSectionHtml(rental);
+                }
+
+                closeRateModal();
+                if (window.UniShareUI && window.UniShareUI.toast) {
+                    window.UniShareUI.toast.success(res.message || 'Borrower review submitted.', 'Review Submitted');
+                }
+            }, { rating: String(selectedRating), review: combined });
+        });
+    })();
+
+    function bindBorrowerReviewControls(container, rental) {
+        if (!container || !rental || !rental.CanReviewBorrower || rental.HasReviewedBorrower) return;
+        var openBtn = container.querySelector('#btnOpenRateBorrowerModal');
+        if (openBtn && typeof window.__openRateBorrowerModal === 'function') {
+            openBtn.addEventListener('click', function () {
+                window.__openRateBorrowerModal(rental);
+            });
+        }
     }
 
     function buildSettlementCardHtml(rental, prefix) {
         var sType = String(rental.SettlementType || 'NONE').toUpperCase();
         if (sType !== 'DAMAGE_FINE' && sType !== 'REFUND') return '';
         var sStatus = String(rental.SettlementStatus || 'NOT_REQUIRED').toUpperCase();
-        var badgeCls = sStatus === 'SETTLED' ? 'us-settle-badge--settled'
-            : (sStatus === 'OVERDUE' ? 'us-settle-badge--overdue' : 'us-settle-badge--pending');
-        var badgeLabel = sStatus === 'SETTLED' ? 'Settled'
-            : (sStatus === 'OVERDUE' ? 'Overdue' : 'Pending Settlement');
-        var typeLabel = sType === 'DAMAGE_FINE' ? 'Damage Replacement Fine (Cash)' : 'Refund Settlement (Cash)';
+        var badgeCls = sStatus === 'PROOF_SUBMITTED' ? 'us-settle-badge--proof'
+            : (sStatus === 'SETTLED' ? 'us-settle-badge--settled'
+            : (sStatus === 'OVERDUE' ? 'us-settle-badge--overdue' : 'us-settle-badge--pending'));
+        var badgeLabel = sStatus === 'PROOF_SUBMITTED' ? 'Proof Submitted'
+            : (sStatus === 'SETTLED' ? 'Settled'
+            : (sStatus === 'OVERDUE' ? 'Overdue' : 'Pending Settlement'));
+        var typeLabel = sType === 'DAMAGE_FINE' ? 'Damage Replacement Fine' : 'Refund Settlement';
         var bConf = !!rental.BorrowerSettlementConfirmed;
         var lConf = !!rental.LenderSettlementConfirmed;
         var bRole = sType === 'DAMAGE_FINE' ? 'Payer' : 'Recipient';
         var lRole = sType === 'DAMAGE_FINE' ? 'Recipient' : 'Payer';
+        var proofsHtml = '';
+        var urls = rental.SettlementProofUrls || [];
+        for (var i = 0; i < urls.length; i++) {
+            var u = normalizeEvidenceUrl(urls[i]);
+            if (u) proofsHtml += '<a class="us-settlement-proof-thumb" href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Settlement proof ' + (i + 1) + '" /></a>';
+        }
 
         var html = '<div class="us-settlement-card">' +
             '<div class="us-settlement-card__head">' +
@@ -2053,18 +2304,25 @@
             '</div>' +
             '<div class="us-settlement-parties">' +
             '<span class="us-settle-party ' + (bConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
-            '<strong>Borrower (' + bRole + '):</strong> ' + (bConf ? 'Confirmed' : 'Pending') + '</span>' +
+            '<strong>Borrower (' + bRole + '):</strong> ' + (bConf ? 'Proof / Confirmed' : 'Pending') + '</span>' +
             '<span class="us-settle-party ' + (lConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
             '<strong>Lender (' + lRole + '):</strong> ' + (lConf ? 'Confirmed' : 'Pending') + '</span>' +
             '</div>';
         if (rental.SettlementEscalated) {
             html += '<div class="rm-warning-notice rm-warning-notice--danger" style="margin:8px 0;">Escalated to QCU Admin Dispute Management due to overdue non-payment.</div>';
         }
-        if (rental.CanConfirmSettlementPaid || rental.CanConfirmSettlementReceived || rental.CanEscalateSettlement) {
+        if (proofsHtml) {
+            html += '<div class="us-settlement-proofs">' + proofsHtml + '</div>';
+        }
+        if (rental.CanSubmitSettlementProof) {
+            html += '<form class="us-settlement-form" data-mr-settle-form="' + prefix + '">' +
+                '<div style="font-size:12px;font-weight:600;color:#e2e8f0;">Upload Proof of Payment</div>' +
+                '<input type="file" name="proofFiles" accept="image/jpeg,image/png" multiple required style="font-size:12px;color:#cbd5e1;" />' +
+                '<div class="us-settlement-actions"><button type="submit" class="us-settlement-btn us-settlement-btn--primary">Submit Proof of Payment</button></div>' +
+                '</form>';
+        }
+        if (rental.CanConfirmSettlementReceived || rental.CanEscalateSettlement) {
             html += '<div class="us-settlement-actions">';
-            if (rental.CanConfirmSettlementPaid) {
-                html += '<button type="button" class="us-settlement-btn us-settlement-btn--primary" data-mr-settle-paid="true">Confirm Settlement Paid</button>';
-            }
             if (rental.CanConfirmSettlementReceived) {
                 html += '<button type="button" class="us-settlement-btn us-settlement-btn--success" data-mr-settle-confirm="true">Confirm Settlement Received</button>';
             }
@@ -2079,19 +2337,35 @@
 
     function bindSettlementControls(container, rental) {
         if (!container || !rental) return;
-        var paidBtn = container.querySelector('[data-mr-settle-paid]');
-        if (paidBtn) {
-            paidBtn.addEventListener('click', function () {
-                paidBtn.disabled = true;
-                postRentalAction('data-settlement-paid-url', rental.BookingObjectId, function (res) {
-                    if (!res || !res.ok) {
-                        paidBtn.disabled = false;
-                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(res && res.message ? res.message : 'Unable to confirm settlement.', 'Error');
-                        return;
-                    }
-                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Payment confirmed.', 'Settlement Updated');
-                    window.location.reload();
-                }, {});
+        var root = document.querySelector('.my-rentals-page');
+        var tokenEl = document.querySelector('input[name="__RequestVerificationToken"]');
+        var tokenVal = tokenEl ? tokenEl.value : '';
+        var proofForm = container.querySelector('[data-mr-settle-form]');
+        if (proofForm) {
+            proofForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var fileInput = proofForm.elements.proofFiles;
+                var files = fileInput && fileInput.files ? Array.prototype.slice.call(fileInput.files) : [];
+                if (!files.length) {
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.warning('Please upload at least one proof of payment image.', 'Proof Required');
+                    return;
+                }
+                var btn = proofForm.querySelector('button[type="submit"]');
+                if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
+                var body = new FormData();
+                if (tokenVal) body.append('__RequestVerificationToken', tokenVal);
+                body.append('id', rental.BookingObjectId || '');
+                files.forEach(function (f) { body.append('proofFiles', f, f.name); });
+                fetch(root.getAttribute('data-settlement-proof-url'), { method: 'POST', credentials: 'same-origin', body: body })
+                    .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Unable to submit proof of payment.'); return res; }); })
+                    .then(function (res) {
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Proof of payment submitted.', 'Settlement Updated');
+                        window.location.reload();
+                    })
+                    .catch(function (err) {
+                        if (btn) { btn.disabled = false; btn.textContent = 'Submit Proof of Payment'; }
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(err.message || 'Unable to submit proof of payment.', 'Error');
+                    });
             });
         }
         var confirmBtn = container.querySelector('[data-mr-settle-confirm]');
@@ -2106,7 +2380,7 @@
                     }
                     if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Settlement receipt confirmed.', 'Settlement Updated');
                     window.location.reload();
-                }, { notes: '' });
+                }, {});
             });
         }
         var escalateBtn = container.querySelector('[data-mr-settle-escalate]');
@@ -2145,15 +2419,18 @@
         setText('ongoingBorrowerInitials', rental.BorrowerInitials);
         setText('ongoingBorrowerName', rental.BorrowerName);
         setText('ongoingBorrowerProgram', rental.BorrowerProgram);
-        setText('ongoingHandoverDate', rental.HandoverDateFormatted);
-        setText('ongoingHandoverTime', rental.HandoverTimeFormatted);
+        var actualStart = getActualStartDate(rental);
+        var expectedReturn = getExpectedReturnDate(rental);
+        setText('ongoingHandoverDate', actualStart ? formatDateOnly(actualStart) : rental.HandoverDateFormatted);
+        setText('ongoingHandoverTime', actualStart ? formatTimeOfDay(actualStart) : rental.HandoverTimeFormatted);
         setText('ongoingDuration', rental.Duration);
         setText('ongoingReplacementValue', formatPeso(rental.ReplacementValue) + ' (not collected upfront; applies only if damaged or lost)');
         setText('ongoingHandoverLocation', rental.HandoverLocation);
-        setText('ongoingExpectedReturn', rental.ExpectedReturnFormatted);
+        setText('ongoingExpectedReturn', expectedReturn ? formatDateTimeLocal(expectedReturn) : rental.ExpectedReturnFormatted);
         setText('ongoingFeeBreakdown', rental.RentalFeeFormatted);
-        setText('ongoingStartedLabel', rental.HandoverScheduleFormatted);
-        setText('ongoingEndLabel', rental.ExpectedReturnFormatted);
+        setText('ongoingStartedLabel', actualStart ? formatDateTimeLocal(actualStart) : rental.HandoverScheduleFormatted);
+        setText('ongoingEndLabel', expectedReturn ? formatDateTimeLocal(expectedReturn) : rental.ExpectedReturnFormatted);
+        if (elements.btnOngoingReportOverdue) elements.btnOngoingReportOverdue.hidden = true;
         syncPaymentUI(rental);
 
         showFlowModal(elements.ongoingModal, elements.btnCloseOngoingModal);
@@ -2206,8 +2483,8 @@
     // Remaining time, grace period countdown, progress bar and elapsed/total labels all come from
     // the same start (handover) and expected-return timestamps, so they always agree.
     function updateCountdown(rental) {
-        var start = parseIsoDate(rental.HandoverDate);
-        var end = parseIsoDate(rental.ExpectedReturnDate);
+        var start = getActualStartDate(rental);
+        var end = getExpectedReturnDate(rental);
         if (!start || !end) {
             return;
         }
@@ -2237,6 +2514,7 @@
             bar.setAttribute('aria-valuenow', String(percent));
             setText('ongoingElapsedLabel', formatElapsed(elapsed) + ' elapsed');
             setText('ongoingTotalLabel', percent + '% of ' + rental.Duration);
+            if (elements.btnOngoingReportOverdue) elements.btnOngoingReportOverdue.hidden = true;
             return;
         }
 
@@ -2253,6 +2531,7 @@
             bar.setAttribute('aria-valuenow', String(gracePercent));
             setText('ongoingElapsedLabel', 'Rental time ended · Grace period active');
             setText('ongoingTotalLabel', secsLeft + 's of ' + graceSec + 's grace left');
+            if (elements.btnOngoingReportOverdue) elements.btnOngoingReportOverdue.hidden = true;
             return;
         }
 
@@ -2263,6 +2542,10 @@
         bar.setAttribute('aria-valuenow', '100');
         setText('ongoingElapsedLabel', formatElapsed(Math.max(0, total)) + ' elapsed');
         setText('ongoingTotalLabel', 'Grace period ended');
+        if (elements.btnOngoingReportOverdue) {
+            var canReport = !!rental.CanManageRequest && rental.Status !== 'Returned' && rental.Status !== 'Disputed' && rental.Status !== 'Completed';
+            elements.btnOngoingReportOverdue.hidden = !canReport;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2335,7 +2618,7 @@
     //   late hours      = billable time rounded UP to the next started hour
     //   late fee        = late hours x hourly rate
     function computeLateFee(rental, nowMs) {
-        var end = parseIsoDate(rental.ExpectedReturnDate);
+        var end = getExpectedReturnDate(rental);
         var graceSec = Number(rental.GracePeriodSeconds) || 30;
         var graceMs = graceSec * 1000;
         var rate = Number(rental.HourlyRate) || 0;
@@ -2356,6 +2639,134 @@
     }
 
     // --- Overdue ---
+    function renderOverduePaymentProofBox(rental, liveFee) {
+        var box = document.getElementById('mr-overdue-payment-box');
+        if (!box || !rental) return;
+        var fee = Number(rental.OverdueFeeAmount) > 0 ? Number(rental.OverdueFeeAmount) : (Number(liveFee) || 0);
+        var proofUrl = rental.OverduePaymentProofUrl ? normalizeEvidenceUrl(rental.OverduePaymentProofUrl) : '';
+        var oStatus = String(rental.OverduePaymentStatus || (rental.OverduePaymentConfirmed ? 'CONFIRMED' : (proofUrl ? 'PROOF_SUBMITTED' : 'UNSUBMITTED'))).toUpperCase();
+        var confirmed = oStatus === 'CONFIRMED' || !!rental.OverduePaymentConfirmed;
+        var isLender = !!rental.CanManageRequest;
+
+        if (!proofUrl && !confirmed && fee <= 0 && oStatus === 'UNSUBMITTED') {
+            box.innerHTML = '';
+            return;
+        }
+
+        var badgeCls = confirmed ? 'us-settle-badge--settled' : (oStatus === 'PROOF_SUBMITTED' || proofUrl ? 'us-settle-badge--proof' : 'us-settle-badge--overdue');
+        var badgeLabel = confirmed ? 'Confirmed' : (oStatus === 'PROOF_SUBMITTED' || proofUrl ? 'Proof Submitted' : 'Awaiting Proof');
+        var html = '<div class="us-settlement-card" style="margin-top:14px;">' +
+            '<div class="us-settlement-card__head">' +
+            '<span class="us-settlement-card__title">Overdue Late Fee Payment</span>' +
+            '<span class="us-settle-badge ' + badgeCls + '">' + esc(badgeLabel) + '</span></div>' +
+            '<div class="us-settlement-meta">' +
+            '<div class="us-settlement-meta__item"><span>Overdue Fee Due</span><strong id="mrOverdueFeeAmount">' + formatPeso(fee) + '</strong></div>' +
+            '<div class="us-settlement-meta__item"><span>Return Status</span><strong>' + (confirmed ? 'Return Unlocked' : 'Return Locked Until Paid') + '</strong></div>' +
+            '</div>';
+
+        if (proofUrl) {
+            html += '<div class="us-settlement-proofs"><a class="us-settlement-proof-thumb" href="' + esc(proofUrl) + '" target="_blank" rel="noopener"><img src="' + esc(proofUrl) + '" alt="Overdue payment proof" /></a></div>';
+        }
+
+        if (!isLender) {
+            if (confirmed) {
+                html += '<p style="font-size:12px;color:#6ee7b7;margin:6px 0 0;">Overdue payment confirmed by the lender. You can now return the item from Borrowed Items.</p>';
+            } else {
+                if (oStatus === 'PROOF_SUBMITTED' && proofUrl) {
+                    html += '<p style="font-size:12px;color:#93c5fd;margin:6px 0 0;">Proof submitted. Waiting for the lender to confirm receipt.</p>';
+                }
+                html += '<form class="us-settlement-form" id="mrOverdueProofForm">' +
+                    '<div style="font-size:12px;font-weight:600;color:#e2e8f0;">' + (proofUrl ? 'Replace Proof of Overdue Payment' : 'Upload Proof of Overdue Payment') + '</div>' +
+                    '<input id="mrOverdueProofFile" type="file" name="proofFile" accept="image/*" style="font-size:12px;color:#cbd5e1;" />' +
+                    '<div id="mrOverdueProofPreview" class="us-settlement-proofs" hidden></div>' +
+                    '<div class="us-settlement-actions"><button type="submit" class="us-settlement-btn us-settlement-btn--primary" id="btnMrSubmitOverdueProof">Submit Proof of Payment</button></div>' +
+                    '</form>';
+            }
+        } else {
+            if (!proofUrl && !confirmed) {
+                html += '<p style="font-size:12px;color:#94a3b8;margin:4px 0 0;">Waiting for the borrower to submit proof of overdue payment before returning the item.</p>';
+            } else if ((oStatus === 'PROOF_SUBMITTED' || proofUrl) && !confirmed) {
+                html += '<div class="us-settlement-actions">' +
+                    '<button type="button" class="us-settlement-btn us-settlement-btn--success" id="btnMrConfirmOverduePayment">Confirm Overdue Payment Received</button>' +
+                    '</div>';
+            }
+        }
+        html += '</div>';
+        box.innerHTML = html;
+
+        var borrowerForm = document.getElementById('mrOverdueProofForm');
+        if (borrowerForm) {
+            var fileInput = document.getElementById('mrOverdueProofFile');
+            var previewEl = document.getElementById('mrOverdueProofPreview');
+            var selectedFile = null;
+            if (fileInput) {
+                fileInput.addEventListener('change', function () {
+                    var f = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+                    if (!f) { selectedFile = null; if (previewEl) { previewEl.innerHTML = ''; previewEl.hidden = true; } return; }
+                    if (!/^image\//i.test(f.type)) {
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.warning('Select a valid image file.', 'Invalid File');
+                        fileInput.value = ''; selectedFile = null;
+                        if (previewEl) { previewEl.innerHTML = ''; previewEl.hidden = true; }
+                        return;
+                    }
+                    if (f.size > 5 * 1024 * 1024) {
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.warning('Image must be 5 MB or smaller.', 'File Too Large');
+                        fileInput.value = ''; selectedFile = null;
+                        if (previewEl) { previewEl.innerHTML = ''; previewEl.hidden = true; }
+                        return;
+                    }
+                    selectedFile = f;
+                    if (previewEl) {
+                        previewEl.innerHTML = '<div class="us-settlement-proof-thumb"><img src="' + esc(URL.createObjectURL(f)) + '" alt="Selected overdue proof" /></div>';
+                        previewEl.hidden = false;
+                    }
+                });
+            }
+            borrowerForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                var f = selectedFile || (fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null);
+                if (!f) {
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.warning('Attach a proof of payment image first.', 'Proof Required');
+                    return;
+                }
+                var rootEl = document.querySelector('.my-rentals-page');
+                var tokenEl = document.querySelector('input[name="__RequestVerificationToken"]');
+                var submitBtn = document.getElementById('btnMrSubmitOverdueProof');
+                if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
+                var body = new FormData();
+                if (tokenEl) body.append('__RequestVerificationToken', tokenEl.value);
+                body.append('id', rental.BookingObjectId || '');
+                body.append('proofFile', f, f.name);
+                fetch(rootEl.getAttribute('data-overdue-proof-url'), { method: 'POST', credentials: 'same-origin', body: body })
+                    .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Unable to submit overdue proof.'); return res; }); })
+                    .then(function (res) {
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Overdue proof submitted.', 'Proof Submitted');
+                        window.location.reload();
+                    })
+                    .catch(function (err) {
+                        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Proof of Payment'; }
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(err.message || 'Unable to submit overdue proof.', 'Error');
+                    });
+            });
+        }
+
+        var confirmBtn = document.getElementById('btnMrConfirmOverduePayment');
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', function () {
+                confirmBtn.disabled = true;
+                postRentalAction('data-overdue-confirm-url', rental.BookingObjectId, function (res) {
+                    if (!res || !res.ok) {
+                        confirmBtn.disabled = false;
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(res && res.message ? res.message : 'Unable to confirm overdue payment.', 'Error');
+                        return;
+                    }
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Overdue payment confirmed.', 'Confirmed');
+                    window.location.reload();
+                }, {});
+            });
+        }
+    }
+
     function openOverdueModal(rental, triggerEl) {
         flow.rental = rental;
         flow.trigger = triggerEl || null;
@@ -2365,6 +2776,11 @@
         fillRentalSummary('overdue', rental);
         setText('overdueBaseFee', rental.RentalFeeFormatted);
         syncPaymentUI(rental);
+        var calc = computeLateFee(rental, new Date().getTime());
+        if (elements.btnOverdueReportOverdue) {
+            elements.btnOverdueReportOverdue.hidden = !(rental.CanManageRequest && calc.billableMs > 0);
+        }
+        renderOverduePaymentProofBox(rental, calc.fee);
 
         showFlowModal(elements.overdueModal, elements.btnCloseOverdueModal);
     }
@@ -2378,8 +2794,8 @@
     }
 
     function updateOverdue(rental) {
-        var start = parseIsoDate(rental.HandoverDate);
-        var end = parseIsoDate(rental.ExpectedReturnDate);
+        var start = getActualStartDate(rental);
+        var end = getExpectedReturnDate(rental);
         if (!start || !end) {
             return;
         }
@@ -2387,6 +2803,16 @@
         var calc = computeLateFee(rental, new Date().getTime());
         var rentalMs = end.getTime() - start.getTime();
         var perHour = formatPeso(calc.rate) + ' / hr';
+
+        if (elements.btnOverdueReportOverdue) {
+            elements.btnOverdueReportOverdue.hidden = !(rental.CanManageRequest && calc.billableMs > 0);
+        }
+        if (calc.billableMs > 0 && !document.getElementById('mrOverdueFeeAmount')) {
+            renderOverduePaymentProofBox(rental, calc.fee);
+        } else if (!rental.OverduePaymentProofUrl && !rental.OverduePaymentConfirmed) {
+            var feeEl = document.getElementById('mrOverdueFeeAmount');
+            if (feeEl) feeEl.textContent = formatPeso(calc.fee);
+        }
 
         setText('overdueTimeDisplay', formatClock(calc.overdueMs));
         setText('overdueStartedLabel', 'Since ' + rental.ExpectedReturnFormatted);
@@ -2871,6 +3297,12 @@
             e.preventDefault();
             endFlow(true);
         });
+        if (elements.btnOngoingReportOverdue) {
+            elements.btnOngoingReportOverdue.addEventListener('click', function (e) {
+                e.preventDefault();
+                openDisputeModal(elements.ongoingModal, elements.btnOngoingReportOverdue);
+            });
+        }
 
         // Overdue
         elements.btnCloseOverdueModal.addEventListener('click', function (e) {
@@ -2881,6 +3313,12 @@
             e.preventDefault();
             endFlow(true);
         });
+        if (elements.btnOverdueReportOverdue) {
+            elements.btnOverdueReportOverdue.addEventListener('click', function (e) {
+                e.preventDefault();
+                openDisputeModal(elements.overdueModal, elements.btnOverdueReportOverdue);
+            });
+        }
 
         // Return
         elements.btnCloseReturnModal.addEventListener('click', function (e) {

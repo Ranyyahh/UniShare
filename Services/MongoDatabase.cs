@@ -37,6 +37,7 @@ namespace UniShare.Services
         public static IMongoCollection<BsonDocument> ConditionRecords { get { return Database.Value.GetCollection<BsonDocument>("conditionRecords"); } }
         public static IMongoCollection<BsonDocument> Conversations { get { return Database.Value.GetCollection<BsonDocument>("conversations"); } }
         public static IMongoCollection<BsonDocument> Messages { get { return Database.Value.GetCollection<BsonDocument>("messages"); } }
+        public static IMongoCollection<SupportTicketDocument> SupportTickets { get { return Database.Value.GetCollection<SupportTicketDocument>("supportTickets"); } }
 
         /// <summary>Creates an index idempotently, ignoring option/name conflicts if an index already exists.</summary>
         public static void EnsureIndex<T>(IMongoCollection<T> collection, CreateIndexModel<T> model)

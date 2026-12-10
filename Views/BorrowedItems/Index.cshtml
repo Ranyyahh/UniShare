@@ -44,6 +44,7 @@
             settlementAmount = b.SettlementAmount,
             settlementStatus = b.SettlementStatus ?? "NOT_REQUIRED",
             settlementDueAt = b.SettlementDueAtFormatted ?? "",
+            settlementProofUrls = b.SettlementProofUrls ?? new List<string>(),
             settledAt = b.SettledAtFormatted ?? "",
             settlementEscalated = b.SettlementEscalated,
             payerSettlementConfirmed = b.PayerSettlementConfirmed,
@@ -52,9 +53,16 @@
             lenderSettlementConfirmed = b.LenderSettlementConfirmed,
             isSettlementPayer = b.IsSettlementPayer,
             isSettlementRecipient = b.IsSettlementRecipient,
-            canConfirmSettlementPaid = b.CanConfirmSettlementPaid,
+            canSubmitSettlementProof = b.CanSubmitSettlementProof,
             canConfirmSettlementReceived = b.CanConfirmSettlementReceived,
             canEscalateSettlement = b.CanEscalateSettlement,
+            overdueFeeAmount = b.OverdueFeeAmount,
+            overduePaymentStatus = b.OverduePaymentStatus ?? "UNSUBMITTED",
+            overduePaymentProofUrl = b.OverduePaymentProofUrl,
+            overduePaymentConfirmed = b.OverduePaymentConfirmed,
+            overdueProofSubmittedAt = b.OverdueProofSubmittedAtFormatted ?? "",
+            overduePaymentSubmittedAt = b.OverduePaymentSubmittedAtFormatted ?? "",
+            overduePaymentConfirmedAt = b.OverduePaymentConfirmedAtFormatted ?? "",
             txn = b.TransactionId,
             about = b.About,
             status = b.Status,
@@ -85,9 +93,11 @@
             returnedOn = b.ReturnedOn,
             lateMs = b.LateMilliseconds,
             pausedMs = b.PausedMilliseconds,
+            handoverAt = b.HandoverAt.HasValue ? b.HandoverAt.Value.ToUniversalTime().ToString("o") : null,
+            expectedReturnAt = b.ExpectedReturnAt.HasValue ? b.ExpectedReturnAt.Value.ToUniversalTime().ToString("o") : null,
             steps = new { requested = fmt(b.RequestedOn), approved = fmt(b.ApprovedOn), handover = fmt(b.HandoverOn), completed = fmt(b.CompletedOn) },
             remaining = (b.HandoverConfirmed && b.HandoverAt.HasValue && (b.Status == "Ongoing" || b.ReturnRequested || b.Status == "Disputed"))
-                ? (long?)Math.Round((UniShare.Services.RentalPricing.AddDuration(b.HandoverAt.Value, b.Hours) - DateTime.UtcNow).TotalSeconds)
+                ? (long?)Math.Round(((b.ExpectedReturnAt ?? UniShare.Services.RentalPricing.AddDuration(b.HandoverAt.Value, b.Hours)) - DateTime.UtcNow).TotalSeconds)
                 : null
         }).ToList()
     };
@@ -107,9 +117,11 @@
      data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")"
      data-dispute-url="@Url.Action("Dispute", "BorrowedItems")"
      data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")"
-     data-settlement-paid-url="@Url.Action("ConfirmSettlementPaid", "BorrowedItems")"
+     data-settlement-proof-url="@Url.Action("SubmitSettlementProof", "BorrowedItems")"
      data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")"
      data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")"
+     data-overdue-proof-url="@Url.Action("SubmitOverduePaymentProof", "BorrowedItems")"
+     data-overdue-confirm-url="@Url.Action("ConfirmOverduePayment", "BorrowedItems")"
      data-noshow-url="@Url.Action("Report", "NoShowReports")"
      data-rate-url="@Url.Action("Rate", "BorrowedItems")">
     @Html.AntiForgeryToken()
@@ -450,8 +462,8 @@
         </form>
     </dialog>
 
-    @* ===== Rate Item and Owner modal ===== *@
-    <dialog class="bi-dialog bi-dialog--sm" id="bi-rate" aria-labelledby="bi-rate-title">
+    @* ===== Rate Lender modal ===== *@
+    <dialog class="bi-dialog us-review-modal" id="bi-rate" aria-labelledby="bi-rate-title">
         <form id="bi-rate-form">
             <header class="us-mhead">
                 <div class="us-mhead__left">
@@ -459,51 +471,79 @@
                         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                     </span>
                     <div class="us-mhead__copy">
-                        <span class="us-mhead__eyebrow">LENDER REVIEW</span>
-                        <h2 id="bi-rate-title" class="us-mhead__title">Rate this Rental</h2>
-                        <p class="us-mhead__sub">Share feedback for <strong id="bi-rate-lender"></strong>.</p>
+                        <span class="us-mhead__eyebrow">LENDER &amp; ITEM REVIEW</span>
+                        <h2 id="bi-rate-title" class="us-mhead__title">Rate Lender &amp; Item</h2>
+                        <p class="us-mhead__sub">Share your rental experience with the lender and item condition.</p>
                     </div>
                 </div>
                 <button type="button" class="bi-x us-mhead__close" data-close aria-label="Close">
                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
                 </button>
             </header>
-            <div class="bi-dialog__pad">
-                <div class="us-mcontext">
-                    <span>Rental Item: <strong id="bi-rate-item"></strong></span>
+            <div class="us-review-modal__body">
+                <div class="us-review-summary">
+                    <div class="us-review-summary__person">
+                        <span class="us-review-summary__avatar" id="bi-rate-avatar">ST</span>
+                        <div class="us-review-summary__meta">
+                            <span class="us-review-summary__name" id="bi-rate-lender"></span>
+                            <span class="us-review-summary__badge">&#10003; Verified Lender</span>
+                        </div>
+                    </div>
+                    <div class="us-review-summary__item">
+                        <div class="us-review-summary__thumb" id="bi-rate-thumb" aria-hidden="true"></div>
+                        <span class="us-review-summary__item-title" id="bi-rate-item"></span>
+                    </div>
                 </div>
 
-                <div class="rate-group">
-                    <label class="rate-group-label">Item Condition</label>
-                    <span class="bi-rate bi-rate--lg" role="radiogroup" aria-label="Item Rating">
-                        <input type="radio" name="itemRating" value="5" id="ir5" required /><label for="ir5" title="5 stars">&#9733;</label>
-                        <input type="radio" name="itemRating" value="4" id="ir4" /><label for="ir4" title="4 stars">&#9733;</label>
-                        <input type="radio" name="itemRating" value="3" id="ir3" /><label for="ir3" title="3 stars">&#9733;</label>
-                        <input type="radio" name="itemRating" value="2" id="ir2" /><label for="ir2" title="2 stars">&#9733;</label>
-                        <input type="radio" name="itemRating" value="1" id="ir1" /><label for="ir1" title="1 star">&#9733;</label>
-                    </span>
+                <div>
+                    <div class="us-review-field-label">
+                        <span>Lender Rating</span>
+                        <span class="us-review-descriptor" id="bi-rate-owner-descriptor">5 — Excellent</span>
+                    </div>
+                    <div class="us-review-stars-row" id="bi-rate-owner-stars" role="radiogroup" aria-label="Lender Rating">
+                        <button type="button" class="us-review-star-btn is-active" data-star="1" aria-label="1 star">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="2" aria-label="2 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="3" aria-label="3 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="4" aria-label="4 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="5" aria-label="5 stars">&#9733;</button>
+                    </div>
+                    <input type="hidden" name="ownerRating" id="bi-rate-owner-val" value="5" />
                 </div>
 
-                <div class="rate-group">
-                    <label class="rate-group-label">Owner Communication</label>
-                    <span class="bi-rate bi-rate--lg" role="radiogroup" aria-label="Owner Rating">
-                        <input type="radio" name="ownerRating" value="5" id="or5" required /><label for="or5" title="5 stars">&#9733;</label>
-                        <input type="radio" name="ownerRating" value="4" id="or4" /><label for="or4" title="4 stars">&#9733;</label>
-                        <input type="radio" name="ownerRating" value="3" id="or3" /><label for="or3" title="3 stars">&#9733;</label>
-                        <input type="radio" name="ownerRating" value="2" id="or2" /><label for="or2" title="2 stars">&#9733;</label>
-                        <input type="radio" name="ownerRating" value="1" id="or1" /><label for="or1" title="1 star">&#9733;</label>
-                    </span>
+                <div>
+                    <div class="us-review-field-label">
+                        <span>Item Condition Rating</span>
+                        <span class="us-review-descriptor" id="bi-rate-item-descriptor">5 — Like New / Accurate</span>
+                    </div>
+                    <div class="us-review-stars-row" id="bi-rate-item-stars" role="radiogroup" aria-label="Item Condition Rating">
+                        <button type="button" class="us-review-star-btn is-active" data-star="1" aria-label="1 star">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="2" aria-label="2 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="3" aria-label="3 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="4" aria-label="4 stars">&#9733;</button>
+                        <button type="button" class="us-review-star-btn is-active" data-star="5" aria-label="5 stars">&#9733;</button>
+                    </div>
+                    <input type="hidden" name="itemRating" id="bi-rate-item-val" value="5" />
                 </div>
 
-                <div class="rate-textarea-wrap">
-                    <label for="rate-review">Review (Optional)</label>
-                    <textarea id="rate-review" name="review" rows="3" maxlength="300" placeholder="Write a short review about the item and the owner..."></textarea>
+                <div>
+                    <div class="us-review-field-label"><span>Quick Highlights (Optional)</span></div>
+                    <div class="us-review-tags" id="bi-rate-tags">
+                        <button type="button" class="us-review-tag" data-tag="Item As Described">Item As Described</button>
+                        <button type="button" class="us-review-tag" data-tag="Clean &amp; Well-Maintained">Clean &amp; Well-Maintained</button>
+                        <button type="button" class="us-review-tag" data-tag="Easy Handover">Easy Handover</button>
+                        <button type="button" class="us-review-tag" data-tag="Responsive Lender">Responsive Lender</button>
+                    </div>
                 </div>
 
+                <div>
+                    <label class="us-review-field-label" for="rate-review"><span>Comment (Optional)</span></label>
+                    <textarea id="rate-review" name="review" class="us-review-textarea" rows="3" maxlength="300" placeholder="Write a short review about the item and lender..."></textarea>
+                    <div class="us-review-counter" id="bi-rate-counter">0 / 300</div>
+                </div>
             </div>
             <footer class="bi-modal-actions us-mfoot">
                 <button type="button" class="us-btn us-btn--ghost" data-close>Cancel</button>
-                <button type="submit" class="us-btn us-btn--primary">Submit Rating</button>
+                <button type="submit" class="us-btn us-btn--primary" id="bi-rate-submit">Submit Review</button>
             </footer>
         </form>
     </dialog>

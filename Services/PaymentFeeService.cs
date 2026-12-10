@@ -1,10 +1,22 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace UniShare.Services
 {
+    public sealed class OverdueSettlementInfo
+    {
+        public bool IsOverdue { get; set; }
+        public decimal Amount { get; set; }
+        public string PaymentStatus { get; set; } = "UNSUBMITTED";
+        public string ProofUrl { get; set; }
+        public bool Confirmed { get; set; }
+        public DateTime? SubmittedAt { get; set; }
+        public DateTime? ConfirmedAt { get; set; }
+    }
+
     /// <summary>Payment and separately tracked late-fee records for a booking.</summary>
     public static class PaymentFeeService
     {
@@ -230,7 +242,7 @@ namespace UniShare.Services
             var graceSeconds = RentalPricing.DefaultGraceSeconds;
             var itemValue = booking.GetValue("itemId", BsonNull.Value);
             var item = itemValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemValue.AsObjectId).FirstOrDefault() : null;
-            var hourlyRate = RentalPricing.GetHourlyRate(item == null ? null : item.RentalDetails);
+            var hourlyRate = ResolveHourlyRate(booking, item);
             var assessment = RentalPricing.CalculateLateFee(hourlyRate, scheduledStart, durationHours, graceSeconds, returnedAt);
             var now = DateTime.UtcNow;
             MongoDatabase.LateFees.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
@@ -239,7 +251,298 @@ namespace UniShare.Services
                     .SetOnInsert("returnedAt", returnedAt).SetOnInsert("graceMinutes", 0).SetOnInsert("graceSeconds", assessment.GraceSeconds)
                     .SetOnInsert("chargeableMinutes", assessment.ChargeableMinutes).SetOnInsert("billableHours", assessment.BillableHours)
                     .SetOnInsert("hourlyRate", assessment.HourlyRate).SetOnInsert("amount", assessment.Amount).SetOnInsert("status", "ESTIMATED")
+                    .SetOnInsert("overduePaymentConfirmed", false)
                     .SetOnInsert("createdAt", now).Set("updatedAt", now), new UpdateOptions { IsUpsert = true });
+        }
+
+        public static OverdueSettlementInfo GetOverdueSettlementInfo(BsonDocument booking, DateTime nowUtc)
+        {
+            var info = new OverdueSettlementInfo();
+            if (booking == null) return info;
+
+            var bookingId = ReadObjectId(booking.GetValue("bookingId", BsonNull.Value));
+            BsonDocument lateFeeDoc = bookingId.HasValue
+                ? MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault()
+                : null;
+
+            if (lateFeeDoc != null)
+            {
+                var pVal = lateFeeDoc.GetValue("overduePaymentProofUrl", BsonNull.Value);
+                info.ProofUrl = pVal != null && !pVal.IsBsonNull ? pVal.ToString() : null;
+                info.Confirmed = lateFeeDoc.GetValue("overduePaymentConfirmed", false).ToBoolean();
+                var psVal = lateFeeDoc.GetValue("overduePaymentStatus", BsonNull.Value);
+                var rawStatus = psVal != null && !psVal.IsBsonNull ? psVal.ToString().Trim().ToUpperInvariant() : "";
+                info.PaymentStatus = info.Confirmed || rawStatus == "CONFIRMED"
+                    ? "CONFIRMED"
+                    : (!String.IsNullOrWhiteSpace(info.ProofUrl) || rawStatus == "PROOF_SUBMITTED" ? "PROOF_SUBMITTED" : "UNSUBMITTED");
+                var subVal = lateFeeDoc.GetValue("overdueProofSubmittedAt", lateFeeDoc.GetValue("overduePaymentSubmittedAt", BsonNull.Value));
+                if (subVal.IsValidDateTime) info.SubmittedAt = subVal.ToUniversalTime();
+                var confVal = lateFeeDoc.GetValue("overduePaymentConfirmedAt", BsonNull.Value);
+                if (confVal.IsValidDateTime) info.ConfirmedAt = confVal.ToUniversalTime();
+            }
+            else if (booking.Contains("overduePaymentProofUrl") || booking.Contains("overduePaymentStatus") || booking.GetValue("overduePaymentConfirmed", false).ToBoolean())
+            {
+                var pVal = booking.GetValue("overduePaymentProofUrl", BsonNull.Value);
+                info.ProofUrl = pVal != null && !pVal.IsBsonNull ? pVal.ToString() : null;
+                info.Confirmed = booking.GetValue("overduePaymentConfirmed", false).ToBoolean();
+                var psVal = booking.GetValue("overduePaymentStatus", BsonNull.Value);
+                var rawStatus = psVal != null && !psVal.IsBsonNull ? psVal.ToString().Trim().ToUpperInvariant() : "";
+                info.PaymentStatus = info.Confirmed || rawStatus == "CONFIRMED"
+                    ? "CONFIRMED"
+                    : (!String.IsNullOrWhiteSpace(info.ProofUrl) || rawStatus == "PROOF_SUBMITTED" ? "PROOF_SUBMITTED" : "UNSUBMITTED");
+                var subVal = booking.GetValue("overdueProofSubmittedAt", BsonNull.Value);
+                if (subVal.IsValidDateTime) info.SubmittedAt = subVal.ToUniversalTime();
+            }
+
+            var status = Status(booking);
+            var isActiveRental = status == "ONGOING" || status == "ACTIVE" || status == "OVERDUE" || status == "RETURN_REQUESTED" || status == "RETURN PENDING";
+            if (!isActiveRental && lateFeeDoc == null) return info;
+
+            var itemValue = booking.GetValue("itemId", BsonNull.Value);
+            var itemId = ReadObjectId(itemValue);
+            var item = itemId.HasValue ? MongoDatabase.Items.Find(x => x.ItemId == itemId.Value).FirstOrDefault() : null;
+            var hourlyRate = ResolveHourlyRate(booking, item);
+            var scheduledStart = Date(booking, "handoverAt", Date(booking, "handoverConfirmedAt", Date(booking, "startDate", nowUtc)));
+            var rawDuration = Number(booking, "durationHours", 1);
+            var durationHours = rawDuration == -3 ? -3 : Math.Max(1, rawDuration);
+            var assessment = RentalPricing.CalculateLateFee(hourlyRate, scheduledStart, durationHours, RentalPricing.DefaultGraceSeconds, nowUtc);
+
+            info.IsOverdue = assessment.ChargeableMinutes > 0d || status == "OVERDUE" || !String.IsNullOrWhiteSpace(info.ProofUrl) || info.Confirmed;
+            if (lateFeeDoc != null && (!String.IsNullOrWhiteSpace(info.ProofUrl) || info.Confirmed))
+            {
+                var locked = lateFeeDoc.GetValue("finalAmount", lateFeeDoc.GetValue("amount", BsonNull.Value));
+                if (locked.IsNumeric && locked.ToDecimal() > 0m)
+                {
+                    info.Amount = Math.Round(locked.ToDecimal(), 2, MidpointRounding.AwayFromZero);
+                    return info;
+                }
+            }
+            if (isActiveRental && assessment.Amount > 0d)
+            {
+                info.Amount = Math.Round((decimal)assessment.Amount, 2, MidpointRounding.AwayFromZero);
+            }
+            else if (lateFeeDoc != null)
+            {
+                var stored = lateFeeDoc.GetValue("finalAmount", lateFeeDoc.GetValue("amount", BsonNull.Value));
+                if (stored.IsNumeric) info.Amount = Math.Round(stored.ToDecimal(), 2, MidpointRounding.AwayFromZero);
+            }
+            return info;
+        }
+
+        public static bool SubmitOverduePaymentProof(ObjectId borrowerId, string recordId, string proofUrl, out decimal amount, out string error)
+        {
+            EnsureIndexes();
+            amount = 0m;
+            error = null;
+            ObjectId id;
+            if (!ObjectId.TryParse(recordId, out id) || String.IsNullOrWhiteSpace(proofUrl))
+            {
+                error = "Please upload a valid proof of payment image.";
+                return false;
+            }
+
+            var booking = ResolveParticipantBooking(id, borrowerId, false);
+            if (booking == null)
+            {
+                error = "Overdue rental booking not found.";
+                return false;
+            }
+
+            var status = Status(booking);
+            if (status != "ONGOING" && status != "ACTIVE" && status != "OVERDUE")
+            {
+                error = "Overdue proof can only be submitted for an active overdue rental.";
+                return false;
+            }
+
+            var now = DateTime.UtcNow;
+            var info = GetOverdueSettlementInfo(booking, now);
+            if (!info.IsOverdue || info.Amount <= 0m)
+            {
+                error = "No overdue late fee is currently due for this rental.";
+                return false;
+            }
+            if (info.Confirmed)
+            {
+                error = "Overdue payment has already been confirmed by the lender.";
+                return false;
+            }
+
+            var bookingId = ReadObjectId(booking.GetValue("bookingId", BsonNull.Value)) ?? id;
+            var itemId = ReadObjectId(booking.GetValue("itemId", BsonNull.Value));
+            var item = itemId.HasValue ? MongoDatabase.Items.Find(x => x.ItemId == itemId.Value).FirstOrDefault() : null;
+            var hourlyRate = ResolveHourlyRate(booking, item);
+            var scheduledStart = Date(booking, "handoverAt", Date(booking, "handoverConfirmedAt", Date(booking, "startDate", now)));
+            var rawDuration = Number(booking, "durationHours", 1);
+            var durationHours = rawDuration == -3 ? -3 : Math.Max(1, rawDuration);
+            var assessment = RentalPricing.CalculateLateFee(hourlyRate, scheduledStart, durationHours, RentalPricing.DefaultGraceSeconds, now);
+
+            amount = Math.Round(Math.Max(info.Amount, (decimal)assessment.Amount), 2, MidpointRounding.AwayFromZero);
+
+            MongoDatabase.LateFees.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId),
+                Builders<BsonDocument>.Update
+                    .SetOnInsert("bookingId", bookingId)
+                    .SetOnInsert("ownerId", booking.GetValue("ownerId", BsonNull.Value))
+                    .SetOnInsert("borrowerId", booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value)))
+                    .SetOnInsert("createdAt", now)
+                    .SetOnInsert("status", "ESTIMATED")
+                    .Set("dueAt", assessment.DueAt)
+                    .Set("graceMinutes", 0)
+                    .Set("graceSeconds", assessment.GraceSeconds)
+                    .Set("chargeableMinutes", assessment.ChargeableMinutes)
+                    .Set("billableHours", assessment.BillableHours)
+                    .Set("hourlyRate", assessment.HourlyRate)
+                    .Set("amount", (double)amount)
+                    .Set("overduePaymentProofUrl", proofUrl)
+                    .Set("overduePaymentStatus", "PROOF_SUBMITTED")
+                    .Set("overdueProofSubmittedAt", now)
+                    .Set("overduePaymentSubmittedAt", now)
+                    .Set("overduePaymentSubmittedBy", borrowerId)
+                    .Set("overduePaymentConfirmed", false)
+                    .Set("updatedAt", now),
+                new UpdateOptions { IsUpsert = true });
+
+            var bookingProofUpdate = Builders<BsonDocument>.Update
+                .Set("overduePaymentProofUrl", proofUrl)
+                .Set("overduePaymentStatus", "PROOF_SUBMITTED")
+                .Set("overdueProofSubmittedAt", now)
+                .Set("overduePaymentConfirmed", false)
+                .Set("updatedAt", now);
+            MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId), bookingProofUpdate);
+            MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId), bookingProofUpdate);
+
+            AdminAccountabilityService.LogActivity(borrowerId, "OVERDUE_PAYMENT_PROOF_SUBMITTED", "LATE_FEE", bookingId,
+                new BsonDocument { { "amount", (double)amount } });
+
+            var ownerId = ReadObjectId(booking.GetValue("ownerId", BsonNull.Value));
+            if (ownerId.HasValue && ownerId.Value != ObjectId.Empty)
+            {
+                var itemName = ResolveBookingItemName(booking);
+                NotificationService.Create(
+                    ownerId.Value,
+                    "OVERDUE_PAYMENT_PROOF_SUBMITTED",
+                    "Overdue Payment Proof Submitted",
+                    "The borrower uploaded proof of ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " overdue payment for \"" + itemName + "\". Please verify and confirm receipt in My Rentals.",
+                    "/MyRentals/Index");
+            }
+            return true;
+        }
+
+        public static bool ConfirmOverduePaymentReceived(ObjectId ownerId, string recordId, out string error)
+        {
+            EnsureIndexes();
+            error = null;
+            ObjectId id;
+            if (!ObjectId.TryParse(recordId, out id))
+            {
+                error = "Invalid booking identifier.";
+                return false;
+            }
+
+            var booking = ResolveParticipantBooking(id, ownerId, true);
+            if (booking == null)
+            {
+                error = "Only the item lender can confirm overdue payment receipt.";
+                return false;
+            }
+
+            var bookingId = ReadObjectId(booking.GetValue("bookingId", BsonNull.Value)) ?? id;
+            var lateFeeDoc = MongoDatabase.LateFees.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault();
+            var proofUrl = lateFeeDoc != null && lateFeeDoc.Contains("overduePaymentProofUrl") && !lateFeeDoc["overduePaymentProofUrl"].IsBsonNull
+                ? lateFeeDoc["overduePaymentProofUrl"].ToString()
+                : "";
+            if (lateFeeDoc == null || String.IsNullOrWhiteSpace(proofUrl))
+            {
+                error = "The borrower must submit proof of overdue payment first.";
+                return false;
+            }
+            if (lateFeeDoc.GetValue("overduePaymentConfirmed", false).ToBoolean())
+            {
+                error = "Overdue payment receipt has already been confirmed.";
+                return false;
+            }
+
+            var amount = lateFeeDoc.GetValue("amount", BsonNull.Value).IsNumeric ? lateFeeDoc["amount"].ToDecimal() : 0m;
+            var now = DateTime.UtcNow;
+            var updated = MongoDatabase.LateFees.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                Builders<BsonDocument>.Filter.Ne("overduePaymentConfirmed", true),
+                Builders<BsonDocument>.Update
+                    .Set("overduePaymentConfirmed", true)
+                    .Set("overduePaymentStatus", "CONFIRMED")
+                    .Set("overduePaymentConfirmedAt", now)
+                    .Set("overduePaymentConfirmedBy", ownerId)
+                    .Set("finalAmount", (double)amount)
+                    .Set("status", "FINALIZED")
+                    .Set("finalizedBy", ownerId)
+                    .Set("finalizedAt", now)
+                    .Set("updatedAt", now));
+            if (updated.ModifiedCount != 1)
+            {
+                error = "Unable to confirm overdue payment. Refresh and try again.";
+                return false;
+            }
+
+            var bookingConfirmUpdate = Builders<BsonDocument>.Update
+                .Set("overduePaymentConfirmed", true)
+                .Set("overduePaymentStatus", "CONFIRMED")
+                .Set("overduePaymentConfirmedAt", now)
+                .Set("updatedAt", now);
+            MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId), bookingConfirmUpdate);
+            MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId), bookingConfirmUpdate);
+
+            AdminAccountabilityService.LogActivity(ownerId, "OVERDUE_PAYMENT_CONFIRMED", "LATE_FEE", bookingId,
+                new BsonDocument { { "amount", (double)amount } });
+
+            var borrowerId = ReadObjectId(booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value)));
+            if (borrowerId.HasValue && borrowerId.Value != ObjectId.Empty)
+            {
+                var itemName = ResolveBookingItemName(booking);
+                NotificationService.Create(
+                    borrowerId.Value,
+                    "OVERDUE_PAYMENT_CONFIRMED",
+                    "Overdue Payment Confirmed — Return Unlocked",
+                    "Your ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " overdue payment for \"" + itemName + "\" was confirmed. You can now click Return Item.",
+                    "/BorrowedItems/Index");
+            }
+            return true;
+        }
+
+        private static BsonDocument ResolveParticipantBooking(ObjectId recordId, ObjectId userId, bool asOwner)
+        {
+            var participantFilter = asOwner
+                ? (Builders<BsonDocument>.Filter.Eq("ownerId", userId) | Builders<BsonDocument>.Filter.Eq("ownerId", userId.ToString()))
+                : (Builders<BsonDocument>.Filter.Eq("borrowerId", userId) | Builders<BsonDocument>.Filter.Eq("renterId", userId) |
+                   Builders<BsonDocument>.Filter.Eq("borrowerId", userId.ToString()) | Builders<BsonDocument>.Filter.Eq("renterId", userId.ToString()));
+
+            var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", recordId) & participantFilter).FirstOrDefault();
+            if (booking != null) return booking;
+
+            var rental = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", recordId) & participantFilter).FirstOrDefault();
+            if (rental != null)
+            {
+                var linkedId = ReadObjectId(rental.GetValue("bookingId", BsonNull.Value));
+                if (linkedId.HasValue)
+                {
+                    var linked = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", linkedId.Value)).FirstOrDefault();
+                    if (linked != null) return linked;
+                }
+                return rental;
+            }
+            return null;
+        }
+
+        private static double ResolveHourlyRate(BsonDocument booking, Models.ItemDocument item)
+        {
+            var fromItem = RentalPricing.GetHourlyRate(item == null ? null : item.RentalDetails);
+            if (fromItem > 0d) return fromItem;
+            var saved = Number(booking, "hourlyRate", Number(booking, "pricePerHour", 0d));
+            if (saved > 0d) return saved;
+            var fee = Number(booking, "estimatedFee", Number(booking, "rentalFee", Number(booking, "totalFee", 0d)));
+            var rawDuration = Number(booking, "durationHours", 1);
+            var effectiveHours = rawDuration == -3 ? (3d / 60d) : Math.Max(1, rawDuration);
+            return effectiveHours > 0d ? fee / effectiveHours : 0d;
         }
 
         private static BsonDocument GetBooking(ObjectId id, ObjectId participantId)

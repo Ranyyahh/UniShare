@@ -58,7 +58,7 @@ namespace UniShare.Controllers
             if (!ObjectId.TryParse(User.Identity.Name, out userId)) return new HttpStatusCodeResult(401);
             var booking = BookingService.GetForParticipant(id, userId);
             if (booking == null) return HttpNotFound();
-            var model = MapBooking(booking);
+            var model = MapBooking(booking, userId);
             var ownerValue = booking.GetValue("ownerId", BsonNull.Value);
             var isOwner = ownerValue.IsObjectId && ownerValue.AsObjectId == userId;
             var payment = PaymentFeeService.GetPayment(id, userId);
@@ -185,7 +185,8 @@ namespace UniShare.Controllers
             }
             booking = BookingService.GetForParticipant(id, userId);
             var handoverValue = booking == null ? BsonNull.Value : booking.GetValue("handoverAt", BsonNull.Value);
-            return Json(new { ok = saved, message = saved ? "Your handover confirmation has been saved." : "This handover is no longer awaiting your confirmation.", ownerConfirmed = booking != null && booking.GetValue("ownerHandoverConfirmed", false).ToBoolean(), borrowerConfirmed = booking != null && booking.GetValue("borrowerHandoverConfirmed", booking.GetValue("handoverConfirmed", false)).ToBoolean(), status = booking == null ? "" : booking.GetValue("status", "").ToString(), handoverAt = handoverValue.IsValidDateTime ? handoverValue.ToUniversalTime().ToString("o") : "" });
+            var expectedReturnValue = booking == null ? BsonNull.Value : booking.GetValue("expectedReturnAt", booking.GetValue("endDate", BsonNull.Value));
+            return Json(new { ok = saved, message = saved ? "Your handover confirmation has been saved." : "This handover is no longer awaiting your confirmation.", ownerConfirmed = booking != null && booking.GetValue("ownerHandoverConfirmed", false).ToBoolean(), borrowerConfirmed = booking != null && booking.GetValue("borrowerHandoverConfirmed", booking.GetValue("handoverConfirmed", false)).ToBoolean(), status = booking == null ? "" : booking.GetValue("status", "").ToString(), handoverAt = handoverValue.IsValidDateTime ? handoverValue.ToUniversalTime().ToString("o") : "", expectedReturnAt = expectedReturnValue.IsValidDateTime ? expectedReturnValue.ToUniversalTime().ToString("o") : "" });
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -225,11 +226,21 @@ namespace UniShare.Controllers
                 itemLocation,
                 owner == null ? "" : owner.Campus);
             var requestedStartValue = booking.GetValue("handoverDate", booking.GetValue("startDate", BsonDateTime.Create(DateTime.UtcNow)));
-            var requestedStart = requestedStartValue.IsValidDateTime ? requestedStartValue.ToUniversalTime().ToLocalTime() : DateTime.Now;
-            var actualStartValue = booking.GetValue("handoverAt", BsonNull.Value);
-            var start = actualStartValue.IsValidDateTime ? actualStartValue.ToUniversalTime().ToLocalTime() : requestedStart;
+            var requestedStartUtc = requestedStartValue.IsValidDateTime ? requestedStartValue.ToUniversalTime() : DateTime.UtcNow;
+            var requestedStart = requestedStartUtc.ToLocalTime();
+            var actualStartValue = booking.GetValue("handoverAt", booking.GetValue("handoverConfirmedAt", BsonNull.Value));
+            DateTime? actualStartUtc = actualStartValue.IsValidDateTime ? (DateTime?)actualStartValue.ToUniversalTime() : null;
+            var startUtc = actualStartUtc ?? requestedStartUtc;
+            var start = startUtc.ToLocalTime();
             var hoursValue = booking.GetValue("durationHours", 1);
             var hours = hoursValue.IsNumeric ? hoursValue.ToInt32() : 1;
+            var storedExpectedValue = booking.GetValue("expectedReturnAt", booking.GetValue("endDate", BsonNull.Value));
+            var expectedReturnUtc = actualStartUtc.HasValue
+                ? (booking.Contains("expectedReturnAt") && booking["expectedReturnAt"].IsValidDateTime
+                    ? booking["expectedReturnAt"].ToUniversalTime()
+                    : RentalPricing.AddDuration(actualStartUtc.Value, hours))
+                : (storedExpectedValue.IsValidDateTime ? storedExpectedValue.ToUniversalTime() : RentalPricing.AddDuration(startUtc, hours));
+            var expectedReturn = expectedReturnUtc.ToLocalTime();
             var status = booking.GetValue("status", "PENDING").ToString();
             var feeValue = booking.GetValue("estimatedFee", booking.GetValue("rentalFee", booking.GetValue("totalFee", BsonInt32.Create(0))));
             decimal fee = feeValue.IsNumeric ? feeValue.ToDecimal() : 0m;
@@ -377,6 +388,27 @@ namespace UniShare.Controllers
                 out dispRuling,
                 out dispSummary);
 
+            var borrowerOid = borrowerValue.IsObjectId ? borrowerValue.AsObjectId : ObjectId.Empty;
+            var borrowerRatingSummary = MarketplaceService.GetBorrowerRatingSummary(borrowerOid);
+            BsonDocument lenderReviewDoc = null;
+            if (bookingIdOid != ObjectId.Empty)
+            {
+                lenderReviewDoc = MongoDatabase.Ratings.Find(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingIdOid) &
+                    Builders<BsonDocument>.Filter.Eq("reviewerRole", "LENDER")).FirstOrDefault();
+            }
+            var rawBorrowerRating = booking.GetValue("borrowerRating", lenderReviewDoc == null ? BsonNull.Value : lenderReviewDoc.GetValue("rating", lenderReviewDoc.GetValue("borrowerRating", BsonNull.Value)));
+            int? submittedBorrowerRating = rawBorrowerRating.IsNumeric ? (int?)rawBorrowerRating.ToInt32() : null;
+            var submittedBorrowerReview = FirstAvailableOr("",
+                booking.GetValue("borrowerReview", "").ToString(),
+                lenderReviewDoc == null ? "" : lenderReviewDoc.GetValue("review", lenderReviewDoc.GetValue("comment", "")).ToString());
+            var submittedBorrowerRatedAt = FirstAvailableOr("",
+                FormatDate(booking, "borrowerRatedAt"),
+                lenderReviewDoc == null ? "" : FormatDate(lenderReviewDoc, "createdAt"));
+            var hasReviewedBorrower = submittedBorrowerRating.HasValue || lenderReviewDoc != null;
+            var isCompletedStatus = String.Equals(status, "COMPLETED", StringComparison.OrdinalIgnoreCase);
+            var canReviewBorrower = isCompletedStatus && viewerId != ObjectId.Empty && ownerValue.IsObjectId && ownerValue.AsObjectId == viewerId && !hasReviewedBorrower;
+
             return new RentalRecordDto
             {
                 BookingObjectId = booking.GetValue("bookingId", ObjectId.Empty).ToString(),
@@ -398,6 +430,7 @@ namespace UniShare.Controllers
                 SettlementStatus = settlement.SettlementStatus,
                 SettlementDueAt = settlement.SettlementDueAt,
                 SettlementDueAtFormatted = settlement.SettlementDueAtFormatted,
+                SettlementProofUrls = settlement.SettlementProofUrls,
                 SettledAt = settlement.SettledAt,
                 SettledAtFormatted = settlement.SettledAtFormatted,
                 SettlementEscalated = settlement.SettlementEscalated,
@@ -407,10 +440,24 @@ namespace UniShare.Controllers
                 LenderSettlementConfirmed = settlement.LenderSettlementConfirmed,
                 IsSettlementPayer = settlement.IsSettlementPayer,
                 IsSettlementRecipient = settlement.IsSettlementRecipient,
-                CanConfirmSettlementPaid = settlement.CanConfirmSettlementPaid,
+                CanSubmitSettlementProof = settlement.CanSubmitSettlementProof,
                 CanConfirmSettlementReceived = settlement.CanConfirmSettlementReceived,
                 CanEscalateSettlement = settlement.CanEscalateSettlement,
+                OverdueFeeAmount = settlement.OverdueFeeAmount,
+                OverduePaymentStatus = settlement.OverduePaymentStatus,
+                OverduePaymentProofUrl = settlement.OverduePaymentProofUrl,
+                OverduePaymentConfirmed = settlement.OverduePaymentConfirmed,
+                OverdueProofSubmittedAtFormatted = settlement.OverdueProofSubmittedAtFormatted,
+                OverduePaymentSubmittedAtFormatted = settlement.OverduePaymentSubmittedAtFormatted,
+                OverduePaymentConfirmedAtFormatted = settlement.OverduePaymentConfirmedAtFormatted,
                 CanManageRequest = isOwnerViewer,
+                BorrowerRating = borrowerRatingSummary.Item1,
+                BorrowerReviewCount = borrowerRatingSummary.Item2,
+                CanReviewBorrower = canReviewBorrower,
+                HasReviewedBorrower = hasReviewedBorrower,
+                SubmittedBorrowerRating = submittedBorrowerRating,
+                SubmittedBorrowerReview = submittedBorrowerReview,
+                SubmittedBorrowerRatedAtFormatted = submittedBorrowerRatedAt,
                 PaymentMethod = String.Equals(rawPayMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : rawPayMethod,
                 PaymentStatus = rawPayStatus,
                 CanConfirmPayment = canConfirmPay,
@@ -420,10 +467,15 @@ namespace UniShare.Controllers
                 BorrowerProgram = ProfileDetails(borrower),
                 RequestDate = booking.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow)).ToUniversalTime().ToLocalTime(),
                 RequestDateFormatted = booking.GetValue("createdAt", BsonDateTime.Create(DateTime.UtcNow)).ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy"),
-                HandoverDate = start, HandoverDateFormatted = start.ToString("MMM d, yyyy"),
-                ExpectedReturnDate = RentalPricing.AddDuration(start, hours), ExpectedReturnFormatted = RentalPricing.AddDuration(start, hours).ToString("MMM d, yyyy h:mm tt"),
-                HandoverTimeFormatted = start.ToString("hh:mm tt"),
-                HandoverScheduleFormatted = requestedStart.ToString("MMM d, yyyy") + " · " + booking.GetValue("handoverTime", requestedStart.ToString("hh:mm tt")),
+                HandoverDate = start,
+                HandoverAt = actualStartUtc.HasValue ? actualStartUtc.Value.ToString("o") : "",
+                ExpectedReturnAt = expectedReturnUtc.ToString("o"),
+                HandoverDateFormatted = start.ToString("MMM d, yyyy"),
+                ExpectedReturnDate = expectedReturn, ExpectedReturnFormatted = expectedReturn.ToString("MMM d, yyyy h:mm tt"),
+                HandoverTimeFormatted = start.ToString("h:mm tt"),
+                HandoverScheduleFormatted = actualStartUtc.HasValue
+                    ? start.ToString("MMM d, yyyy · h:mm tt")
+                    : (requestedStart.ToString("MMM d, yyyy") + " · " + booking.GetValue("handoverTime", requestedStart.ToString("hh:mm tt"))),
                 Duration = hours == -3 ? "3 mins" : hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
                 GracePeriodMinutes = 0,
                 GracePeriodSeconds = RentalPricing.DefaultGraceSeconds,
@@ -556,6 +608,55 @@ namespace UniShare.Controllers
                 message = cancelled
                     ? "The accepted rental has been cancelled."
                     : "This rental can no longer be cancelled. It may have started or already changed state."
+            });
+        }
+
+        [HttpPost, ValidateAntiForgeryToken, VerifiedStudent]
+        public ActionResult SubmitBorrowerReview(string id, int rating, string review)
+        {
+            ObjectId ownerId;
+            if (!ObjectId.TryParse(User.Identity.Name, out ownerId))
+                return Json(new { ok = false, message = "Please sign in again." });
+
+            var result = BorrowedItemsService.SubmitRoleBasedReview(ownerId, id, rating, null, review);
+            if (!result.Success)
+            {
+                Response.StatusCode = result.StatusCode > 0 ? result.StatusCode : 400;
+                return Json(new { ok = false, message = result.Message });
+            }
+
+            double? borrowerRating = null;
+            int borrowerReviewCount = 0;
+            ObjectId bookingId;
+            if (ObjectId.TryParse(id, out bookingId))
+            {
+                var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault();
+                if (booking != null)
+                {
+                    var bVal = booking.GetValue("borrowerId", booking.GetValue("renterId", BsonNull.Value));
+                    ObjectId bOid;
+                    if (bVal.IsObjectId) bOid = bVal.AsObjectId;
+                    else if (bVal.IsString && ObjectId.TryParse(bVal.AsString, out bOid)) { }
+                    else bOid = ObjectId.Empty;
+
+                    if (bOid != ObjectId.Empty)
+                    {
+                        var summary = MarketplaceService.GetBorrowerRatingSummary(bOid);
+                        borrowerRating = summary.Item1;
+                        borrowerReviewCount = summary.Item2;
+                    }
+                }
+            }
+
+            return Json(new
+            {
+                ok = true,
+                message = result.Message,
+                rating = rating,
+                review = (review ?? "").Trim(),
+                ratedAtFormatted = DateTime.UtcNow.ToLocalTime().ToString("MMM d, yyyy h:mm tt"),
+                borrowerRating = borrowerRating,
+                borrowerReviewCount = borrowerReviewCount
             });
         }
 

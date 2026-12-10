@@ -59,7 +59,18 @@ namespace UniShare.Controllers
             if (!returned) return Json(new { ok = false, message = "Confirm that you returned the item before continuing." });
             ObjectId borrowerId;
             if (!ObjectId.TryParse(User.Identity.Name, out borrowerId)) return Json(new { ok = false, message = "Please sign in again." });
-            return Run(() => BorrowedItemsService.RequestReturn(borrowerId, id), "Return request sent to the item owner.", "This rental cannot be returned from its current status.");
+            try
+            {
+                string error;
+                var changed = BorrowedItemsService.RequestReturnWithError(borrowerId, id, out error);
+                if (!changed) Response.StatusCode = 400;
+                return Json(new { ok = changed, message = changed ? "Return request sent to the item owner." : (error ?? "This rental cannot be returned from its current status.") });
+            }
+            catch
+            {
+                Response.StatusCode = 409;
+                return Json(new { ok = false, message = "This rental changed while you were viewing it. Refresh the page and try again." });
+            }
         }
 
         // Owner confirmation is kept separate from the borrower's return request.
@@ -72,15 +83,17 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult Rate(string id, int itemRating, int ownerRating, string review)
+        public ActionResult Rate(string id, int? itemConditionRating, int? itemRating, int? ownerRating, int? rating, string review)
         {
-            ObjectId borrowerId;
-            if (!ObjectId.TryParse(User.Identity.Name, out borrowerId))
+            ObjectId userId;
+            if (!ObjectId.TryParse(User.Identity.Name, out userId))
             {
                 Response.StatusCode = 401;
                 return Json(new { ok = false, message = "Please sign in again." });
             }
-            var result = BorrowedItemsService.SubmitRatingWithDetails(borrowerId, id, itemRating, ownerRating, review);
+            var resolvedOwnerRating = ownerRating ?? rating ?? 0;
+            var resolvedItemRating = itemConditionRating ?? itemRating;
+            var result = BorrowedItemsService.SubmitRoleBasedReview(userId, id, resolvedOwnerRating, resolvedItemRating, review);
             if (!result.Success)
             {
                 Response.StatusCode = result.StatusCode > 0 ? result.StatusCode : 400;
@@ -197,18 +210,140 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult ConfirmSettlementPaid(string id)
+        public ActionResult SubmitOverduePaymentProof(string id, System.Web.HttpPostedFileBase proofFile)
         {
-            return RunSettlementPartyConfirmation(id, true);
+            ObjectId borrowerId;
+            if (!ObjectId.TryParse(User.Identity.Name, out borrowerId))
+                return Json(new { ok = false, message = "Please sign in again." });
+
+            var savedPhotos = new List<string>();
+            try
+            {
+                if (proofFile == null || proofFile.ContentLength == 0)
+                    return Json(new { ok = false, message = "Please attach a proof of payment image." });
+
+                savedPhotos = SaveEvidencePhotos(new[] { proofFile });
+                var proofUrl = savedPhotos.Select(x => System.Web.VirtualPathUtility.ToAbsolute("~/Uploads/" + x)).FirstOrDefault();
+                decimal amount;
+                string error;
+                var saved = PaymentFeeService.SubmitOverduePaymentProof(borrowerId, id, proofUrl, out amount, out error);
+                if (!saved)
+                {
+                    DeleteConditionPhotos(savedPhotos);
+                    Response.StatusCode = 400;
+                }
+                return Json(new
+                {
+                    ok = saved,
+                    message = saved ? "Overdue proof of payment submitted. Waiting for lender confirmation." : (error ?? "Unable to submit overdue payment proof."),
+                    overdueFeeAmount = saved ? amount : 0m,
+                    overduePaymentStatus = saved ? "PROOF_SUBMITTED" : null,
+                    overduePaymentProofUrl = saved ? proofUrl : null,
+                    overdueProofSubmittedAtFormatted = saved ? DateTime.Now.ToString("MMM d, yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture) : "",
+                    overduePaymentConfirmed = false
+                });
+            }
+            catch (InvalidDataException ex)
+            {
+                DeleteConditionPhotos(savedPhotos);
+                Response.StatusCode = 400;
+                return Json(new { ok = false, message = ex.Message });
+            }
+            catch (IOException)
+            {
+                DeleteConditionPhotos(savedPhotos);
+                Response.StatusCode = 500;
+                return Json(new { ok = false, message = "The proof of payment image could not be saved." });
+            }
+            catch (MongoException)
+            {
+                DeleteConditionPhotos(savedPhotos);
+                Response.StatusCode = 503;
+                return Json(new { ok = false, message = "The overdue payment proof could not be saved." });
+            }
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult ConfirmSettlementReceived(string id, string notes = "")
+        public ActionResult ConfirmOverduePayment(string id)
         {
-            return RunSettlementPartyConfirmation(id, false);
+            ObjectId ownerId;
+            if (!ObjectId.TryParse(User.Identity.Name, out ownerId))
+                return Json(new { ok = false, message = "Please sign in again." });
+            try
+            {
+                string error;
+                var saved = PaymentFeeService.ConfirmOverduePaymentReceived(ownerId, id, out error);
+                if (!saved) Response.StatusCode = 400;
+                return Json(new
+                {
+                    ok = saved,
+                    message = saved ? "Overdue payment confirmed. The borrower can now return the item." : (error ?? "Unable to confirm overdue payment."),
+                    overduePaymentStatus = saved ? "CONFIRMED" : null,
+                    overduePaymentConfirmed = saved
+                });
+            }
+            catch (MongoException)
+            {
+                Response.StatusCode = 503;
+                return Json(new { ok = false, message = "Overdue payment confirmation could not be saved." });
+            }
         }
 
-        private ActionResult RunSettlementPartyConfirmation(string id, bool isPayerAction)
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult SubmitSettlementProof(string id, System.Web.HttpPostedFileBase[] proofFiles)
+        {
+            ObjectId actorId;
+            if (!ObjectId.TryParse(User.Identity.Name, out actorId))
+                return Json(new { ok = false, message = "Please sign in again." });
+
+            var savedPhotos = new List<string>();
+            try
+            {
+                savedPhotos = SaveEvidencePhotos(proofFiles);
+                var proofUrls = savedPhotos.Select(x => System.Web.VirtualPathUtility.ToAbsolute("~/Uploads/" + x)).ToList();
+                string error;
+                BsonDocument updated;
+                var saved = AdminAccountabilityService.SubmitSettlementProof(actorId, id, proofUrls, out updated, out error);
+                if (!saved)
+                {
+                    DeleteConditionPhotos(savedPhotos);
+                    Response.StatusCode = 400;
+                }
+                var sType = updated != null && updated.Contains("settlementType") && !updated["settlementType"].IsBsonNull
+                    ? updated["settlementType"].AsString.Trim().ToUpperInvariant() : "NONE";
+                return Json(new
+                {
+                    ok = saved,
+                    message = saved ? "Proof of payment submitted. Waiting for recipient confirmation." : (error ?? "Unable to submit proof of payment."),
+                    settlementStatus = saved ? "PROOF_SUBMITTED" : null,
+                    settlementProofUrls = saved ? proofUrls : null,
+                    payerSettlementConfirmed = saved,
+                    borrowerSettlementConfirmed = saved && sType == "DAMAGE_FINE",
+                    lenderSettlementConfirmed = saved && sType == "REFUND"
+                });
+            }
+            catch (InvalidDataException ex)
+            {
+                DeleteConditionPhotos(savedPhotos);
+                Response.StatusCode = 400;
+                return Json(new { ok = false, message = ex.Message });
+            }
+            catch (IOException)
+            {
+                DeleteConditionPhotos(savedPhotos);
+                Response.StatusCode = 500;
+                return Json(new { ok = false, message = "The proof of payment photos could not be saved." });
+            }
+            catch (MongoException)
+            {
+                DeleteConditionPhotos(savedPhotos);
+                Response.StatusCode = 503;
+                return Json(new { ok = false, message = "The proof of payment could not be saved." });
+            }
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult ConfirmSettlementReceived(string id)
         {
             ObjectId actorId;
             if (!ObjectId.TryParse(User.Identity.Name, out actorId))
@@ -217,32 +352,21 @@ namespace UniShare.Controllers
             {
                 string error;
                 BsonDocument updated;
-                var saved = AdminAccountabilityService.ConfirmSettlementParty(actorId, id, isPayerAction, out updated, out error);
+                var saved = AdminAccountabilityService.ConfirmSettlementReceived(actorId, id, out updated, out error);
                 if (!saved) Response.StatusCode = 400;
-                var sStatus = updated != null && updated.Contains("settlementStatus") && !updated["settlementStatus"].IsBsonNull
-                    ? updated["settlementStatus"].AsString : null;
-                var sType = updated != null && updated.Contains("settlementType") && !updated["settlementType"].IsBsonNull
-                    ? updated["settlementType"].AsString.Trim().ToUpperInvariant() : "NONE";
-                var payerConf = updated != null && updated.GetValue("payerSettlementConfirmed", false).ToBoolean();
-                var recConf = updated != null && updated.GetValue("recipientSettlementConfirmed", false).ToBoolean();
                 var settledVal = updated != null ? updated.GetValue("settledAt", BsonNull.Value) : BsonNull.Value;
                 var settledFmt = settledVal.IsValidDateTime
                     ? settledVal.ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
                     : "";
-                var okMsg = String.Equals(sStatus, "SETTLED", StringComparison.OrdinalIgnoreCase)
-                    ? "Both parties have confirmed. This settlement is now Settled."
-                    : (isPayerAction
-                        ? "Payment marked as paid. Waiting for recipient confirmation."
-                        : "Receipt confirmed. Waiting for payer confirmation.");
                 return Json(new
                 {
                     ok = saved,
-                    message = saved ? okMsg : (error ?? "Unable to record settlement confirmation."),
-                    settlementStatus = sStatus,
-                    payerSettlementConfirmed = payerConf,
-                    recipientSettlementConfirmed = recConf,
-                    borrowerSettlementConfirmed = sType == "DAMAGE_FINE" ? payerConf : (sType == "REFUND" ? recConf : false),
-                    lenderSettlementConfirmed = sType == "DAMAGE_FINE" ? recConf : (sType == "REFUND" ? payerConf : false),
+                    message = saved ? "Settlement receipt confirmed. Admin can now Resolve Case." : (error ?? "Unable to confirm settlement receipt."),
+                    settlementStatus = saved ? "SETTLED" : null,
+                    payerSettlementConfirmed = saved,
+                    recipientSettlementConfirmed = saved,
+                    borrowerSettlementConfirmed = saved,
+                    lenderSettlementConfirmed = saved,
                     settledAtFormatted = settledFmt
                 });
             }
@@ -299,14 +423,16 @@ namespace UniShare.Controllers
                 {
                     if (file == null || file.ContentLength == 0) continue;
                     var ext = Path.GetExtension(Path.GetFileName(file.FileName)).ToLowerInvariant();
-                    if (file.ContentLength > 5 * 1024 * 1024 || (ext != ".jpg" && ext != ".jpeg" && ext != ".png"))
-                        throw new InvalidDataException("Use JPG or PNG photos up to 5 MB each.");
-                    var header = new byte[8];
+                    if (file.ContentLength > 5 * 1024 * 1024 || (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".webp" && ext != ".gif"))
+                        throw new InvalidDataException("Use JPG, PNG, WEBP, or GIF photos up to 5 MB each.");
+                    var header = new byte[12];
                     var read = file.InputStream.Read(header, 0, header.Length);
                     file.InputStream.Position = 0;
                     var isJpeg = read >= 3 && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff;
-                    var isPng = read == 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4e && header[3] == 0x47 && header[4] == 0x0d && header[5] == 0x0a && header[6] == 0x1a && header[7] == 0x0a;
-                    if (!isJpeg && !isPng) throw new InvalidDataException("The uploaded file is not a valid JPG or PNG image.");
+                    var isPng = read >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4e && header[3] == 0x47 && header[4] == 0x0d && header[5] == 0x0a && header[6] == 0x1a && header[7] == 0x0a;
+                    var isGif = read >= 6 && header[0] == 0x47 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x38;
+                    var isWebp = read >= 12 && header[0] == 0x52 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x46 && header[8] == 0x57 && header[9] == 0x45 && header[10] == 0x42 && header[11] == 0x50;
+                    if (!isJpeg && !isPng && !isGif && !isWebp) throw new InvalidDataException("The uploaded file is not a valid image (JPG, PNG, WEBP, or GIF).");
                     var fileName = Guid.NewGuid().ToString("N") + ext;
                     var folder = Server.MapPath("~/Uploads");
                     Directory.CreateDirectory(folder);
