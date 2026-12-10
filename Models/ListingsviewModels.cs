@@ -7,7 +7,8 @@ namespace UniShare.Models
     {
         Available,
         Rented,
-        Paused
+        Paused,
+        Damaged
     }
 
     public class ListingsPageViewModel
@@ -49,7 +50,6 @@ namespace UniShare.Models
         public bool EnableFullDayBundle { get; set; }
         public List<string> AvailableDays { get; set; } = new List<string>();
         public decimal ReplacementValue { get; set; }
-        public decimal SecurityDeposit { get; set; }
         public string Accessories { get; set; }
         public string ApprovalStatus { get; set; }
         public string RejectionReason { get; set; }

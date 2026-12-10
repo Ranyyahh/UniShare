@@ -30,13 +30,10 @@ namespace UniShare.Models
         [StringLength(500, ErrorMessage = "Description can be at most 500 characters.")]
         public string Description { get; set; }
 
+        [Required(ErrorMessage = "Enter the replacement value.")]
         [Range(typeof(decimal), "0", "10000000", ErrorMessage = "Replacement value cannot be negative.")]
         [Display(Name = "Declared Replacement Value")]
         public decimal? ReplacementValue { get; set; }
-
-        [Range(typeof(decimal), "0", "10000000", ErrorMessage = "Security deposit cannot be negative.")]
-        [Display(Name = "Security Deposit")]
-        public decimal? SecurityDeposit { get; set; }
 
         [StringLength(500)]
         [Display(Name = "Included Accessories")]

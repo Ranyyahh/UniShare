@@ -107,6 +107,10 @@ namespace UniShare.Controllers
             {
                 TempData["Error"] = "Cannot pause a listing while an active rental is in progress.";
             }
+            else if (string.Equals(item.AvailabilityStatus, "DAMAGED", StringComparison.OrdinalIgnoreCase))
+            {
+                TempData["Error"] = "This listing is marked damaged after a full replacement assessment and cannot be resumed.";
+            }
             else if (string.Equals(item.ApprovalStatus, "REJECTED", StringComparison.OrdinalIgnoreCase))
             {
                 TempData["Error"] = "Edit and resubmit this rejected listing for approval before resuming it.";
@@ -249,8 +253,7 @@ namespace UniShare.Controllers
                     DailyRate = (double)dailyRate,
                     HourlyRate = (double)(rate / unitSpan),
                     PricingUnitHours = unitHours,
-                    SecurityDeposit = (double)model.SecurityDeposit.GetValueOrDefault(),
-                    ReplacementValue = (double)model.ReplacementValue.GetValueOrDefault(),
+                    ReplacementValue = model.ReplacementValue.GetValueOrDefault(),
                     MinimumRentalDays = 1,
                     MaximumRentalDays = 7,
                     EnableFullDayBundle = model.EnableFullDayBundle
@@ -425,8 +428,7 @@ namespace UniShare.Controllers
                 {
                     PricePerDay = (double)dailyRate, DailyRate = (double)dailyRate,
                     HourlyRate = (double)(price / unitSpan), PricingUnitHours = unitHours,
-                    SecurityDeposit = (double)model.SecurityDeposit.GetValueOrDefault(),
-                    ReplacementValue = (double)model.ReplacementValue.GetValueOrDefault(),
+                    ReplacementValue = model.ReplacementValue.GetValueOrDefault(),
                     MinimumRentalDays = 1, MaximumRentalDays = 7,
                     EnableFullDayBundle = model.EnableFullDayBundle
                 })
@@ -480,8 +482,7 @@ namespace UniShare.Controllers
                 !(existing.Photos ?? new List<string>()).SequenceEqual(photos, StringComparer.OrdinalIgnoreCase) ||
                 Math.Abs(details.HourlyRate - (double)(price / unitHours)) > 0.0001 ||
                 Math.Abs(details.DailyRate - (double)dailyRate) > 0.0001 ||
-                Math.Abs(details.SecurityDeposit - (double)model.SecurityDeposit.GetValueOrDefault()) > 0.0001 ||
-                Math.Abs(details.ReplacementValue - (double)model.ReplacementValue.GetValueOrDefault()) > 0.0001 ||
+                Math.Abs(details.ReplacementValue - model.ReplacementValue.GetValueOrDefault()) > 0.0001m ||
                 details.PricingUnitHours != unitHours || details.EnableFullDayBundle != model.EnableFullDayBundle ||
                 !oldDays.SequenceEqual(newDays, StringComparer.OrdinalIgnoreCase) ||
                 !string.Equals(existing.EarliestHandoverTime, model.EarliestHandoverTime, StringComparison.Ordinal) ||
@@ -653,7 +654,6 @@ namespace UniShare.Controllers
                 Price = item.Price,
                 PricingUnitHours = item.PerHours,
                 ReplacementValue = item.ReplacementValue,
-                SecurityDeposit = item.SecurityDeposit,
                 Accessories = item.Accessories,
                 EnableFullDayBundle = item.EnableFullDayBundle || fullDay,
                 AvailableDays = NormalizeAvailableDays(item.AvailableDays),

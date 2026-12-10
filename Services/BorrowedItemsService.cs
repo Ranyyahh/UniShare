@@ -46,7 +46,8 @@ namespace UniShare.Services
         public static BorrowedItem GetDetails(ObjectId borrowerId, string recordId)
         {
             RefreshOverdue(borrowerId);
-            if (!ObjectId.TryParse(recordId, out var id)) return null;
+            ObjectId id;
+            if (!ObjectId.TryParse(recordId, out id)) return null;
             var booking = FindOwned(MongoDatabase.Bookings, "bookingId", id, borrowerId);
             if (booking != null) return Map(booking, borrowerId, true);
             var rental = FindOwned(MongoDatabase.Rentals, "rentalId", id, borrowerId);
@@ -56,7 +57,8 @@ namespace UniShare.Services
         public static bool ConfirmHandover(ObjectId borrowerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            if (!TryFind(borrowerId, recordId, out var doc, out var isBooking)) return false;
+            BsonDocument doc; bool isBooking;
+            if (!TryFind(borrowerId, recordId, out doc, out isBooking)) return false;
             var status = Status(doc);
             var canConfirmLegacyPending = status == "PENDING" && (doc.Contains("approvedAt") || doc.Contains("acceptedAt"));
             if (!AwaitingHandover.Contains(status) && status != "ACTIVE" && !canConfirmLegacyPending) return false;
@@ -65,7 +67,7 @@ namespace UniShare.Services
             var now = DateTime.UtcNow;
             if (borrowerAlreadyConfirmed)
             {
-                SaveHandover(doc, "BORROWER", now);
+                SaveHandover(doc, borrowerId, "BORROWER", now);
                 ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
                 return true;
             }
@@ -80,7 +82,7 @@ namespace UniShare.Services
                 Builders<BsonDocument>.Filter.Eq("status", doc.GetValue("status", "")) & notYetConfirmed, update).ModifiedCount == 1;
             if (!changed) return false;
             UpdateLinkedRental(doc, borrowerId, update);
-            SaveHandover(doc, "BORROWER", now);
+            SaveHandover(doc, borrowerId, "BORROWER", now);
             AdminAccountabilityService.LogActivity(borrowerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "BORROWER" } });
             ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
             return true;
@@ -89,7 +91,8 @@ namespace UniShare.Services
         public static bool ConfirmHandoverByOwner(ObjectId ownerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            if (!TryResolveRecordObjectId(recordId, out var id)) return false;
+            ObjectId id;
+            if (!TryResolveRecordObjectId(recordId, out id)) return false;
             var ownerFilter = Builders<BsonDocument>.Filter.Eq("ownerId", ownerId);
             var allowedStatuses = new[] { "ACCEPTED", "APPROVED", "ONGOING", "ACTIVE" };
             var allowed = Builders<BsonDocument>.Filter.In("status", allowedStatuses);
@@ -101,7 +104,7 @@ namespace UniShare.Services
             var idField = isBooking ? "bookingId" : "rentalId";
             if (doc.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True)
             {
-                SaveHandover(doc, "OWNER", now);
+                SaveHandover(doc, ownerId, "OWNER", now);
                 ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
                 return true;
             }
@@ -117,7 +120,7 @@ namespace UniShare.Services
                 return latest != null && latest.GetValue("ownerHandoverConfirmed", BsonBoolean.False) == BsonBoolean.True;
             }
             UpdateLinkedRental(doc, ownerId, update);
-            SaveHandover(doc, "OWNER", now);
+            SaveHandover(doc, ownerId, "OWNER", now);
             AdminAccountabilityService.LogActivity(ownerId, "HANDOVER_CONFIRMED", "BOOKING", ReadBookingId(doc), new BsonDocument { { "party", "OWNER" } });
             ActivateIfBothConfirmed(doc.GetValue(idField, BsonNull.Value), isBooking);
             return true;
@@ -180,7 +183,8 @@ namespace UniShare.Services
         public static bool RequestReturn(ObjectId borrowerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            if (!TryFind(borrowerId, recordId, out var doc, out var isBooking) || (Status(doc) != "ONGOING" && Status(doc) != "OVERDUE") || !doc.GetValue("handoverConfirmed", false).ToBoolean()) return false;
+            BsonDocument doc; bool isBooking;
+            if (!TryFind(borrowerId, recordId, out doc, out isBooking) || (Status(doc) != "ONGOING" && Status(doc) != "OVERDUE") || !doc.GetValue("handoverConfirmed", false).ToBoolean()) return false;
             var now = DateTime.UtcNow;
             UpdateRecord(doc, isBooking, borrowerId, Builders<BsonDocument>.Update.Set("status", "RETURN_REQUESTED").Set("returnRequestedAt", now).Set("updatedAt", now));
             UpdateLinkedRental(doc, borrowerId, Builders<BsonDocument>.Update.Set("status", "RETURN_REQUESTED").Set("returnRequestedAt", now).Set("updatedAt", now));
@@ -199,7 +203,8 @@ namespace UniShare.Services
         public static bool ConfirmReturnByOwner(ObjectId ownerId, string recordId)
         {
             EnsureLifecycleIndexes();
-            if (!TryResolveRecordObjectId(recordId, out var id)) return false;
+            ObjectId id;
+            if (!TryResolveRecordObjectId(recordId, out id)) return false;
             var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", id) & Builders<BsonDocument>.Filter.Eq("ownerId", ownerId) & Builders<BsonDocument>.Filter.In("status", new[] { "RETURN_REQUESTED", "RETURN PENDING" })).FirstOrDefault();
@@ -230,9 +235,10 @@ namespace UniShare.Services
         public static bool RecordCondition(ObjectId actorId, string recordId, string phase, string condition, string notes, IList<string> photos)
         {
             EnsureLifecycleIndexes();
+            ObjectId id;
             phase = (phase ?? "").Trim().ToUpperInvariant();
             condition = NormalizeConditionGrade(condition);
-            if (!TryResolveRecordObjectId(recordId, out var id) || (phase != "HANDOVER" && phase != "RETURN") ||
+            if (!TryResolveRecordObjectId(recordId, out id) || (phase != "HANDOVER" && phase != "RETURN") ||
                 !new[] { "LIKE_NEW", "GOOD", "FAIR", "HEAVY_USE", "DAMAGED" }.Contains(condition) ||
                 (notes ?? "").Length > 1000 || photos == null || photos.Count > 5) return false;
             var booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
@@ -300,7 +306,7 @@ namespace UniShare.Services
             return value == "DAMAGED" ? "DAMAGED" : "";
         }
 
-        private static void SaveHandover(BsonDocument booking, string role, DateTime at)
+        private static void SaveHandover(BsonDocument booking, ObjectId actorId, string role, DateTime at)
         {
             var bookingId = booking.GetValue("bookingId", BsonNull.Value);
             if (!bookingId.IsObjectId) return;
@@ -339,21 +345,23 @@ namespace UniShare.Services
             return value.IsObjectId ? (ObjectId?)value.AsObjectId : null;
         }
 
-        private static void EnsureLifecycleIndexes() { _ = LifecycleIndexesReady.Value; }
+        private static void EnsureLifecycleIndexes() { var initialized = LifecycleIndexesReady.Value; }
 
         private static bool IsSavedConditionPhoto(string photo)
         {
             if (String.IsNullOrWhiteSpace(photo) || photo.Length > 80 || photo.Contains("/") || photo.Contains("\\")) return false;
             var extension = Path.GetExtension(photo).ToLowerInvariant();
+            Guid id;
             if ((extension != ".jpg" && extension != ".jpeg" && extension != ".png") ||
-                !Guid.TryParseExact(Path.GetFileNameWithoutExtension(photo), "N", out _)) return false;
+                !Guid.TryParseExact(Path.GetFileNameWithoutExtension(photo), "N", out id)) return false;
             var context = HttpContext.Current;
             return context != null && File.Exists(context.Server.MapPath("~/Uploads/" + photo));
         }
 
         public static bool SubmitDispute(ObjectId participantId, string recordId, string reason, string details, IEnumerable<string> evidenceUrls = null)
         {
-            if (!ObjectId.TryParse(recordId, out var id)) return false;
+            ObjectId id;
+            if (!ObjectId.TryParse(recordId, out id)) return false;
             var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", id)).FirstOrDefault();
             var isBooking = doc != null;
             if (doc == null) doc = MongoDatabase.Rentals.Find(Builders<BsonDocument>.Filter.Eq("rentalId", id)).FirstOrDefault();
@@ -398,7 +406,8 @@ namespace UniShare.Services
             if (itemRating < 1 || itemRating > 5 || ownerRating < 1 || ownerRating > 5 || trimmedReview.Length > 300)
                 return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Choose a rating from one to five stars and keep your review under 300 characters." };
 
-            if (!ObjectId.TryParse(recordId, out var recordObjectId))
+            ObjectId recordObjectId;
+            if (!ObjectId.TryParse(recordId, out recordObjectId))
                 return new ReviewSubmissionResult { Success = false, StatusCode = 400, Message = "Invalid booking reference." };
 
             var doc = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", recordObjectId)).FirstOrDefault();
@@ -600,8 +609,9 @@ namespace UniShare.Services
         }
         private static bool TryFind(ObjectId borrowerId, string recordId, out BsonDocument doc, out bool isBooking)
         {
+            ObjectId id;
             doc = null; isBooking = false;
-            if (!TryResolveRecordObjectId(recordId, out var id)) return false;
+            if (!TryResolveRecordObjectId(recordId, out id)) return false;
             doc = FindOwned(MongoDatabase.Bookings, "bookingId", id, borrowerId);
             if (doc != null) { isBooking = true; return true; }
             doc = FindOwned(MongoDatabase.Rentals, "rentalId", id, borrowerId);
@@ -639,8 +649,9 @@ namespace UniShare.Services
                 : bookingIdValue.ToString();
 
             var itemIdValue = doc.GetValue("itemId", BsonNull.Value);
+            ObjectId parsedItemId;
             var item = itemIdValue.IsObjectId ? MongoDatabase.Items.Find(x => x.ItemId == itemIdValue.AsObjectId).FirstOrDefault() :
-                ObjectId.TryParse(itemIdValue.ToString(), out var parsedItemId) ? MongoDatabase.Items.Find(x => x.ItemId == parsedItemId).FirstOrDefault() : null;
+                ObjectId.TryParse(itemIdValue.ToString(), out parsedItemId) ? MongoDatabase.Items.Find(x => x.ItemId == parsedItemId).FirstOrDefault() : null;
             var ownerValue = doc.GetValue("ownerId", item == null ? BsonNull.Value : (BsonValue)item.OwnerId);
             ObjectId parsedOwnerId = ObjectId.Empty;
             var owner = ownerValue.IsObjectId ? MongoDatabase.Users.Find(x => x.UserId == ownerValue.AsObjectId).FirstOrDefault() :
@@ -668,7 +679,7 @@ namespace UniShare.Services
                 status == "RETURN_REQUESTED" || status == "RETURN PENDING" ? "Return Requested" :
                 status == "CANCELLED" || status == "CANCELED" || status == "EXPIRED" ? "Cancelled" :
                 status == "DECLINED" ? "Declined" : status == "REJECTED" ? "Rejected" : "Disputed";
-            var details = item?.RentalDetails;
+            var details = item == null ? null : item.RentalDetails;
             var docDurationHours = ReadHours(doc);
             var isThreeMins = docDurationHours == -3 || Math.Abs((end - start).TotalMinutes - 3d) < 0.5d;
             var hours = isThreeMins ? -3 : Math.Max(1, (int)Math.Round((end - start).TotalHours));
@@ -706,7 +717,8 @@ namespace UniShare.Services
             var respondentEvidenceUrls = new List<string>();
             if (status == "DISPUTED")
             {
-                if (ObjectId.TryParse(bookingId, out var bookingOid))
+                ObjectId bookingOid;
+                if (ObjectId.TryParse(bookingId, out bookingOid))
                 {
                     var disputeDoc = MongoDatabase.Disputes
                         .Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingOid))
@@ -753,7 +765,8 @@ namespace UniShare.Services
                     }
                 }
             }
-            var hasValidBookingOid = ObjectId.TryParse(bookingId, out var bookingIdOidForReview);
+            ObjectId bookingIdOidForReview;
+            var hasValidBookingOid = ObjectId.TryParse(bookingId, out bookingIdOidForReview);
             var hasReviewed = doc.Contains("itemRating") || doc.Contains("ownerRating") ||
                 (hasValidBookingOid &&
                  MongoDatabase.Ratings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingIdOidForReview) &
@@ -763,18 +776,20 @@ namespace UniShare.Services
                 ? ChatroomService.FindConversationIdForBooking(borrowerId, bookingIdOidForReview)
                 : "";
 
+            string payStatusLabel, dispCode, dispStatusFromHelper, dispRuling, dispSummary;
             decimal refundedAmt, finalChargedAmt;
-            PopulatePaymentAndDisputeSummary(
+            var settlement = PopulatePaymentAndDisputeSummary(
                 doc,
                 bookingIdOidForReview,
+                borrowerId,
                 (decimal)fee,
-                out var payStatusLabel,
+                out payStatusLabel,
                 out refundedAmt,
                 out finalChargedAmt,
-                out var dispCode,
-                out var dispStatusFromHelper,
-                out var dispRuling,
-                out var dispSummary);
+                out dispCode,
+                out dispStatusFromHelper,
+                out dispRuling,
+                out dispSummary);
 
             var record = new BorrowedItem
             {
@@ -791,6 +806,23 @@ namespace UniShare.Services
                 DisputeCode = dispCode,
                 DisputeRuling = dispRuling,
                 DisputeResolutionSummary = dispSummary,
+                SettlementType = settlement.SettlementType,
+                SettlementAmount = settlement.SettlementAmount,
+                SettlementStatus = settlement.SettlementStatus,
+                SettlementDueAt = settlement.SettlementDueAt,
+                SettlementDueAtFormatted = settlement.SettlementDueAtFormatted,
+                SettledAt = settlement.SettledAt,
+                SettledAtFormatted = settlement.SettledAtFormatted,
+                SettlementEscalated = settlement.SettlementEscalated,
+                PayerSettlementConfirmed = settlement.PayerSettlementConfirmed,
+                RecipientSettlementConfirmed = settlement.RecipientSettlementConfirmed,
+                BorrowerSettlementConfirmed = settlement.BorrowerSettlementConfirmed,
+                LenderSettlementConfirmed = settlement.LenderSettlementConfirmed,
+                IsSettlementPayer = settlement.IsSettlementPayer,
+                IsSettlementRecipient = settlement.IsSettlementRecipient,
+                CanConfirmSettlementPaid = settlement.CanConfirmSettlementPaid,
+                CanConfirmSettlementReceived = settlement.CanConfirmSettlementReceived,
+                CanEscalateSettlement = settlement.CanEscalateSettlement,
                 TransactionId = tx, About = item == null ? doc.GetValue("description", "").ToString() : item.Description,
                 Status = displayStatus, HandoverConfirmed = handoverConfirmed,
                 BorrowerHandoverConfirmed = borrowerHandoverConfirmed, OwnerHandoverConfirmed = ownerHandoverConfirmed,
@@ -801,8 +833,8 @@ namespace UniShare.Services
                 Review = doc.GetValue("review", "").ToString(),
                 CanReview = canReview,
                 HasReviewed = hasReviewed,
-                DisputeReason = doc.GetValue("disputeReason", "").ToString(),
-                DisputeCategory = disputeCategory ?? doc.GetValue("disputeCategory", "").ToString(),
+                DisputeReason = ReadStringValue(doc, "disputeReason") ?? "",
+                DisputeCategory = disputeCategory ?? ReadStringValue(doc, "disputeCategory") ?? "",
                 DisputeStatus = !string.IsNullOrWhiteSpace(dispStatusFromHelper) ? dispStatusFromHelper : (disputeStatus ?? "OPEN"),
                 DisputeSubmittedAtFormatted = disputeSubmittedAt ?? (disputeAt.HasValue ? disputeAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : ""),
                 DisputeEvidenceUrls = disputeEvidenceUrls,
@@ -822,6 +854,27 @@ namespace UniShare.Services
             return record;
         }
 
+        internal class DisputeSettlementSummary
+        {
+            public string SettlementType { get; set; } = "NONE";
+            public decimal SettlementAmount { get; set; }
+            public string SettlementStatus { get; set; } = "NOT_REQUIRED";
+            public DateTime? SettlementDueAt { get; set; }
+            public string SettlementDueAtFormatted { get; set; }
+            public DateTime? SettledAt { get; set; }
+            public string SettledAtFormatted { get; set; }
+            public bool SettlementEscalated { get; set; }
+            public bool PayerSettlementConfirmed { get; set; }
+            public bool RecipientSettlementConfirmed { get; set; }
+            public bool BorrowerSettlementConfirmed { get; set; }
+            public bool LenderSettlementConfirmed { get; set; }
+            public bool IsSettlementPayer { get; set; }
+            public bool IsSettlementRecipient { get; set; }
+            public bool CanConfirmSettlementPaid { get; set; }
+            public bool CanConfirmSettlementReceived { get; set; }
+            public bool CanEscalateSettlement { get; set; }
+        }
+
         internal static void PopulatePaymentAndDisputeSummary(
             BsonDocument bookingDoc,
             ObjectId bookingOid,
@@ -834,13 +887,41 @@ namespace UniShare.Services
             out string disputeRuling,
             out string disputeResolutionSummary)
         {
+            PopulatePaymentAndDisputeSummary(
+                bookingDoc,
+                bookingOid,
+                ObjectId.Empty,
+                baseFee,
+                out paymentStatusLabel,
+                out refundedAmount,
+                out finalChargedAmount,
+                out disputeCode,
+                out disputeStatus,
+                out disputeRuling,
+                out disputeResolutionSummary);
+        }
+
+        internal static DisputeSettlementSummary PopulatePaymentAndDisputeSummary(
+            BsonDocument bookingDoc,
+            ObjectId bookingOid,
+            ObjectId viewerId,
+            decimal baseFee,
+            out string paymentStatusLabel,
+            out decimal refundedAmount,
+            out decimal finalChargedAmount,
+            out string disputeCode,
+            out string disputeStatus,
+            out string disputeRuling,
+            out string disputeResolutionSummary)
+        {
             paymentStatusLabel = "Unconfirmed";
             refundedAmount = 0m;
             finalChargedAmount = baseFee;
-            disputeCode = "";
-            disputeStatus = "";
-            disputeRuling = "";
-            disputeResolutionSummary = "";
+            disputeCode = null;
+            disputeStatus = null;
+            disputeRuling = null;
+            disputeResolutionSummary = null;
+            var settlement = new DisputeSettlementSummary();
 
             BsonDocument paymentDoc = null;
             if (bookingOid != ObjectId.Empty)
@@ -852,8 +933,8 @@ namespace UniShare.Services
             }
 
             var rawPay = (paymentDoc != null
-                ? paymentDoc.GetValue("status", "").ToString()
-                : (bookingDoc != null ? bookingDoc.GetValue("paymentStatus", "").ToString() : ""))
+                ? ReadStringValue(paymentDoc, "status") ?? ""
+                : (ReadStringValue(bookingDoc, "paymentStatus") ?? ""))
                 .Trim().ToUpperInvariant();
 
             if (rawPay == "PAID" || rawPay == "CONFIRMED" || rawPay == "COMPLETED")
@@ -889,24 +970,105 @@ namespace UniShare.Services
                     .FirstOrDefault();
                 if (dispDoc != null)
                 {
-                    var rawId = dispDoc.GetValue("disputeId", ObjectId.Empty).ToString();
-                    disputeCode = dispDoc.GetValue("disputeCode", dispDoc.GetValue("code", BsonNull.Value)).ToString();
+                    var rawIdVal = dispDoc.GetValue("disputeId", BsonNull.Value);
+                    var rawId = rawIdVal != null && !rawIdVal.IsBsonNull ? rawIdVal.ToString() : "";
+                    disputeCode = ReadStringValue(dispDoc, "disputeCode", "code");
                     if (string.IsNullOrWhiteSpace(disputeCode) && rawId.Length >= 5)
                     {
                         disputeCode = "#DSP-" + rawId.Substring(rawId.Length - 5).ToUpperInvariant();
                     }
-                    disputeStatus = dispDoc.GetValue("status", "OPEN").ToString().Trim().ToUpperInvariant();
-                    var rawRuling = dispDoc.GetValue("adjudication", dispDoc.GetValue("ruling", BsonNull.Value)).ToString().Trim().ToUpperInvariant();
+                    disputeStatus = (ReadStringValue(dispDoc, "status") ?? "OPEN").Trim().ToUpperInvariant();
+                    var rawRuling = (ReadStringValue(dispDoc, "adjudication", "ruling") ?? "").Trim().ToUpperInvariant();
                     if (rawRuling == "FAVOR_BORROWER") disputeRuling = "Favor Borrower / Refund";
                     else if (rawRuling == "FAVOR_LENDER") disputeRuling = "Favor Lender";
                     else if (rawRuling == "MUTUAL_ACCORD") disputeRuling = "Split / Mutual Accord";
-                    else disputeRuling = dispDoc.GetValue("rulingLabel", dispDoc.GetValue("adjudication", "")).ToString();
+                    else disputeRuling = ReadStringValue(dispDoc, "rulingLabel", "adjudication");
 
-                    disputeResolutionSummary = dispDoc.GetValue("resolutionNotes",
-                        dispDoc.GetValue("adminNotes",
-                        dispDoc.GetValue("resolutionSummary", ""))).ToString();
+                    disputeResolutionSummary = ReadStringValue(dispDoc, "resolutionNotes", "adminNotes", "resolutionSummary");
+
+                    var sType = (ReadStringValue(dispDoc, "settlementType") ?? "NONE").Trim().ToUpperInvariant();
+                    var sStatus = (ReadStringValue(dispDoc, "settlementStatus") ?? "NOT_REQUIRED").Trim().ToUpperInvariant();
+                    var sAmount = AdminAccountabilityService.ResolveSettlementAmount(dispDoc, bookingDoc, paymentDoc, baseFee);
+                    var sDueAt = ReadDate(dispDoc, "settlementDueAt");
+                    var sSettledAt = ReadDate(dispDoc, "settledAt");
+                    var sEscalatedAt = ReadDate(dispDoc, "settlementEscalatedAt");
+                    var payerConfirmed = dispDoc.GetValue("payerSettlementConfirmed", false).ToBoolean();
+                    var recipientConfirmed = dispDoc.GetValue("recipientSettlementConfirmed", false).ToBoolean();
+                    if (sStatus == "PROOF_SUBMITTED")
+                    {
+                        payerConfirmed = true;
+                        sStatus = "PENDING_SETTLEMENT";
+                    }
+                    if (payerConfirmed && recipientConfirmed && sStatus != "SETTLED" && (sType == "DAMAGE_FINE" || sType == "REFUND"))
+                    {
+                        sStatus = "SETTLED";
+                    }
+                    if (sStatus == "PENDING_SETTLEMENT" && sDueAt.HasValue && DateTime.UtcNow >= sDueAt.Value)
+                    {
+                        sStatus = "OVERDUE";
+                    }
+
+                    ObjectId? ownerOid = ReadOidValue(bookingDoc, "ownerId");
+                    ObjectId? borrowerOid = ReadOidValue(bookingDoc, "borrowerId") ?? ReadOidValue(bookingDoc, "renterId");
+                    var isOwnerViewer = !viewerId.Equals(ObjectId.Empty) && ownerOid.HasValue && ownerOid.Value == viewerId;
+                    var isBorrowerViewer = !viewerId.Equals(ObjectId.Empty) && borrowerOid.HasValue && borrowerOid.Value == viewerId;
+                    var isPayer = (sType == "DAMAGE_FINE" && isBorrowerViewer) || (sType == "REFUND" && isOwnerViewer);
+                    var isRecipient = (sType == "DAMAGE_FINE" && isOwnerViewer) || (sType == "REFUND" && isBorrowerViewer);
+                    var borrowerConfirmed = sType == "DAMAGE_FINE" ? payerConfirmed : (sType == "REFUND" ? recipientConfirmed : false);
+                    var lenderConfirmed = sType == "DAMAGE_FINE" ? recipientConfirmed : (sType == "REFUND" ? payerConfirmed : false);
+                    var isActionableState = sStatus == "PENDING_SETTLEMENT" || sStatus == "PROOF_SUBMITTED" || sStatus == "OVERDUE";
+                    var canConfirmPaid = isPayer && !payerConfirmed && isActionableState;
+                    var canConfirmReceived = isRecipient && !recipientConfirmed && isActionableState;
+                    var canEscalate = isRecipient && sStatus != "SETTLED" && sStatus != "NOT_REQUIRED" &&
+                        !recipientConfirmed && sDueAt.HasValue && DateTime.UtcNow >= sDueAt.Value && !sEscalatedAt.HasValue;
+
+                    settlement = new DisputeSettlementSummary
+                    {
+                        SettlementType = sType,
+                        SettlementAmount = sAmount,
+                        SettlementStatus = sStatus,
+                        SettlementDueAt = sDueAt,
+                        SettlementDueAtFormatted = sDueAt.HasValue ? sDueAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "",
+                        SettledAt = sSettledAt,
+                        SettledAtFormatted = sSettledAt.HasValue ? sSettledAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "",
+                        SettlementEscalated = sEscalatedAt.HasValue,
+                        PayerSettlementConfirmed = payerConfirmed,
+                        RecipientSettlementConfirmed = recipientConfirmed,
+                        BorrowerSettlementConfirmed = borrowerConfirmed,
+                        LenderSettlementConfirmed = lenderConfirmed,
+                        IsSettlementPayer = isPayer,
+                        IsSettlementRecipient = isRecipient,
+                        CanConfirmSettlementPaid = canConfirmPaid,
+                        CanConfirmSettlementReceived = canConfirmReceived,
+                        CanEscalateSettlement = canEscalate
+                    };
                 }
             }
+
+            return settlement;
+        }
+
+        private static string ReadStringValue(BsonDocument doc, params string[] keys)
+        {
+            if (doc == null) return null;
+            foreach (var key in keys)
+            {
+                var value = doc.GetValue(key, BsonNull.Value);
+                if (value != null && !value.IsBsonNull)
+                {
+                    var text = value.ToString();
+                    if (!string.IsNullOrWhiteSpace(text)) return text;
+                }
+            }
+            return null;
+        }
+
+        private static ObjectId? ReadOidValue(BsonDocument doc, string key)
+        {
+            if (doc == null || !doc.Contains(key) || doc[key].IsBsonNull) return null;
+            if (doc[key].IsObjectId) return doc[key].AsObjectId;
+            ObjectId parsed;
+            return ObjectId.TryParse(doc[key].ToString(), out parsed) ? (ObjectId?)parsed : null;
         }
 
         private static DateTime? ReadDate(BsonDocument doc, string name)
@@ -922,7 +1084,7 @@ namespace UniShare.Services
             if (n > 0) return (int)Math.Ceiling(n);
             var text = doc.GetValue("duration", "").ToString();
             if (text.IndexOf("3 min", StringComparison.OrdinalIgnoreCase) >= 0) return -3;
-            return int.TryParse(new string(text.TakeWhile(char.IsDigit).ToArray()), out var parsed) && parsed > 0 ? parsed : 2;
+            int parsed; return int.TryParse(new string(text.TakeWhile(char.IsDigit).ToArray()), out parsed) && parsed > 0 ? parsed : 2;
         }
         private static int? ReadNullableInt(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (int?)v.ToInt32() : null; }
         private static double? ReadNullableDouble(BsonDocument doc, string name) { var v = doc.GetValue(name, BsonNull.Value); return v.IsNumeric ? (double?)v.ToDouble() : null; }

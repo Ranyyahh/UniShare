@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyRentals.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyRentals.css")).Ticks)" />
 }
 
-<div class="my-rentals-page" data-messages-url="@Url.Action("Index", "Messages")" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
+<div class="my-rentals-page" data-messages-url="@Url.Action("Index", "Messages")" data-history-url="@Url.Action("HistoryData", "MyRentals")" data-handover-url="@Url.Action("ConfirmHandover", "MyRentals")" data-cancel-accepted-url="@Url.Action("CancelAccepted", "MyRentals")" data-return-url="@Url.Action("ConfirmReturn", "MyRentals")" data-decide-url="@Url.Action("Decide", "RentalRequests")" data-dispute-url="@Url.Action("Dispute", "BorrowedItems")" data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")" data-settlement-paid-url="@Url.Action("ConfirmSettlementPaid", "BorrowedItems")" data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")" data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")" data-confirm-payment-url="@Url.Action("ConfirmPayment", "MyRentals")" data-noshow-url="@Url.Action("Report", "NoShowReports")" data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")">
     @Html.AntiForgeryToken()
     <!-- A. Page Header -->
     <header class="my-rentals-header">
@@ -491,6 +491,9 @@
                             <span class="rm-detail-value" id="pendingDuration"></span>
                         </div>
                     </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="pendingReplacementValue"></span></div>
+                    </div>
                 </div>
                 <div class="rm-location-row">
                     <svg class="rm-detail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 1 6 6c0 5-6 10-6 10S4 13 4 8a6 6 0 0 1 6-6z" stroke="currentColor" stroke-width="1.5" fill="none" /><circle cx="10" cy="8" r="2" stroke="currentColor" stroke-width="1.5" fill="none" /></svg>
@@ -748,6 +751,9 @@
                             <span class="rm-detail-value" id="ongoingDuration"></span>
                         </div>
                     </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="ongoingReplacementValue"></span></div>
+                    </div>
                 </div>
                 <div class="rm-location-row">
                     <svg class="rm-detail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 1 6 6c0 5-6 10-6 10S4 13 4 8a6 6 0 0 1 6-6z" stroke="currentColor" stroke-width="1.5" fill="none" /><circle cx="10" cy="8" r="2" stroke="currentColor" stroke-width="1.5" fill="none" /></svg>
@@ -863,6 +869,9 @@
                             <span class="rm-detail-label">Rental Duration</span>
                             <span class="rm-detail-value" id="overdueDuration"></span>
                         </div>
+                    </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="overdueReplacementValue"></span></div>
                     </div>
                 </div>
                 <div class="rm-return-row">
@@ -1004,6 +1013,9 @@
                             <span class="rm-detail-label">Rental Duration</span>
                             <span class="rm-detail-value" id="returnDuration"></span>
                         </div>
+                    </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="returnReplacementValue"></span></div>
                     </div>
                 </div>
                 <div class="rm-return-row">
@@ -1255,6 +1267,9 @@
                             <span class="rm-detail-value" id="acceptedDuration"></span>
                         </div>
                     </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="acceptedReplacementValue"></span></div>
+                    </div>
                 </div>
                 <div class="rm-location-row">
                     <svg class="rm-detail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 1 6 6c0 5-6 10-6 10S4 13 4 8a6 6 0 0 1 6-6z" stroke="currentColor" stroke-width="1.5" fill="none" /><circle cx="10" cy="8" r="2" stroke="currentColor" stroke-width="1.5" fill="none" /></svg>
@@ -1464,6 +1479,9 @@
                             <span class="rm-detail-value" id="declinedDuration"></span>
                         </div>
                     </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="declinedReplacementValue"></span></div>
+                    </div>
                 </div>
                 <div class="rm-location-row">
                     <svg class="rm-detail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 1 6 6c0 5-6 10-6 10S4 13 4 8a6 6 0 0 1 6-6z" stroke="currentColor" stroke-width="1.5" fill="none" /><circle cx="10" cy="8" r="2" stroke="currentColor" stroke-width="1.5" fill="none" /></svg>
@@ -1568,6 +1586,9 @@
                             <span class="rm-detail-value" id="disputedDuration"></span>
                         </div>
                     </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="disputedReplacementValue"></span></div>
+                    </div>
                 </div>
                 <div class="rm-location-row">
                     <svg class="rm-detail-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a6 6 0 0 1 6 6c0 5-6 10-6 10S4 13 4 8a6 6 0 0 1 6-6z" stroke="currentColor" stroke-width="1.5" fill="none" /><circle cx="10" cy="8" r="2" stroke="currentColor" stroke-width="1.5" fill="none" /></svg>
@@ -1644,7 +1665,7 @@
                 </div>
             </div>
             <footer class="my-rentals-modal__footer rm-disputed-footer">
-                <p class="rm-disputed-footer-note">This dispute is awaiting administrator review.</p>
+                <p class="rm-disputed-footer-note" id="disputedFooterNote">This dispute is awaiting administrator review.</p>
                 <button type="button" class="my-rentals-btn my-rentals-btn-secondary" id="btnDisputedClose">Close</button>
             </footer>
         </div>
@@ -1714,6 +1735,9 @@
                             <span class="rm-detail-label">Rental Duration</span>
                             <span class="rm-detail-value" id="completedDuration"></span>
                         </div>
+                    </div>
+                    <div class="rm-detail-item">
+                        <div><span class="rm-detail-label">Replacement Value</span><span class="rm-detail-value" id="completedReplacementValue"></span></div>
                     </div>
                 </div>
                 <div class="rm-location-row">
@@ -1875,6 +1899,10 @@
                     <div class="my-rentals-details-field">
                         <dt>Rental Fee</dt>
                         <dd><span class="details-primary details-fee" id="detailsFee"></span></dd>
+                    </div>
+                    <div class="my-rentals-details-field">
+                        <dt>Replacement Value</dt>
+                        <dd><span class="details-primary" id="detailsReplacementValue"></span></dd>
                     </div>
                     <div class="my-rentals-details-field my-rentals-details-field--full"><dt>Request note</dt><dd><span class="details-primary" id="detailsRequestNote"></span></dd></div>
                     <div class="my-rentals-details-field my-rentals-details-field--full"><dt>Handover confirmation</dt><dd class="details-confirmations"><span id="detailsOwnerConfirmation"></span><span id="detailsBorrowerConfirmation"></span></dd></div>

@@ -1,6 +1,7 @@
 ﻿@model UniShare.Models.DisputeViewModel
 @using System
 @using System.Collections.Generic
+@using System.Globalization
 @using MongoDB.Bson
 @using MongoDB.Driver
 @using UniShare.Services
@@ -13,7 +14,15 @@
         : (details.Priority == "Low" ? "dm-pill--low" : "dm-pill--medium"));
 
     string sClass = details.Status == "Open" ? "dm-pill--open"
-        : (details.Status == "Resolved" ? "dm-pill--resolved" : "dm-pill--review");
+        : (details.Status == "Awaiting Settlement" ? "dm-pill--high"
+        : (details.Status == "Resolved" ? "dm-pill--resolved" : "dm-pill--review"));
+    bool isResolved = details.Status == "Resolved";
+    bool isAwaitingSettlement = details.Status == "Awaiting Settlement";
+    bool isPreRuling = !isResolved && !isAwaitingSettlement;
+    string issuedRulingLabel = details.Adjudication == "FAVOR_BORROWER" ? "Favor Borrower / Refund"
+        : (details.Adjudication == "FAVOR_LENDER" ? "Favor Lender"
+        : (details.Adjudication == "MUTUAL_ACCORD" ? "Split / Mutual Accord"
+        : (!String.IsNullOrWhiteSpace(details.Adjudication) && details.Adjudication != "BsonNull" ? details.Adjudication : "Admin Resolution")));
 
     string shortRef = !String.IsNullOrWhiteSpace(details.Id) && details.Id.Length >= 20
         ? "#DSP-" + details.Id.Substring(details.Id.Length - 5).ToUpperInvariant()
@@ -33,7 +42,7 @@
     string conditionAfter = "Not recorded";
     string conditionNotes = null;
     decimal rentalFee = 0m;
-    decimal securityDeposit = 0m;
+    decimal replacementValue = details.ReplacementValue;
     bool hasConfirmedPayment = true;
     string reporterUserOid = "";
     string respondentUserOid = "";
@@ -94,7 +103,7 @@
                     break;
                 }
             }
-            if (bookingDoc.Contains("securityDeposit") && bookingDoc["securityDeposit"].IsNumeric) { securityDeposit = Convert.ToDecimal(bookingDoc["securityDeposit"].ToDouble()); }
+            if (replacementValue == 0m && bookingDoc.Contains("replacementValue") && bookingDoc["replacementValue"].IsNumeric) { replacementValue = bookingDoc["replacementValue"].ToDecimal(); }
 
             if (bookingDoc.Contains("handoverLocation") && bookingDoc["handoverLocation"].IsString && !String.IsNullOrWhiteSpace(bookingDoc["handoverLocation"].AsString)) { handoverLocation = bookingDoc["handoverLocation"].AsString; }
 
@@ -139,7 +148,7 @@
                 if (itemDoc != null)
                 {
                     if (!String.IsNullOrWhiteSpace(itemDoc.Condition)) { conditionBefore = itemDoc.Condition; }
-                    if (securityDeposit == 0m && itemDoc.RentalDetails != null) { securityDeposit = Convert.ToDecimal(itemDoc.RentalDetails.SecurityDeposit); }
+                    if (replacementValue == 0m && itemDoc.RentalDetails != null) { replacementValue = itemDoc.RentalDetails.ReplacementValue; }
                     if (handoverLocation == "Not specified" && itemDoc.Location != null && !String.IsNullOrWhiteSpace(itemDoc.Location.HandoverLocation))
                     {
                         handoverLocation = itemDoc.Location.HandoverLocation;
@@ -163,7 +172,8 @@
     {
         // Keep drawer rendering resilient
     }
-    var totalAtStake = rentalFee + securityDeposit;
+    var totalAtStake = rentalFee + replacementValue;
+    var isItemDamage = !String.IsNullOrWhiteSpace(details.Category) && details.Category.IndexOf("DAMAGE", StringComparison.OrdinalIgnoreCase) >= 0;
 }
 
 <div class="dm-drawer__shell">
@@ -222,8 +232,8 @@
                     <strong>&#8369;@rentalFee.ToString("N2")</strong>
                 </div>
                 <div class="dm-finance-pair">
-                    <span>Security Deposit</span>
-                    <strong>&#8369;@securityDeposit.ToString("N2")</strong>
+                    <span>Replacement Value</span>
+                    <strong>&#8369;@replacementValue.ToString("N2")</strong>
                 </div>
                 <div class="dm-finance-pair">
                     <span>Total at Stake</span>
@@ -335,14 +345,58 @@
             </div>
         </section>
 
+        @if (details.SettlementType == "DAMAGE_FINE" || details.SettlementType == "REFUND")
+        {
+            var settleBadgeClass = details.SettlementStatus == "SETTLED" ? "dm-pill--resolved"
+                : (details.SettlementStatus == "OVERDUE" ? "dm-pill--urgent" : "dm-pill--high");
+            var settleBadgeLabel = details.SettlementStatus == "SETTLED" ? "Settled"
+                : (details.SettlementStatus == "OVERDUE" ? "Overdue" : "Pending Settlement");
+            var settleTypeLabel = details.SettlementType == "DAMAGE_FINE" ? "Damage Replacement Fine (Borrower -> Lender)" : "Refund Settlement (Lender -> Borrower)";
+
+            <section class="dm-section-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                    <h3 class="dm-section-label" style="margin:0;">Post-Adjudication Settlement Tracking</h3>
+                    <span class="dm-pill @settleBadgeClass">@settleBadgeLabel</span>
+                </div>
+                @if (details.SettlementEscalated)
+                {
+                    <div class="dm-payment-warn" style="border-color:rgba(244,63,94,0.4);background:rgba(244,63,94,0.12);color:#FDA4AF;margin-bottom:12px;">
+                        <strong>Non-Payment Escalated (@details.SettlementEscalatedAtFormatted):</strong> The 72-hour settlement deadline passed without confirmed payment. Review below and issue a warning or account restriction if warranted.
+                    </div>
+                }
+                <div class="dm-finance-bar">
+                    <div class="dm-finance-pair">
+                        <span>Settlement Type</span>
+                        <strong>@settleTypeLabel</strong>
+                    </div>
+                    <div class="dm-finance-pair">
+                        <span>Amount Due</span>
+                        <strong>&#8369;@details.SettlementAmount.ToString("N2")</strong>
+                    </div>
+                    <div class="dm-finance-pair">
+                        <span>@(String.IsNullOrWhiteSpace(details.SettledAtFormatted) ? "72-Hour Deadline" : "Settled On")</span>
+                        <strong>@(!String.IsNullOrWhiteSpace(details.SettledAtFormatted) ? details.SettledAtFormatted : (!String.IsNullOrWhiteSpace(details.SettlementDueAtFormatted) ? details.SettlementDueAtFormatted : "—"))</strong>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;">
+                    <span class="dm-pill @(details.BorrowerSettlementConfirmed ? "dm-pill--resolved" : "dm-pill--high")">
+                        Borrower (@(details.SettlementType == "DAMAGE_FINE" ? "Payer" : "Recipient")): @(details.BorrowerSettlementConfirmed ? "Confirmed" : "Pending")
+                    </span>
+                    <span class="dm-pill @(details.LenderSettlementConfirmed ? "dm-pill--resolved" : "dm-pill--high")">
+                        Lender (@(details.SettlementType == "DAMAGE_FINE" ? "Recipient" : "Payer")): @(details.LenderSettlementConfirmed ? "Confirmed" : "Pending")
+                    </span>
+                </div>
+            </section>
+        }
+
         @* 3. Admin Resolution & Adjudication Controls *@
         <section class="dm-section-card">
             <h3 class="dm-section-label">Admin Resolution &amp; Adjudication</h3>
 
-            @if (!hasConfirmedPayment && details.Status != "Resolved")
+            @if (!hasConfirmedPayment && isPreRuling)
             {
                 <div class="dm-payment-warn">
-                    Payment receipt on the underlying booking is currently unconfirmed. Resolving with <strong>Favor Borrower / Refund</strong> automatically voids the unpaid entry, while <strong>Favor Lender</strong> records settlement in favor of the lender.
+                    Payment receipt on the underlying booking is currently unconfirmed. Issuing <strong>Favor Borrower / Refund</strong> automatically voids the unpaid entry, while <strong>Favor Lender</strong> records settlement in favor of the lender.
                 </div>
             }
 
@@ -350,16 +404,67 @@
             {
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="id" value="@details.Id" />
-                <input type="hidden" name="adjudication" id="dmAdjudicationInput" value="" />
+                <input type="hidden" name="adjudication" id="dmAdjudicationInput" value="@(details.HasRulingIssued ? details.Adjudication : "")" />
 
-                if (details.Status != "Resolved")
+                if (isPreRuling)
                 {
                     <div style="margin-bottom:12px;">
-                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Adjudication Ruling (triggers automatic payment settlement / refund on Resolve)</span>
+                        <span class="dm-stat-mini__label" style="margin-bottom:6px;">Step 1 — Adjudication Ruling (moves to Awaiting Settlement if payment transfer applies, else resolves immediately)</span>
                         <div class="dm-outcome-chips">
                             <button type="button" class="dm-outcome-chip" data-dm-adjudication="FAVOR_LENDER" data-dm-outcome="Favor Lender — Release payout / uphold damage claim">Favor Lender</button>
                             <button type="button" class="dm-outcome-chip" data-dm-adjudication="FAVOR_BORROWER" data-dm-outcome="Favor Borrower / Refund — Waive penalty & issue refund">Favor Borrower / Refund</button>
                             <button type="button" class="dm-outcome-chip" data-dm-adjudication="MUTUAL_ACCORD" data-dm-outcome="Split / Mutual Accord — Partial settlement agreed by both parties">Split / Mutual Accord</button>
+                        </div>
+                    </div>
+                }
+                else if (isAwaitingSettlement)
+                {
+                    <div class="dm-ruling-banner">
+                        <strong>Step 1 Ruling Issued:</strong> @issuedRulingLabel
+                    </div>
+                    if (details.SettlementStatus == "SETTLED")
+                    {
+                        <div class="dm-gate-notice dm-gate-notice--ready">
+                            <strong>Ready to Close:</strong> Both Borrower and Lender confirmed cash settlement. Click <strong>Resolve Case</strong> to close this dispute and finalize the rental record.
+                        </div>
+                    }
+                    else if (details.SettlementStatus == "OVERDUE" && details.HasPayerRestriction)
+                    {
+                        <div class="dm-gate-notice dm-gate-notice--ready">
+                            <strong>Overdue Force-Close Unlocked:</strong> Settlement deadline passed and an accountability restriction is active on the delinquent payer (@details.PayerDisplayName). You may now click <strong>Resolve Case</strong>.
+                        </div>
+                    }
+                    else if (details.SettlementStatus == "OVERDUE")
+                    {
+                        <div class="dm-gate-notice dm-gate-notice--danger">
+                            <strong>Settlement Overdue:</strong> The 72-hour settlement deadline passed without both confirmations. Issue a warning or account restriction on the delinquent payer (@details.PayerDisplayName) below to unlock <strong>Resolve Case</strong>.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="dm-gate-notice">
+                            <strong>Awaiting Two-Party Cash Settlement:</strong> Waiting for both Borrower and Lender to confirm cash settlement within 72 hours before <strong>Resolve Case</strong> can proceed.
+                        </div>
+                    }
+                }
+
+                if (isItemDamage && isPreRuling)
+                {
+                    <div id="dmDamageFineBox" class="dm-damage-fine" data-item-damage="true" data-replacement-value="@replacementValue.ToString(CultureInfo.InvariantCulture)" hidden>
+                        <label class="dm-damage-fine__toggle">
+                            <input type="checkbox" id="dmApplyDamageFine" name="applyDamageFine" value="true" />
+                            <span>
+                                <strong>Fine Borrower for Replacement Value</strong>
+                                <small>Available for Favor Lender or Split / Mutual Accord. The amount cannot exceed the replacement value.</small>
+                            </span>
+                        </label>
+                        <div id="dmDamageFineAmountWrap" class="dm-damage-fine__amount" hidden>
+                            <label for="dmDamageFineAmount">Assessed fine amount</label>
+                            <div class="dm-damage-fine__input">
+                                <span>&#8369;</span>
+                                <input type="number" id="dmDamageFineAmount" name="damageFineAmount" min="0" max="@replacementValue.ToString(CultureInfo.InvariantCulture)" step="0.01" value="0.00" />
+                            </div>
+                            <small>Replacement value cap: &#8369;@replacementValue.ToString("N2")</small>
                         </div>
                     </div>
                 }
@@ -370,11 +475,16 @@
                 </div>
 
                 <div class="dm-actions-grid">
-                    @if (details.Status != "Resolved")
+                    @if (isPreRuling)
                     {
                         <button type="submit" name="decision" value="UNDER_REVIEW" class="dm-btn dm-btn--secondary" data-dm-decision="UNDER_REVIEW">Mark Under Review</button>
                         <button type="submit" name="decision" value="INFO_REQUESTED" class="dm-btn dm-btn--primary" data-dm-decision="INFO_REQUESTED">Request Info</button>
-                        <button type="submit" name="decision" value="RESOLVED" class="dm-btn dm-btn--emerald" data-dm-decision="RESOLVED">Resolve Case</button>
+                        <button type="submit" name="decision" value="ISSUE_RULING" class="dm-btn dm-btn--emerald" data-dm-decision="ISSUE_RULING">Issue Ruling</button>
+                        <button type="button" class="dm-btn dm-btn--rose" id="btnToggleRestrictBox">Issue Warning / Restriction</button>
+                    }
+                    else if (isAwaitingSettlement)
+                    {
+                        <button type="submit" name="decision" value="RESOLVED" class="dm-btn dm-btn--emerald" data-dm-decision="RESOLVED" @(details.CanResolveCase ? "" : "disabled=\"disabled\"")>Resolve Case</button>
                         <button type="button" class="dm-btn dm-btn--rose" id="btnToggleRestrictBox">Issue Warning / Restriction</button>
                     }
                     else
@@ -383,6 +493,11 @@
                         <button type="button" class="dm-btn dm-btn--rose" id="btnToggleRestrictBox" style="margin-left:auto;">Issue Follow-Up Warning</button>
                     }
                 </div>
+            }
+
+            @if (details.IsDamageFineApplied && details.DamageFineAmount.HasValue)
+            {
+                <div class="dm-damage-fine__applied">Replacement fine assessed: <strong>&#8369;@details.DamageFineAmount.Value.ToString("N2")</strong></div>
             }
 
             @* Inline Warning / Account Restriction Form targeting AccountRestrictionController.Create *@
@@ -399,11 +514,11 @@
                                 <select id="dmRestrictUser" name="userId" class="dm-select" style="width:100%;" required>
                                     @if (!String.IsNullOrEmpty(respondentUserOid))
                                     {
-                                        <option value="@respondentUserOid">@details.RespondentName (@details.RespondentRole)</option>
+                                        <option value="@respondentUserOid" @(details.PayerUserOid == respondentUserOid ? "selected" : "")>@details.RespondentName (@details.RespondentRole)</option>
                                     }
                                     @if (!String.IsNullOrEmpty(reporterUserOid))
                                     {
-                                        <option value="@reporterUserOid">@details.ReporterName (@details.ReporterRole)</option>
+                                        <option value="@reporterUserOid" @(details.PayerUserOid == reporterUserOid ? "selected" : "")>@details.ReporterName (@details.ReporterRole)</option>
                                     }
                                 </select>
                             </div>

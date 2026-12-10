@@ -10,6 +10,7 @@
     <dt class="col-sm-3">Owner</dt><dd class="col-sm-9">@Model.OwnerName</dd>
     <dt class="col-sm-3">Schedule</dt><dd class="col-sm-9">@Model.HandoverScheduleFormatted · @Model.Duration</dd>
     <dt class="col-sm-3">Estimated fee</dt><dd class="col-sm-9">@Model.RentalFeeFormatted</dd>
+    <dt class="col-sm-3">Replacement value</dt><dd class="col-sm-9">₱@Model.ReplacementValue.ToString("N2") <small>(not collected upfront; applies only if damaged or lost)</small></dd>
     <dt class="col-sm-3">Status</dt><dd class="col-sm-9">@Model.Status</dd>
     @if (!string.IsNullOrWhiteSpace(Model.AcceptedAtFormatted)) { <dt class="col-sm-3">Accepted</dt><dd class="col-sm-9">@Model.AcceptedAtFormatted</dd> }
     @if (!string.IsNullOrWhiteSpace(Model.DeclineReason)) { <dt class="col-sm-3">Decline reason</dt><dd class="col-sm-9">@Model.DeclineReason</dd> }

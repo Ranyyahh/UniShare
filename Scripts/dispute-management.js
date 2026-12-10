@@ -82,6 +82,44 @@ $(document).ready(function () {
         }, 1300);
     });
 
+    function syncDamageFineControls(ruling) {
+        var $box = $("#dmDamageFineBox");
+        if (!$box.length) return;
+
+        var eligible = $box.attr("data-item-damage") === "true" &&
+            (ruling === "FAVOR_LENDER" || ruling === "MUTUAL_ACCORD");
+        var $toggle = $("#dmApplyDamageFine");
+        var $amountWrap = $("#dmDamageFineAmountWrap");
+        var $amount = $("#dmDamageFineAmount");
+        var replacement = Math.max(0, parseFloat($box.attr("data-replacement-value")) || 0);
+        var defaultAmount = ruling === "FAVOR_LENDER" ? replacement : replacement / 2;
+
+        $box.prop("hidden", !eligible);
+        if (!eligible) {
+            $toggle.prop("checked", false);
+            $amountWrap.prop("hidden", true);
+            return;
+        }
+
+        $amount.attr("max", replacement.toFixed(2));
+        if (!$amount.data("touched")) $amount.val(defaultAmount.toFixed(2));
+        $amountWrap.prop("hidden", !$toggle.prop("checked"));
+    }
+
+    $(document).on("change", "#dmApplyDamageFine", function () {
+        $("#dmDamageFineAmountWrap").prop("hidden", !this.checked);
+    });
+
+    $(document).on("input", "#dmDamageFineAmount", function () {
+        $(this).data("touched", true);
+    });
+
+    $(document).on("change blur", "#dmDamageFineAmount", function () {
+        var max = parseFloat($(this).attr("max")) || 0;
+        var value = Math.max(0, Math.min(max, parseFloat($(this).val()) || 0));
+        $(this).data("touched", true).val(value.toFixed(2));
+    });
+
     // 3. Drawer Outcome Quick Chips, Adjudication Binding & Restriction Toggle
     $(document).on("click", ".dm-outcome-chip", function () {
         var $chip = $(this);
@@ -90,6 +128,7 @@ $(document).ready(function () {
         $(".dm-outcome-chip").removeClass("is-selected");
         $chip.addClass("is-selected");
         $("#dmAdjudicationInput").val(adjudication);
+        syncDamageFineControls(adjudication);
 
         var $notes = $("#adminDisputeNotes");
         if ($notes.length && outcomeText) {
@@ -101,15 +140,20 @@ $(document).ready(function () {
 
     $(document).on("click", "#dmResolutionForm button[type='submit'][data-dm-decision]", async function (e) {
         var btn = this;
+        if (btn.disabled) {
+            e.preventDefault();
+            return false;
+        }
         var decision = $(btn).attr("data-dm-decision") || "";
-        if (decision === "RESOLVED") {
-            var ruling = $("#dmAdjudicationInput").val() || "";
-            ruling = ruling.trim();
+        var form = document.getElementById("dmResolutionForm");
+
+        if (decision === "ISSUE_RULING") {
+            var ruling = ($("#dmAdjudicationInput").val() || "").trim();
             if (!ruling) {
                 e.preventDefault();
                 if (window.UniShareUI && window.UniShareUI.toast) {
                     window.UniShareUI.toast.warning(
-                        "Please select an Adjudication Ruling (Favor Lender, Favor Borrower / Refund, or Split / Mutual Accord) before resolving the dispute.",
+                        "Please select an Adjudication Ruling (Favor Lender, Favor Borrower / Refund, or Split / Mutual Accord) before issuing the ruling.",
                         "Ruling Required"
                     );
                 }
@@ -117,20 +161,37 @@ $(document).ready(function () {
             }
             e.preventDefault();
             var label = ruling === "FAVOR_BORROWER" ? "Favor Borrower (Refund / Void Payment)"
-                : (ruling === "FAVOR_LENDER" ? "Favor Lender (Confirm Settlement)" : "Split / Mutual Accord");
-            var confirmed = window.UniShareUI
+                : (ruling === "FAVOR_LENDER" ? "Favor Lender (Uphold Claim / Payout)" : "Split / Mutual Accord");
+            var confirmedRuling = window.UniShareUI
                 ? await window.UniShareUI.confirm({
-                    title: "Finalize Dispute Resolution",
-                    message: "Finalize resolution with ruling: " + label + "?",
-                    confirmText: "Resolve Dispute",
+                    title: "Issue Admin Ruling",
+                    message: "Issue ruling: " + label + "? If a damage fine or paid-booking refund is required, the dispute will enter Awaiting Settlement for 72 hours; otherwise it will close immediately.",
+                    confirmText: "Issue Ruling",
+                    cancelText: "Cancel",
+                    variant: "primary"
+                })
+                : true;
+            if (!confirmedRuling) return false;
+            if (window.UniShareUI && typeof window.UniShareUI.submitFormWithSubmitter === "function") {
+                window.UniShareUI.submitFormWithSubmitter(form, btn);
+            } else if (form) {
+                HTMLFormElement.prototype.submit.call(form);
+            }
+            return false;
+        }
+
+        if (decision === "RESOLVED") {
+            e.preventDefault();
+            var confirmedClose = window.UniShareUI
+                ? await window.UniShareUI.confirm({
+                    title: "Resolve & Close Case",
+                    message: "Mark this dispute case as Resolved and restore/complete the underlying rental record?",
+                    confirmText: "Resolve Case",
                     cancelText: "Cancel",
                     variant: "success"
                 })
-                : false;
-            if (!confirmed) {
-                return false;
-            }
-            var form = document.getElementById("dmResolutionForm");
+                : true;
+            if (!confirmedClose) return false;
             if (window.UniShareUI && typeof window.UniShareUI.submitFormWithSubmitter === "function") {
                 window.UniShareUI.submitFormWithSubmitter(form, btn);
             } else if (form) {

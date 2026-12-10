@@ -789,6 +789,7 @@
         setText('detailsHandover', rental.HandoverScheduleFormatted);
         setText('detailsDuration', rental.Duration);
         setText('detailsFee', rental.RentalFeeFormatted);
+        setText('detailsReplacementValue', formatPeso(rental.ReplacementValue) + ' (not collected upfront; applies only if damaged or lost)');
         setText('detailsRequestNote', rental.RequestNote || 'No note was included with the request.');
         setText('detailsStatusLabel', rental.Status);
         var ownerConfirmed = !!rental.OwnerHandoverConfirmed;
@@ -1796,21 +1797,73 @@
             badge.hidden = false;
         }
 
+        var disputeStatusUpper = String(rental.DisputeStatus || '').toUpperCase();
+        var settlementStatusUpper = String(rental.SettlementStatus || '').toUpperCase();
+        var isAwaitingSettlement = disputeStatusUpper === 'AWAITING_SETTLEMENT' ||
+            settlementStatusUpper === 'PENDING_SETTLEMENT' ||
+            settlementStatusUpper === 'OVERDUE';
+        var hasRuling = isAwaitingSettlement || disputeStatusUpper === 'RESOLVED' ||
+            (rental.DisputeRuling && rental.DisputeRuling !== 'BsonNull') ||
+            (rental.SettlementType === 'DAMAGE_FINE' || rental.SettlementType === 'REFUND');
         var subtitle = document.getElementById('disputedModalDescription');
         if (subtitle) {
-            subtitle.textContent = isReporter
-                ? 'Your reported issue has been submitted and is currently under review by QCU Admin.'
-                : 'An issue was reported by the ' + roleLower + ' and is currently under review by QCU Admin.';
+            if (hasRuling) {
+                subtitle.textContent = rental.SettlementStatus === 'SETTLED'
+                    ? 'Both parties confirmed cash settlement. Waiting for QCU Admin to resolve and close this dispute.'
+                    : 'An administrator has issued a ruling. Complete and confirm cash settlement below before the case closes.';
+            } else {
+                subtitle.textContent = isReporter
+                    ? 'Your reported issue has been submitted and is currently under review by QCU Admin.'
+                    : 'An issue was reported by the ' + roleLower + ' and is currently under review by QCU Admin.';
+            }
         }
 
         var noticeText = document.getElementById('disputedInfoNoticeText');
         if (noticeText) {
-            noticeText.textContent = isReporter
-                ? 'Your reported issue has been submitted and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.'
-                : 'An issue was reported by the ' + roleLower + ' and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.';
+            if (hasRuling) {
+                noticeText.textContent = rental.SettlementStatus === 'SETTLED'
+                    ? 'Both parties have confirmed settlement receipt. QCU Admin will finalize and close this dispute shortly.'
+                    : 'Ruling issued. Confirm your cash settlement status below so an administrator can finalize and close this dispute.';
+            } else {
+                noticeText.textContent = isReporter
+                    ? 'Your reported issue has been submitted and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.'
+                    : 'An issue was reported by the ' + roleLower + ' and is currently under review by QCU Admin. You may coordinate via Messages while awaiting resolution.';
+            }
+        }
+
+        var footerNote = document.getElementById('disputedFooterNote');
+        if (footerNote) {
+            if (hasRuling) {
+                footerNote.textContent = rental.SettlementStatus === 'SETTLED'
+                    ? 'Settlement confirmed by both parties. Awaiting final case closure by QCU Admin.'
+                    : 'Admin ruling issued. Confirm two-party cash settlement above to close this case.';
+            } else {
+                footerNote.textContent = 'This dispute is awaiting administrator review.';
+            }
         }
 
         renderDisputeCounterSection(rental);
+        var disputedBody = elements.disputedModal ? elements.disputedModal.querySelector('.my-rentals-modal__body') : null;
+        if (disputedBody) {
+            var oldSettle = disputedBody.querySelector('#mr-disputed-settlement');
+            if (oldSettle) oldSettle.remove();
+            var rulingCardHtml = '';
+            if (isAwaitingSettlement || rental.DisputeStatus === 'RESOLVED' || (rental.DisputeRuling && rental.DisputeRuling !== 'BsonNull')) {
+                var dRulingText = (rental.DisputeRuling && rental.DisputeRuling !== 'BsonNull') ? rental.DisputeRuling : 'Admin Resolution';
+                var dSummaryText = (rental.DisputeResolutionSummary && rental.DisputeResolutionSummary !== 'BsonNull') ? rental.DisputeResolutionSummary : '';
+                var dHeadingPrefix = isAwaitingSettlement ? 'Dispute Ruling Issued — ' : 'Dispute Resolved — ';
+                rulingCardHtml = '<div class="us-dispute-res-card" style="margin-top:12px;"><div class="us-dispute-res-card__head">' +
+                    '<span class="us-dispute-res-card__code">' + esc(rental.DisputeCode || 'DISPUTE') + '</span>' +
+                    '<span class="us-dispute-res-card__ruling">' + dHeadingPrefix + esc(dRulingText) + '</span></div>' +
+                    (dSummaryText ? '<p class="us-dispute-res-card__body">' + esc(dSummaryText) + '</p>' : '') +
+                    '</div>';
+            }
+            var settleHtml = buildSettlementCardHtml(rental, 'disputed');
+            if (rulingCardHtml || settleHtml) {
+                disputedBody.insertAdjacentHTML('beforeend', '<div id="mr-disputed-settlement">' + rulingCardHtml + settleHtml + '</div>');
+                bindSettlementControls(disputedBody.querySelector('#mr-disputed-settlement'), rental);
+            }
+        }
         showFlowModal(elements.disputedModal, elements.btnCloseDisputedModal);
     }
 
@@ -1958,18 +2011,119 @@
                 '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);margin-bottom:8px;">' +
                 '<span style="font-size:12px;color:#94a3b8;">Payment Status</span>' +
                 '<span class="us-pay-pill us-pay-pill--' + payCls + '">' + esc(payLabel) + '</span></div>';
-            if (rental.DisputeStatus === 'RESOLVED' || rental.DisputeRuling) {
+            if (rental.DisputeStatus === 'RESOLVED' || (rental.DisputeRuling && rental.DisputeRuling !== 'BsonNull') || (rental.SettlementType && rental.SettlementType !== 'NONE')) {
+                var rulingText = (rental.DisputeRuling && rental.DisputeRuling !== 'BsonNull') ? rental.DisputeRuling : 'Admin Resolution';
+                var summaryText = (rental.DisputeResolutionSummary && rental.DisputeResolutionSummary !== 'BsonNull') ? rental.DisputeResolutionSummary : '';
                 outcomeHtml += '<div class="us-dispute-res-card"><div class="us-dispute-res-card__head">' +
                     '<span class="us-dispute-res-card__code">' + esc(rental.DisputeCode || 'DISPUTE') + '</span>' +
-                    '<span class="us-dispute-res-card__ruling">Dispute Resolved' + (rental.DisputeRuling ? ' — ' + esc(rental.DisputeRuling) : '') + '</span></div>' +
-                    (rental.DisputeResolutionSummary ? '<p class="us-dispute-res-card__body">' + esc(rental.DisputeResolutionSummary) + '</p>' : '') +
+                    '<span class="us-dispute-res-card__ruling">Dispute Resolved — ' + esc(rulingText) + '</span></div>' +
+                    (summaryText ? '<p class="us-dispute-res-card__body">' + esc(summaryText) + '</p>' : '') +
                     '</div>';
+                outcomeHtml += buildSettlementCardHtml(rental, 'completed');
             }
             outcomeHtml += '</div>';
             completedBody.insertAdjacentHTML('beforeend', outcomeHtml);
+            bindSettlementControls(completedBody.querySelector('#mr-completed-outcome'), rental);
         }
 
         showFlowModal(elements.completedModal, elements.btnCloseCompletedModal);
+    }
+
+    function buildSettlementCardHtml(rental, prefix) {
+        var sType = String(rental.SettlementType || 'NONE').toUpperCase();
+        if (sType !== 'DAMAGE_FINE' && sType !== 'REFUND') return '';
+        var sStatus = String(rental.SettlementStatus || 'NOT_REQUIRED').toUpperCase();
+        var badgeCls = sStatus === 'SETTLED' ? 'us-settle-badge--settled'
+            : (sStatus === 'OVERDUE' ? 'us-settle-badge--overdue' : 'us-settle-badge--pending');
+        var badgeLabel = sStatus === 'SETTLED' ? 'Settled'
+            : (sStatus === 'OVERDUE' ? 'Overdue' : 'Pending Settlement');
+        var typeLabel = sType === 'DAMAGE_FINE' ? 'Damage Replacement Fine (Cash)' : 'Refund Settlement (Cash)';
+        var bConf = !!rental.BorrowerSettlementConfirmed;
+        var lConf = !!rental.LenderSettlementConfirmed;
+        var bRole = sType === 'DAMAGE_FINE' ? 'Payer' : 'Recipient';
+        var lRole = sType === 'DAMAGE_FINE' ? 'Recipient' : 'Payer';
+
+        var html = '<div class="us-settlement-card">' +
+            '<div class="us-settlement-card__head">' +
+            '<span class="us-settlement-card__title">' + esc(typeLabel) + '</span>' +
+            '<span class="us-settle-badge ' + badgeCls + '">' + esc(badgeLabel) + '</span></div>' +
+            '<div class="us-settlement-meta">' +
+            '<div class="us-settlement-meta__item"><span>Amount Due</span><strong>' + formatPeso(Number(rental.SettlementAmount) || 0) + '</strong></div>' +
+            '<div class="us-settlement-meta__item"><span>' + (rental.SettledAtFormatted ? 'Settled On' : '72-Hour Deadline') + '</span><strong>' + esc(rental.SettledAtFormatted || rental.SettlementDueAtFormatted || '—') + '</strong></div>' +
+            '</div>' +
+            '<div class="us-settlement-parties">' +
+            '<span class="us-settle-party ' + (bConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
+            '<strong>Borrower (' + bRole + '):</strong> ' + (bConf ? 'Confirmed' : 'Pending') + '</span>' +
+            '<span class="us-settle-party ' + (lConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
+            '<strong>Lender (' + lRole + '):</strong> ' + (lConf ? 'Confirmed' : 'Pending') + '</span>' +
+            '</div>';
+        if (rental.SettlementEscalated) {
+            html += '<div class="rm-warning-notice rm-warning-notice--danger" style="margin:8px 0;">Escalated to QCU Admin Dispute Management due to overdue non-payment.</div>';
+        }
+        if (rental.CanConfirmSettlementPaid || rental.CanConfirmSettlementReceived || rental.CanEscalateSettlement) {
+            html += '<div class="us-settlement-actions">';
+            if (rental.CanConfirmSettlementPaid) {
+                html += '<button type="button" class="us-settlement-btn us-settlement-btn--primary" data-mr-settle-paid="true">Confirm Settlement Paid</button>';
+            }
+            if (rental.CanConfirmSettlementReceived) {
+                html += '<button type="button" class="us-settlement-btn us-settlement-btn--success" data-mr-settle-confirm="true">Confirm Settlement Received</button>';
+            }
+            if (rental.CanEscalateSettlement) {
+                html += '<button type="button" class="us-settlement-btn us-settlement-btn--danger" data-mr-settle-escalate="true">Escalate Non-Payment</button>';
+            }
+            html += '</div>';
+        }
+        html += '</div>';
+        return html;
+    }
+
+    function bindSettlementControls(container, rental) {
+        if (!container || !rental) return;
+        var paidBtn = container.querySelector('[data-mr-settle-paid]');
+        if (paidBtn) {
+            paidBtn.addEventListener('click', function () {
+                paidBtn.disabled = true;
+                postRentalAction('data-settlement-paid-url', rental.BookingObjectId, function (res) {
+                    if (!res || !res.ok) {
+                        paidBtn.disabled = false;
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(res && res.message ? res.message : 'Unable to confirm settlement.', 'Error');
+                        return;
+                    }
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Payment confirmed.', 'Settlement Updated');
+                    window.location.reload();
+                }, {});
+            });
+        }
+        var confirmBtn = container.querySelector('[data-mr-settle-confirm]');
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', function () {
+                confirmBtn.disabled = true;
+                postRentalAction('data-settlement-confirm-url', rental.BookingObjectId, function (res) {
+                    if (!res || !res.ok) {
+                        confirmBtn.disabled = false;
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(res && res.message ? res.message : 'Unable to confirm settlement.', 'Error');
+                        return;
+                    }
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.success(res.message || 'Settlement receipt confirmed.', 'Settlement Updated');
+                    window.location.reload();
+                }, { notes: '' });
+            });
+        }
+        var escalateBtn = container.querySelector('[data-mr-settle-escalate]');
+        if (escalateBtn) {
+            escalateBtn.addEventListener('click', function () {
+                escalateBtn.disabled = true;
+                postRentalAction('data-settlement-escalate-url', rental.BookingObjectId, function (res) {
+                    if (!res || !res.ok) {
+                        escalateBtn.disabled = false;
+                        if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.error(res && res.message ? res.message : 'Unable to escalate settlement.', 'Error');
+                        return;
+                    }
+                    if (window.UniShareUI && window.UniShareUI.toast) window.UniShareUI.toast.warning(res.message || 'Non-payment escalated to QCU Admin.', 'Escalated');
+                    window.location.reload();
+                }, { notes: '72-hour settlement deadline passed without confirmed payment.' });
+            });
+        }
     }
 
     // --- Ongoing ---
@@ -1994,6 +2148,7 @@
         setText('ongoingHandoverDate', rental.HandoverDateFormatted);
         setText('ongoingHandoverTime', rental.HandoverTimeFormatted);
         setText('ongoingDuration', rental.Duration);
+        setText('ongoingReplacementValue', formatPeso(rental.ReplacementValue) + ' (not collected upfront; applies only if damaged or lost)');
         setText('ongoingHandoverLocation', rental.HandoverLocation);
         setText('ongoingExpectedReturn', rental.ExpectedReturnFormatted);
         setText('ongoingFeeBreakdown', rental.RentalFeeFormatted);
@@ -2161,6 +2316,7 @@
         setText(prefix + 'HandoverDate', rental.HandoverDateFormatted);
         setText(prefix + 'HandoverTime', rental.HandoverTimeFormatted);
         setText(prefix + 'Duration', rental.Duration);
+        setText(prefix + 'ReplacementValue', formatPeso(rental.ReplacementValue) + ' (not collected upfront; applies only if damaged or lost)');
         setText(prefix + 'ExpectedReturn', rental.ExpectedReturnFormatted);
     }
 

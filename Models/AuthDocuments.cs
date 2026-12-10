@@ -5,6 +5,7 @@ using MongoDB.Bson.Serialization;
 using MongoDB.Bson.Serialization.Serializers;
 using System.Collections.Generic;
 using System.Linq;
+using System.ComponentModel.DataAnnotations;
 
 namespace UniShare.Models
 {
@@ -176,8 +177,10 @@ namespace UniShare.Models
         [BsonElement("hourlyRate")] public double HourlyRate { get; set; }
         [BsonElement("dailyRate")] public double DailyRate { get; set; }
         [BsonElement("pricingUnitHours")] public int PricingUnitHours { get; set; }
-        [BsonElement("securityDeposit")] public double SecurityDeposit { get; set; }
-        [BsonElement("replacementValue")] public double ReplacementValue { get; set; }
+        [BsonElement("replacementValue")]
+        [BsonRepresentation(BsonType.Double)]
+        [Range(typeof(decimal), "0", "10000000")]
+        public decimal ReplacementValue { get; set; }
         [BsonElement("minimumRentalDays")] public int MinimumRentalDays { get; set; }
         [BsonElement("maximumRentalDays")] public int MaximumRentalDays { get; set; }
         [BsonElement("enableFullDayBundle")] public bool EnableFullDayBundle { get; set; }

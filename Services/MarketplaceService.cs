@@ -150,7 +150,9 @@ namespace UniShare.Services
             var status = string.Equals(item.AvailabilityStatus, "RENTED", StringComparison.OrdinalIgnoreCase)
                 ? ListingStatus.Rented
                 : string.Equals(item.AvailabilityStatus, "PAUSED", StringComparison.OrdinalIgnoreCase)
-                    ? ListingStatus.Paused : ListingStatus.Available;
+                    ? ListingStatus.Paused
+                    : string.Equals(item.AvailabilityStatus, "DAMAGED", StringComparison.OrdinalIgnoreCase)
+                        ? ListingStatus.Damaged : ListingStatus.Available;
 
             var imageUrls = GetListingImageUrls(item);
             return new ListingItemViewModel
@@ -173,8 +175,7 @@ namespace UniShare.Services
                 Description = item.Description,
                 EnableFullDayBundle = details.EnableFullDayBundle,
                 AvailableDays = item.AvailableDays ?? new List<string>(),
-                ReplacementValue = (decimal)details.ReplacementValue,
-                SecurityDeposit = (decimal)details.SecurityDeposit,
+                ReplacementValue = details.ReplacementValue,
                 Accessories = item.Accessories,
                 ApprovalStatus = string.IsNullOrWhiteSpace(item.ApprovalStatus) ? "PENDING" : item.ApprovalStatus,
                 RejectionReason = item.ApprovalRejectionReason,

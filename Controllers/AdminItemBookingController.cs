@@ -47,7 +47,6 @@ namespace UniShare.Controllers
                         active = string.Equals(item.ApprovalStatus, "APPROVED", StringComparison.OrdinalIgnoreCase) &&
                                  string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase) ? "active" : "inactive",
                         price = "\u20B1" + rate.ToString("0.##", CultureInfo.InvariantCulture) + " / " + unitLabel,
-                        deposit = "\u20B1" + ((decimal)details.SecurityDeposit).ToString("N2", CultureInfo.InvariantCulture),
                         replacementValue = "\u20B1" + ((decimal)details.ReplacementValue).ToString("N2", CultureInfo.InvariantCulture),
                         accessories = item.Accessories ?? "None specified",
                         meta = "Submitted " + submitted,

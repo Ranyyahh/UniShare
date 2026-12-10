@@ -82,7 +82,8 @@
                             var statusLabel = approval == "APPROVED" ? "Approved" : approval == "REJECTED" ? "Rejected" : "Pending";
                             var isPaused = item.Status == ListingStatus.Paused;
                             var isRented = item.Status == ListingStatus.Rented;
-                            var canTogglePause = approval != "REJECTED" && !isRented;
+                            var isDamaged = item.Status == ListingStatus.Damaged;
+                            var canTogglePause = approval != "REJECTED" && !isRented && !isDamaged;
                             <tr>
                                 <td>
                                     <div class="my-listings-item">
@@ -125,6 +126,10 @@
                                         {
                                             <span class="my-listings-avail-pill is-rented">Rented</span>
                                         }
+                                else if (isDamaged)
+                                {
+                                    <span class="my-listings-avail-pill is-paused">Damaged</span>
+                                }
                                     </div>
                                 </td>
                                 <td>

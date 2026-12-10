@@ -21,6 +21,81 @@
     box-sizing: border-box;
 }
 
+.dm-damage-fine {
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    border-radius: 12px;
+    background: rgba(120, 53, 15, 0.16);
+}
+
+.dm-damage-fine__toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: #FDE68A;
+    cursor: pointer;
+}
+
+.dm-damage-fine__toggle input {
+    margin-top: 3px;
+    accent-color: #F59E0B;
+}
+
+.dm-damage-fine__toggle span,
+.dm-damage-fine__amount {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dm-damage-fine__toggle small,
+.dm-damage-fine__amount small {
+    color: #CBD5E1;
+    font-size: 11px;
+    line-height: 1.45;
+}
+
+.dm-damage-fine__amount {
+    width: min(280px, 100%);
+    margin: 12px 0 0 25px;
+    color: #E2E8F0;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.dm-damage-fine__input {
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    background: #0F172A;
+}
+
+.dm-damage-fine__input span {
+    padding-left: 10px;
+    color: #94A3B8;
+}
+
+.dm-damage-fine__input input {
+    width: 100%;
+    padding: 8px 10px 8px 5px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #F8FAFC;
+}
+
+.dm-damage-fine__applied {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-left: 3px solid #F59E0B;
+    background: rgba(245, 158, 11, 0.1);
+    color: #FDE68A;
+    font-size: 12px;
+}
+
 /* Header */
 .dm-header {
     display: flex;
@@ -1020,6 +1095,47 @@ body.admin-layout .site-main--admin :is(.dm-search-input, .dm-select):focus {
 
 .dm-btn--emerald:hover {
     background: #047857;
+}
+
+.dm-btn:disabled,
+.dm-btn[disabled] {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: grayscale(0.4);
+}
+
+.dm-ruling-banner {
+    margin-bottom: 12px;
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    color: #DBEAFE;
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.dm-gate-notice {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.1);
+    color: #FDE68A;
+}
+
+.dm-gate-notice--ready {
+    border-color: rgba(16, 185, 129, 0.4);
+    background: rgba(16, 185, 129, 0.12);
+    color: #A7F3D0;
+}
+
+.dm-gate-notice--danger {
+    border-color: rgba(244, 63, 94, 0.4);
+    background: rgba(244, 63, 94, 0.12);
+    color: #FECDD3;
 }
 
 .dm-btn--rose {

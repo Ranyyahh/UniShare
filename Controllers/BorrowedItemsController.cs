@@ -195,6 +195,88 @@ namespace UniShare.Controllers
                 return Json(new { ok = false, message = "The condition record could not be saved." });
             }
         }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult ConfirmSettlementPaid(string id)
+        {
+            return RunSettlementPartyConfirmation(id, true);
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult ConfirmSettlementReceived(string id, string notes = "")
+        {
+            return RunSettlementPartyConfirmation(id, false);
+        }
+
+        private ActionResult RunSettlementPartyConfirmation(string id, bool isPayerAction)
+        {
+            ObjectId actorId;
+            if (!ObjectId.TryParse(User.Identity.Name, out actorId))
+                return Json(new { ok = false, message = "Please sign in again." });
+            try
+            {
+                string error;
+                BsonDocument updated;
+                var saved = AdminAccountabilityService.ConfirmSettlementParty(actorId, id, isPayerAction, out updated, out error);
+                if (!saved) Response.StatusCode = 400;
+                var sStatus = updated != null && updated.Contains("settlementStatus") && !updated["settlementStatus"].IsBsonNull
+                    ? updated["settlementStatus"].AsString : null;
+                var sType = updated != null && updated.Contains("settlementType") && !updated["settlementType"].IsBsonNull
+                    ? updated["settlementType"].AsString.Trim().ToUpperInvariant() : "NONE";
+                var payerConf = updated != null && updated.GetValue("payerSettlementConfirmed", false).ToBoolean();
+                var recConf = updated != null && updated.GetValue("recipientSettlementConfirmed", false).ToBoolean();
+                var settledVal = updated != null ? updated.GetValue("settledAt", BsonNull.Value) : BsonNull.Value;
+                var settledFmt = settledVal.IsValidDateTime
+                    ? settledVal.ToUniversalTime().ToLocalTime().ToString("MMM d, yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
+                    : "";
+                var okMsg = String.Equals(sStatus, "SETTLED", StringComparison.OrdinalIgnoreCase)
+                    ? "Both parties have confirmed. This settlement is now Settled."
+                    : (isPayerAction
+                        ? "Payment marked as paid. Waiting for recipient confirmation."
+                        : "Receipt confirmed. Waiting for payer confirmation.");
+                return Json(new
+                {
+                    ok = saved,
+                    message = saved ? okMsg : (error ?? "Unable to record settlement confirmation."),
+                    settlementStatus = sStatus,
+                    payerSettlementConfirmed = payerConf,
+                    recipientSettlementConfirmed = recConf,
+                    borrowerSettlementConfirmed = sType == "DAMAGE_FINE" ? payerConf : (sType == "REFUND" ? recConf : false),
+                    lenderSettlementConfirmed = sType == "DAMAGE_FINE" ? recConf : (sType == "REFUND" ? payerConf : false),
+                    settledAtFormatted = settledFmt
+                });
+            }
+            catch (MongoException)
+            {
+                Response.StatusCode = 503;
+                return Json(new { ok = false, message = "Settlement confirmation could not be saved." });
+            }
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public ActionResult EscalateSettlement(string id, string notes)
+        {
+            ObjectId actorId;
+            if (!ObjectId.TryParse(User.Identity.Name, out actorId))
+                return Json(new { ok = false, message = "Please sign in again." });
+            try
+            {
+                string error;
+                var saved = AdminAccountabilityService.EscalateOverdueSettlement(actorId, id, notes, out error);
+                if (!saved) Response.StatusCode = 400;
+                return Json(new
+                {
+                    ok = saved,
+                    message = saved ? "Non-payment escalated to QCU Admin Dispute Management for review." : (error ?? "Unable to escalate this settlement."),
+                    settlementStatus = saved ? "OVERDUE" : null
+                });
+            }
+            catch (MongoException)
+            {
+                Response.StatusCode = 503;
+                return Json(new { ok = false, message = "Settlement escalation could not be saved." });
+            }
+        }
         
         private void DeleteConditionPhotos(IEnumerable<string> photos)
         {

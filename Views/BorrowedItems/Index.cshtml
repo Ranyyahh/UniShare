@@ -28,6 +28,7 @@
             ownerRating = b.OwnerRating,
             itemRating = b.ItemRating,
             price = b.PricePerHour,
+            replacementValue = b.ReplacementValue,
             hours = b.Hours,
             total = b.TotalPaid.ToString("0.00", inv),
             period = b.PeriodLabel,
@@ -39,6 +40,21 @@
             disputeCode = b.DisputeCode,
             disputeRuling = b.DisputeRuling,
             disputeResolutionSummary = b.DisputeResolutionSummary,
+            settlementType = b.SettlementType ?? "NONE",
+            settlementAmount = b.SettlementAmount,
+            settlementStatus = b.SettlementStatus ?? "NOT_REQUIRED",
+            settlementDueAt = b.SettlementDueAtFormatted ?? "",
+            settledAt = b.SettledAtFormatted ?? "",
+            settlementEscalated = b.SettlementEscalated,
+            payerSettlementConfirmed = b.PayerSettlementConfirmed,
+            recipientSettlementConfirmed = b.RecipientSettlementConfirmed,
+            borrowerSettlementConfirmed = b.BorrowerSettlementConfirmed,
+            lenderSettlementConfirmed = b.LenderSettlementConfirmed,
+            isSettlementPayer = b.IsSettlementPayer,
+            isSettlementRecipient = b.IsSettlementRecipient,
+            canConfirmSettlementPaid = b.CanConfirmSettlementPaid,
+            canConfirmSettlementReceived = b.CanConfirmSettlementReceived,
+            canEscalateSettlement = b.CanEscalateSettlement,
             txn = b.TransactionId,
             about = b.About,
             status = b.Status,
@@ -91,6 +107,9 @@
      data-condition-url="@Url.Action("RecordCondition", "BorrowedItems")"
      data-dispute-url="@Url.Action("Dispute", "BorrowedItems")"
      data-counter-url="@Url.Action("CounterStatement", "BorrowedItems")"
+     data-settlement-paid-url="@Url.Action("ConfirmSettlementPaid", "BorrowedItems")"
+     data-settlement-confirm-url="@Url.Action("ConfirmSettlementReceived", "BorrowedItems")"
+     data-settlement-escalate-url="@Url.Action("EscalateSettlement", "BorrowedItems")"
      data-noshow-url="@Url.Action("Report", "NoShowReports")"
      data-rate-url="@Url.Action("Rate", "BorrowedItems")">
     @Html.AntiForgeryToken()

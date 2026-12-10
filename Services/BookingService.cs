@@ -78,7 +78,7 @@ namespace UniShare.Services
                 { "bookingId", bookingId }, { "requestId", "REQ-" + now.ToString("yyyyMMdd") + "-" + ObjectId.GenerateNewId().ToString().Substring(18).ToUpperInvariant() },
                 { "itemId", item.ItemId }, { "borrowerId", renterId }, { "ownerId", item.OwnerId }, { "startDate", start }, { "endDate", end },
                 { "handoverDate", start }, { "handoverTime", handoverTime }, { "durationHours", durationHours }, { "duration", durationHours == -3 ? "3 mins" : durationHours + " hours" },
-                { "quantity", 1 }, { "pricePerDay", pricePerDay }, { "totalAmount", fee }, { "estimatedFee", fee },
+                { "quantity", 1 }, { "pricePerDay", pricePerDay }, { "replacementValue", item.RentalDetails == null ? 0m : item.RentalDetails.ReplacementValue }, { "totalAmount", fee }, { "estimatedFee", fee },
                 { "paymentMethod", "CASH" }, { "status", "PENDING" }, { "lateGraceMinutes", 0 }, { "lateGraceSeconds", RentalPricing.DefaultGraceSeconds },
                 { "pickupLocation", pickupLocation }, { "purpose", (notes ?? "").Trim() },
                 { "createdAt", now }, { "updatedAt", now }, { "expiresAt", now.AddHours(24) }, { "notes", (notes ?? "").Trim() }, { "itemName", item.Name }

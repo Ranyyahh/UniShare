@@ -155,7 +155,7 @@ db.items.insertMany([
 
         rentalDetails: {
             pricePerDay: 500,
-            securityDeposit: 1000,
+            replacementValue: 1000,
             minimumRentalDays: 1,
             maximumRentalDays: 7
         },
@@ -192,7 +192,7 @@ db.items.insertMany([
 
         rentalDetails: {
             pricePerDay: 300,
-            securityDeposit: 500,
+            replacementValue: 500,
             minimumRentalDays: 1,
             maximumRentalDays: 5
         },
@@ -228,7 +228,7 @@ db.items.insertMany([
 
         rentalDetails: {
             pricePerDay: 400,
-            securityDeposit: 800,
+            replacementValue: 800,
             minimumRentalDays: 1,
             maximumRentalDays: 3
         },

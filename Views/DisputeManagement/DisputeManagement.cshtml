@@ -19,6 +19,7 @@
     var totalDisputes = ViewBag.TotalDisputes != null ? Convert.ToInt32(ViewBag.TotalDisputes) : disputes.Count;
     var openDisputes = ViewBag.OpenDisputes != null ? Convert.ToInt32(ViewBag.OpenDisputes) : disputes.Count(x => x.Status == "Open");
     var underReviewCount = ViewBag.UnderReview != null ? Convert.ToInt32(ViewBag.UnderReview) : disputes.Count(x => x.Status == "Under Review" || x.Status == "Info Requested");
+    var awaitingSettlementCount = ViewBag.AwaitingSettlement != null ? Convert.ToInt32(ViewBag.AwaitingSettlement) : disputes.Count(x => x.Status == "Awaiting Settlement");
     var resolvedDisputes = ViewBag.ResolvedDisputes != null ? Convert.ToInt32(ViewBag.ResolvedDisputes) : disputes.Count(x => x.Status == "Resolved");
 }
 
@@ -105,17 +106,17 @@
                         break;
                     }
                 }
-                decimal deposit = 0m;
-                if (bookingDoc.Contains("securityDeposit") && bookingDoc["securityDeposit"].IsNumeric)
-                    deposit = Convert.ToDecimal(bookingDoc["securityDeposit"].ToDouble());
+                decimal replacementValue = 0m;
+                if (bookingDoc.Contains("replacementValue") && bookingDoc["replacementValue"].IsNumeric)
+                    replacementValue = bookingDoc["replacementValue"].ToDecimal();
 
-                if (deposit == 0m && bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
+                if (replacementValue == 0m && bookingDoc.Contains("itemId") && bookingDoc["itemId"].IsObjectId)
                 {
                     var it = MongoDatabase.Items.Find(x => x.ItemId == bookingDoc["itemId"].AsObjectId).FirstOrDefault();
-                    if (it != null && it.RentalDetails != null) deposit = Convert.ToDecimal(it.RentalDetails.SecurityDeposit);
+                    if (it != null && it.RentalDetails != null) replacementValue = it.RentalDetails.ReplacementValue;
                 }
 
-                meta.AmountAtStake = fee + deposit;
+                meta.AmountAtStake = fee + replacementValue;
             }
         }
         catch
@@ -207,6 +208,10 @@
                     <span>Under Review</span>
                     <span class="dm-status-tab__count" data-dm-count="review">@underReviewCount</span>
                 </button>
+                <button type="button" role="tab" class="dm-status-tab" data-dm-tab="Awaiting Settlement">
+                    <span>Awaiting Settlement</span>
+                    <span class="dm-status-tab__count" data-dm-count="awaiting">@awaitingSettlementCount</span>
+                </button>
                 <button type="button" role="tab" class="dm-status-tab" data-dm-tab="Resolved">
                     <span>Resolved</span>
                     <span class="dm-status-tab__count" data-dm-count="resolved">@resolvedDisputes</span>
@@ -227,6 +232,7 @@
                 <option value="Open">Open</option>
                 <option value="Under Review">Under Review</option>
                 <option value="Info Requested">Info Requested</option>
+                <option value="Awaiting Settlement">Awaiting Settlement</option>
                 <option value="Resolved">Resolved</option>
             </select>
 
@@ -284,13 +290,20 @@
                                 : (item.Priority == "Low" ? "dm-pill--low" : "dm-pill--medium"));
 
                             string sClass = item.Status == "Open" ? "dm-pill--open"
-                                : (item.Status == "Resolved" ? "dm-pill--resolved" : "dm-pill--review");
+                                : (item.Status == "Awaiting Settlement" ? "dm-pill--high"
+                                : (item.Status == "Resolved" ? "dm-pill--resolved" : "dm-pill--review"));
+                            var hasSettlement = item.SettlementType == "DAMAGE_FINE" || item.SettlementType == "REFUND";
+                            string settleLabel = item.SettlementStatus == "SETTLED" ? "Settled"
+                                : (item.SettlementStatus == "OVERDUE" ? (item.SettlementEscalated ? "Overdue (Escalated)" : "Settlement Overdue")
+                                : "Pending Settlement");
+                            string settleClass = item.SettlementStatus == "SETTLED" ? "dm-pill--resolved"
+                                : (item.SettlementStatus == "OVERDUE" ? "dm-pill--urgent" : "dm-pill--high");
 
                             <tr class="clickable-row"
                                 data-id="@item.Id"
                                 data-status="@item.Status"
                                 data-priority="@item.Priority"
-                                data-keywords="@shortDisputeRef @shortBookingRef @item.DisputeId @item.BookingId @item.ItemName @item.Reporter @item.Respondent @extra.DisplayCategory @item.IncidentStatement @item.Priority @item.Status">
+                                data-keywords="@shortDisputeRef @shortBookingRef @item.DisputeId @item.BookingId @item.ItemName @item.Reporter @item.Respondent @extra.DisplayCategory @item.IncidentStatement @item.Priority @item.Status @(hasSettlement ? settleLabel : "")">
                                 <td>
                                     <div class="dm-case-cell">
                                         <div class="dm-item-thumb">
@@ -352,6 +365,10 @@
                                     <div class="dm-badges-stack">
                                         <span class="dm-pill @pClass">@item.Priority</span>
                                         <span class="dm-pill @sClass">@item.Status</span>
+                                        @if (hasSettlement)
+                                        {
+                                            <span class="dm-pill @settleClass">@settleLabel</span>
+                                        }
                                     </div>
                                 </td>
 

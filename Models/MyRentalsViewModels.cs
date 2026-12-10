@@ -34,6 +34,7 @@ namespace UniShare.Models
         public string Duration { get; set; }
         public decimal RentalFee { get; set; }
         public string RentalFeeFormatted { get; set; }
+        public decimal ReplacementValue { get; set; }
         public string Status { get; set; }
         public bool CanManageRequest { get; set; }
         public string Category { get; set; }
@@ -86,6 +87,25 @@ namespace UniShare.Models
         public string DisputeCode { get; set; }
         public string DisputeRuling { get; set; }
         public string DisputeResolutionSummary { get; set; }
+        public decimal? DamageFineAmount { get; set; }
+        public bool IsDamageFineApplied { get; set; }
+        public string SettlementType { get; set; }
+        public decimal SettlementAmount { get; set; }
+        public string SettlementStatus { get; set; }
+        public DateTime? SettlementDueAt { get; set; }
+        public string SettlementDueAtFormatted { get; set; }
+        public DateTime? SettledAt { get; set; }
+        public string SettledAtFormatted { get; set; }
+        public bool SettlementEscalated { get; set; }
+        public bool PayerSettlementConfirmed { get; set; }
+        public bool RecipientSettlementConfirmed { get; set; }
+        public bool BorrowerSettlementConfirmed { get; set; }
+        public bool LenderSettlementConfirmed { get; set; }
+        public bool IsSettlementPayer { get; set; }
+        public bool IsSettlementRecipient { get; set; }
+        public bool CanConfirmSettlementPaid { get; set; }
+        public bool CanConfirmSettlementReceived { get; set; }
+        public bool CanEscalateSettlement { get; set; }
         public decimal PaymentAmount { get; set; }
         public string PaymentPaidAt { get; set; }
         public string PaymentConfirmedAt { get; set; }

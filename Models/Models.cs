@@ -50,6 +50,7 @@ namespace UniShare.Models
         public string LenderInitials { get; set; }
         public string LenderProgram { get; set; }
         public decimal PricePerHour { get; set; }
+        public decimal ReplacementValue { get; set; }
         public decimal? PaidAmount { get; set; }
         public DateTime Start { get; set; }
         public DateTime End { get; set; }
@@ -61,6 +62,23 @@ namespace UniShare.Models
         public string DisputeCode { get; set; }
         public string DisputeRuling { get; set; }
         public string DisputeResolutionSummary { get; set; }
+        public string SettlementType { get; set; }
+        public decimal SettlementAmount { get; set; }
+        public string SettlementStatus { get; set; }
+        public DateTime? SettlementDueAt { get; set; }
+        public string SettlementDueAtFormatted { get; set; }
+        public DateTime? SettledAt { get; set; }
+        public string SettledAtFormatted { get; set; }
+        public bool SettlementEscalated { get; set; }
+        public bool PayerSettlementConfirmed { get; set; }
+        public bool RecipientSettlementConfirmed { get; set; }
+        public bool BorrowerSettlementConfirmed { get; set; }
+        public bool LenderSettlementConfirmed { get; set; }
+        public bool IsSettlementPayer { get; set; }
+        public bool IsSettlementRecipient { get; set; }
+        public bool CanConfirmSettlementPaid { get; set; }
+        public bool CanConfirmSettlementReceived { get; set; }
+        public bool CanEscalateSettlement { get; set; }
         public string TransactionId { get; set; }
         public string About { get; set; }
         public string Status { get; set; }          // Pending (approved, awaiting handover) / Ongoing / Completed / Disputed

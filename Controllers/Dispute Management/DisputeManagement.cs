@@ -19,6 +19,7 @@ namespace UniShare.Controllers
                 ViewBag.TotalDisputes = disputes.Count;
                 ViewBag.OpenDisputes = disputes.Count(x => x.Status == "Open");
                 ViewBag.UnderReview = disputes.Count(x => x.Status == "Under Review" || x.Status == "Info Requested");
+                ViewBag.AwaitingSettlement = disputes.Count(x => x.Status == "Awaiting Settlement");
                 ViewBag.ResolvedDisputes = disputes.Count(x => x.Status == "Resolved");
                 return View("DisputeManagement", disputes);
             }
@@ -45,14 +46,21 @@ namespace UniShare.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public ActionResult UpdateDispute(string id, string decision, string notes, string adjudication = null)
+        public ActionResult UpdateDispute(string id, string decision, string notes, string adjudication = null, bool applyDamageFine = false, decimal? damageFineAmount = null)
         {
             ObjectId adminId;
             if (!ObjectId.TryParse(User.Identity.Name, out adminId)) return new HttpStatusCodeResult(401);
             try
             {
-                var saved = AdminAccountabilityService.UpdateDispute(id, adminId, decision, notes, adjudication);
-                TempData[saved ? "Success" : "Error"] = saved ? "Dispute decision saved." : "This dispute is no longer open or could not be updated.";
+                var saved = AdminAccountabilityService.UpdateDispute(id, adminId, decision, notes, adjudication, applyDamageFine, damageFineAmount);
+                var normDecision = (decision ?? "").Trim().ToUpperInvariant();
+                var okMsg = normDecision == "ISSUE_RULING"
+                    ? "Admin ruling issued."
+                    : (normDecision == "RESOLVED" ? "Dispute case resolved and closed." : "Dispute decision saved.");
+                var failMsg = normDecision == "RESOLVED"
+                    ? "Cannot resolve yet. Settlement must be confirmed received, or an account restriction must be applied on the delinquent payer after the 72-hour deadline."
+                    : "This dispute is no longer in a valid state for that action.";
+                TempData[saved ? "Success" : "Error"] = saved ? okMsg : failMsg;
             }
             catch (MongoException) { TempData["Error"] = "The dispute could not be saved because the database is unavailable."; }
             return RedirectToAction("Index");

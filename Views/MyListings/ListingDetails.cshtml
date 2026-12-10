@@ -5,6 +5,7 @@
     var approval = (Model.ApprovalStatus ?? "PENDING").ToUpperInvariant();
     var statusLabel = approval == "APPROVED" ? "Approved" : approval == "REJECTED" ? "Rejected" : "Pending review";
     var isAvailable = Model.Status == UniShare.Models.ListingStatus.Available;
+    var isDamaged = Model.Status == UniShare.Models.ListingStatus.Damaged;
 }
 @section Styles {
     <link rel="stylesheet" href="@(Url.Content("~/Content/MyListings.css") + "?v=" + System.IO.File.GetLastWriteTimeUtc(Server.MapPath("~/Content/MyListings.css")).Ticks)" />
@@ -90,7 +91,7 @@
                         {
                             <a class="listing-details-btn is-primary" href="@Url.Action("Edit", "MyListings", new { id = Model.Id })">Edit Listing</a>
                         }
-                        @if (approval != "REJECTED" && Model.Status != UniShare.Models.ListingStatus.Rented)
+                        @if (approval != "REJECTED" && Model.Status != UniShare.Models.ListingStatus.Rented && !isDamaged)
                         {
                             using (Html.BeginForm("ToggleAvailability", "MyListings", FormMethod.Post, new { @class = "my-listings-inline-form" }))
                             {

@@ -11,7 +11,7 @@ namespace UniShare.Services
 {
     public static class AdminAccountabilityService
     {
-        private static readonly string[] OpenDisputeStatuses = { "OPEN", "UNDER_REVIEW", "INFO_REQUESTED" };
+        private static readonly string[] OpenDisputeStatuses = { "OPEN", "UNDER_REVIEW", "INFO_REQUESTED", "AWAITING_SETTLEMENT" };
         private static readonly string[] ResolvedDisputeStatuses = { "RESOLVED", "CLOSED" };
         private static readonly string[] BlockingRestrictionTypes = { "TEMPORARY_SUSPENSION", "PERMANENT_BAN" };
 
@@ -154,195 +154,577 @@ namespace UniShare.Services
             return doc == null ? null : ToDispute(doc);
         }
 
-        public static bool UpdateDispute(string id, ObjectId adminId, string decision, string notes, string adjudication = null)
+        public static bool UpdateDispute(string id, ObjectId adminId, string decision, string notes, string adjudication = null, bool applyDamageFine = false, decimal? damageFineAmount = null)
         {
             ObjectId disputeId;
             var status = (decision ?? "").Trim().ToUpperInvariant();
-            if (!ObjectId.TryParse(id, out disputeId) || !new[] { "UNDER_REVIEW", "INFO_REQUESTED", "RESOLVED" }.Contains(status)) return false;
+            if (!ObjectId.TryParse(id, out disputeId) || !new[] { "UNDER_REVIEW", "INFO_REQUESTED", "ISSUE_RULING", "RESOLVED" }.Contains(status)) return false;
             if (notes != null && notes.Length > 1500) notes = notes.Substring(0, 1500);
             var dispute = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("disputeId", disputeId)).FirstOrDefault();
-            if (dispute == null || !OpenDisputeStatuses.Contains(ReadString(dispute, "status").ToUpperInvariant())) return false;
+            var currentStatus = ReadString(dispute, "status").Trim().ToUpperInvariant();
+            if (dispute == null || !OpenDisputeStatuses.Contains(currentStatus)) return false;
 
-            var normalizedAdjudication = NormalizeAdjudication(adjudication, notes);
+            if (currentStatus == "AWAITING_SETTLEMENT" && status != "RESOLVED") return false;
+            if (currentStatus != "AWAITING_SETTLEMENT" && status == "RESOLVED") return false;
+
+            var now = DateTime.UtcNow;
             var bookingId = ReadObjectId(dispute, "bookingId");
             BsonDocument booking = null;
             if (bookingId.HasValue) booking = MongoDatabase.Bookings.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault();
-
-            var now = DateTime.UtcNow;
-            var evt = new BsonDocument
-            {
-                { "action", status },
-                { "adjudication", String.IsNullOrEmpty(normalizedAdjudication) ? BsonNull.Value : (BsonValue)normalizedAdjudication },
-                { "notes", notes ?? "" },
-                { "adminId", adminId },
-                { "createdAt", now }
-            };
-            var update = Builders<BsonDocument>.Update
-                .Set("status", status)
-                .Set("adminNotes", notes ?? "")
-                .Set("updatedAt", now)
-                .Set("reviewedBy", adminId)
-                .Push("events", evt);
-            if (!String.IsNullOrEmpty(normalizedAdjudication))
-                update = update.Set("adjudication", normalizedAdjudication);
-            if (status == "RESOLVED")
-                update = update.Set("resolvedAt", now);
-
-            var changed = MongoDatabase.Disputes.UpdateOne(
-                Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) & Builders<BsonDocument>.Filter.In("status", OpenDisputeStatuses),
-                update).ModifiedCount == 1;
-            if (!changed) return false;
-
-            var itemName = ReadString(dispute, "itemName");
-            if (String.IsNullOrWhiteSpace(itemName) && booking != null) itemName = ReadString(booking, "itemName", "your rental item");
-            if (String.IsNullOrWhiteSpace(itemName)) itemName = "your rental item";
 
             var ownerId = booking == null ? (ObjectId?)null : ReadObjectId(booking, "ownerId");
             var borrowerId = booking == null ? (ObjectId?)null : (ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId"));
             var reporterId = ReadObjectId(dispute, "reporterId") ?? ReadObjectId(dispute, "reportedBy");
             var respondentId = ReadObjectId(dispute, "respondentId");
             if (!respondentId.HasValue && booking != null && reporterId.HasValue)
-            {
                 respondentId = reporterId == ownerId ? borrowerId : ownerId;
+
+            var itemName = ReadString(dispute, "itemName");
+            if (String.IsNullOrWhiteSpace(itemName) && booking != null) itemName = ReadString(booking, "itemName", "your rental item");
+            if (String.IsNullOrWhiteSpace(itemName)) itemName = "your rental item";
+
+            var replacementValue = ReadDecimal(booking, "replacementValue");
+            if (replacementValue <= 0m && booking != null)
+            {
+                var itemId = ReadObjectId(booking, "itemId");
+                var item = itemId.HasValue ? MongoDatabase.Items.Find(x => x.ItemId == itemId.Value).FirstOrDefault() : null;
+                if (item != null && item.RentalDetails != null) replacementValue = item.RentalDetails.ReplacementValue;
             }
 
-            var rulingUsed = String.IsNullOrEmpty(normalizedAdjudication) ? "MUTUAL_ACCORD" : normalizedAdjudication;
-            var paymentWasPaid = false;
+            var payment = bookingId.HasValue
+                ? MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault()
+                : null;
+            var paymentWasPaid = payment != null && (
+                String.Equals(ReadString(payment, "status"), "PAID", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(ReadString(payment, "previousStatus"), "PAID", StringComparison.OrdinalIgnoreCase) ||
+                payment.Contains("paidAt") ||
+                payment.Contains("confirmedAt"));
+
+            decimal baseFee = 0m;
+            if (payment != null && payment.GetValue("amount", BsonNull.Value).IsNumeric)
+                baseFee = payment["amount"].ToDecimal();
+            if (baseFee <= 0m && booking != null)
+            {
+                foreach (var k in new[] { "estimatedFee", "rentalFee", "totalFee", "totalAmount" })
+                {
+                    var feeVal = booking.GetValue(k, BsonNull.Value);
+                    if (feeVal.IsNumeric) { baseFee = feeVal.ToDecimal(); break; }
+                }
+            }
+            if (baseFee <= 0m && booking != null)
+            {
+                var rate = ReadDecimal(booking, "pricePerHour");
+                var hrs = ReadDecimal(booking, "durationHours");
+                if (rate > 0m && hrs != 0m)
+                {
+                    baseFee = hrs == -3m ? Math.Round(rate * (3m / 60m), 2, MidpointRounding.AwayFromZero) : Math.Round(rate * hrs, 2, MidpointRounding.AwayFromZero);
+                }
+            }
 
             if (status == "RESOLVED")
             {
+                var existingSettlementType = ReadString(dispute, "settlementType", "NONE").Trim().ToUpperInvariant();
+                var existingSettlementStatus = ReadString(dispute, "settlementStatus", "NOT_REQUIRED").Trim().ToUpperInvariant();
+                var existingDueAt = ReadNullableDate(dispute, "settlementDueAt");
+                if (existingSettlementStatus == "PENDING_SETTLEMENT" && existingDueAt.HasValue && now >= existingDueAt.Value)
+                {
+                    existingSettlementStatus = "OVERDUE";
+                }
+
+                var payerId = existingSettlementType == "DAMAGE_FINE" ? borrowerId : (existingSettlementType == "REFUND" ? ownerId : (ObjectId?)null);
+                var rulingIssuedAt = ReadNullableDate(dispute, "rulingIssuedAt") ?? ReadNullableDate(dispute, "updatedAt");
+                var canForceClose = existingSettlementStatus == "OVERDUE" && HasPayerRestriction(payerId, rulingIssuedAt);
+                var canResolve = existingSettlementStatus == "SETTLED" || existingSettlementStatus == "NOT_REQUIRED" || existingSettlementType == "NONE" || canForceClose;
+                if (!canResolve) return false;
+
+                var existingRuling = NormalizeAdjudication(ReadString(dispute, "adjudication", null), ReadString(dispute, "adminNotes", null));
+                if (String.IsNullOrEmpty(existingRuling)) existingRuling = "MUTUAL_ACCORD";
+                var existingFullReplacement = Bool(dispute, "isDamageFineApplied") && replacementValue > 0m && ReadDecimal(dispute, "damageFineAmount") >= replacementValue;
+
+                var resolveNotes = String.IsNullOrWhiteSpace(notes) ? ReadString(dispute, "adminNotes", "") : notes.Trim();
+                if (resolveNotes != null && resolveNotes.Length > 1500) resolveNotes = resolveNotes.Substring(0, 1500);
+
+                var resolveEvt = new BsonDocument
+                {
+                    { "action", "RESOLVED" },
+                    { "adjudication", existingRuling },
+                    { "notes", resolveNotes ?? "" },
+                    { "adminId", adminId },
+                    { "createdAt", now },
+                    { "settlementStatus", existingSettlementStatus },
+                    { "forceClosed", canForceClose }
+                };
+                var resolveUpdate = Builders<BsonDocument>.Update
+                    .Set("status", "RESOLVED")
+                    .Set("settlementStatus", existingSettlementStatus)
+                    .Set("resolvedAt", now)
+                    .Set("resolvedBy", adminId)
+                    .Set("updatedAt", now)
+                    .Set("reviewedBy", adminId)
+                    .Push("events", resolveEvt);
+                if (!String.IsNullOrWhiteSpace(notes))
+                    resolveUpdate = resolveUpdate.Set("adminNotes", resolveNotes);
+
+                var resolvedOk = MongoDatabase.Disputes.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) & Builders<BsonDocument>.Filter.Eq("status", "AWAITING_SETTLEMENT"),
+                    resolveUpdate).ModifiedCount == 1;
+                if (!resolvedOk) return false;
+
+                FinalizeDisputeBookingAndItem(booking, bookingId, existingRuling, paymentWasPaid, existingFullReplacement, now);
+                WriteAudit(adminId, "DISPUTE_RESOLVED", "DISPUTE", disputeId, new BsonDocument
+                {
+                    { "adjudication", existingRuling },
+                    { "settlementStatus", existingSettlementStatus },
+                    { "forceClosed", canForceClose },
+                    { "notes", resolveNotes ?? "" }
+                });
+
+                var closeSuffix = String.IsNullOrWhiteSpace(notes) ? "" : " Admin notes: " + notes.Trim();
+                NotifyDisputeResolution(existingRuling, paymentWasPaid, itemName, closeSuffix, ownerId, borrowerId, reporterId, respondentId);
+                return true;
+            }
+
+            if (status == "ISSUE_RULING")
+            {
+                var rulingUsed = NormalizeAdjudication(adjudication, notes);
+                if (String.IsNullOrEmpty(rulingUsed)) return false;
+
+                var fineEligible = IsItemDamage(ReadString(dispute, "category")) &&
+                    (rulingUsed == "FAVOR_LENDER" || rulingUsed == "MUTUAL_ACCORD") && applyDamageFine && replacementValue > 0m;
+                var requestedFine = damageFineAmount.HasValue && damageFineAmount.Value > 0m
+                    ? damageFineAmount.Value
+                    : (rulingUsed == "FAVOR_LENDER" ? replacementValue : replacementValue / 2m);
+                var assessedDamageFine = fineEligible
+                    ? Math.Round(Math.Min(Math.Max(requestedFine, 0m), replacementValue), 2, MidpointRounding.AwayFromZero)
+                    : 0m;
+                var fullReplacementAssessed = fineEligible && assessedDamageFine >= replacementValue;
+                if (fineEligible && assessedDamageFine > 0m)
+                {
+                    var fineNote = "Damage fine assessed at replacement value: ₱" + assessedDamageFine.ToString("N2", CultureInfo.InvariantCulture) + ".";
+                    notes = String.IsNullOrWhiteSpace(notes) ? fineNote : notes.Trim() + " " + fineNote;
+                }
+                if (notes != null && notes.Length > 1500) notes = notes.Substring(0, 1500);
+
+                string settlementType = "NONE";
+                decimal settlementAmount = 0m;
+                string settlementStatus = "NOT_REQUIRED";
+                DateTime? settlementDueAt = null;
+                if (fineEligible && assessedDamageFine > 0m)
+                {
+                    settlementType = "DAMAGE_FINE";
+                    settlementAmount = assessedDamageFine;
+                    settlementStatus = "PENDING_SETTLEMENT";
+                    settlementDueAt = now.AddHours(72);
+                }
+                else if (rulingUsed == "FAVOR_BORROWER" && paymentWasPaid && baseFee > 0m)
+                {
+                    settlementType = "REFUND";
+                    settlementAmount = Math.Round(baseFee, 2, MidpointRounding.AwayFromZero);
+                    settlementStatus = "PENDING_SETTLEMENT";
+                    settlementDueAt = now.AddHours(72);
+                }
+                else if (rulingUsed == "MUTUAL_ACCORD" && paymentWasPaid && baseFee > 0m)
+                {
+                    settlementType = "REFUND";
+                    settlementAmount = Math.Round(baseFee * 0.5m, 2, MidpointRounding.AwayFromZero);
+                    settlementStatus = "PENDING_SETTLEMENT";
+                    settlementDueAt = now.AddHours(72);
+                }
+
+                var requiresSettlement = settlementStatus == "PENDING_SETTLEMENT";
+                var nextDisputeStatus = requiresSettlement ? "AWAITING_SETTLEMENT" : "RESOLVED";
+
+                var rulingEvt = new BsonDocument
+                {
+                    { "action", nextDisputeStatus },
+                    { "adjudication", rulingUsed },
+                    { "notes", notes ?? "" },
+                    { "adminId", adminId },
+                    { "createdAt", now },
+                    { "damageFineAmount", fineEligible ? (BsonValue)Convert.ToDouble(assessedDamageFine) : BsonNull.Value },
+                    { "isDamageFineApplied", fineEligible },
+                    { "settlementType", settlementType },
+                    { "settlementAmount", Convert.ToDouble(settlementAmount) },
+                    { "settlementStatus", settlementStatus },
+                    { "settlementDueAt", settlementDueAt.HasValue ? (BsonValue)settlementDueAt.Value : BsonNull.Value }
+                };
+
+                var rulingUpdate = Builders<BsonDocument>.Update
+                    .Set("status", nextDisputeStatus)
+                    .Set("adjudication", rulingUsed)
+                    .Set("adminNotes", notes ?? "")
+                    .Set("rulingIssuedAt", now)
+                    .Set("rulingIssuedBy", adminId)
+                    .Set("updatedAt", now)
+                    .Set("reviewedBy", adminId)
+                    .Set("damageFineAmount", fineEligible ? (BsonValue)Convert.ToDouble(assessedDamageFine) : BsonNull.Value)
+                    .Set("isDamageFineApplied", fineEligible)
+                    .Set("settlementType", settlementType)
+                    .Set("settlementAmount", Convert.ToDouble(settlementAmount))
+                    .Set("settlementStatus", settlementStatus)
+                    .Set("settlementDueAt", settlementDueAt.HasValue ? (BsonValue)settlementDueAt.Value : BsonNull.Value)
+                    .Set("payerSettlementConfirmed", false)
+                    .Set("recipientSettlementConfirmed", false)
+                    .Unset("payerSettlementConfirmedAt")
+                    .Unset("recipientSettlementConfirmedAt")
+                    .Set("settledAt", BsonNull.Value)
+                    .Push("events", rulingEvt);
+                if (!requiresSettlement)
+                {
+                    rulingUpdate = rulingUpdate.Set("resolvedAt", now).Set("resolvedBy", adminId);
+                }
+
+                var changedRuling = MongoDatabase.Disputes.UpdateOne(
+                    Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) &
+                    Builders<BsonDocument>.Filter.In("status", new[] { "OPEN", "UNDER_REVIEW", "INFO_REQUESTED" }),
+                    rulingUpdate).ModifiedCount == 1;
+                if (!changedRuling) return false;
+
                 if (bookingId.HasValue)
                 {
-                    var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value)).FirstOrDefault();
-                    paymentWasPaid = payment != null && (
-                        String.Equals(ReadString(payment, "status"), "PAID", StringComparison.OrdinalIgnoreCase) ||
-                        String.Equals(ReadString(payment, "previousStatus"), "PAID", StringComparison.OrdinalIgnoreCase) ||
-                        payment.Contains("paidAt") ||
-                        payment.Contains("confirmedAt"));
+                    ApplyRulingPaymentEffects(disputeId, bookingId.Value, adminId, rulingUsed, payment, paymentWasPaid, fineEligible, baseFee, notes, now);
 
-                    if (rulingUsed == "FAVOR_BORROWER")
+                    if (requiresSettlement)
                     {
-                        var refundReason = String.IsNullOrWhiteSpace(notes)
-                            ? "Dispute adjudicated in favor of borrower."
-                            : notes.Trim();
-                        if (refundReason.Length > 500) refundReason = refundReason.Substring(0, 500);
+                        var bookingRulingUpdate = Builders<BsonDocument>.Update
+                            .Set("disputeAdjudication", rulingUsed)
+                            .Set("disputeRulingAt", now)
+                            .Set("updatedAt", now);
+                        MongoDatabase.Bookings.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value), bookingRulingUpdate);
+                        MongoDatabase.Rentals.UpdateOne(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value), bookingRulingUpdate);
 
-                        if (payment != null)
+                        if (fullReplacementAssessed && booking != null)
                         {
-                            if (paymentWasPaid)
+                            var itemValue = booking.GetValue("itemId", BsonNull.Value);
+                            if (itemValue.IsObjectId)
                             {
-                                PaymentFeeService.Refund(bookingId.Value.ToString(), adminId, refundReason);
-                                MongoDatabase.Payments.UpdateOne(
-                                    Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
-                                    Builders<BsonDocument>.Update.Set("adjudication", "FAVOR_BORROWER").Set("updatedAt", now));
+                                MongoDatabase.Items.UpdateOne(
+                                    x => x.ItemId == itemValue.AsObjectId,
+                                    Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "DAMAGED").Set(x => x.UpdatedAt, now));
                             }
-                            else
-                            {
-                                MongoDatabase.Payments.UpdateOne(
-                                    Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
-                                    Builders<BsonDocument>.Update
-                                        .Set("status", "UNPAID")
-                                        .Set("voidedAt", now)
-                                        .Set("voidReason", "DISPUTE_FAVOR_BORROWER")
-                                        .Set("adjudication", "FAVOR_BORROWER")
-                                        .Set("updatedAt", now));
-                                WriteAudit(adminId, "PAYMENT_VOIDED_BY_DISPUTE", "PAYMENT", bookingId.Value,
-                                    new BsonDocument { { "disputeId", disputeId }, { "adjudication", "FAVOR_BORROWER" } });
-                            }
-                        }
-
-                        MongoDatabase.LateFees.UpdateMany(
-                            Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) &
-                            Builders<BsonDocument>.Filter.Eq("status", "ESTIMATED"),
-                            Builders<BsonDocument>.Update.Set("finalAmount", 0d).Set("status", "FINALIZED")
-                                .Set("finalizedBy", adminId).Set("finalizedAt", now)
-                                .Set("finalizationNotes", "Waived due to dispute resolution in favor of borrower.")
-                                .Set("updatedAt", now));
-                    }
-                    else if (rulingUsed == "FAVOR_LENDER")
-                    {
-                        if (payment != null)
-                        {
-                            var payUpdate = Builders<BsonDocument>.Update
-                                .Set("status", "PAID")
-                                .Set("adjudication", "FAVOR_LENDER")
-                                .Set("settledInFavorOf", "LENDER")
-                                .Set("settledBy", adminId)
-                                .Set("settledAt", now)
-                                .Set("updatedAt", now)
-                                .Unset("voidedAt")
-                                .Unset("voidReason");
-                            if (!payment.Contains("paidAt")) payUpdate = payUpdate.Set("paidAt", now);
-                            if (!payment.Contains("confirmedAt")) payUpdate = payUpdate.Set("confirmedAt", now);
-                            if (!payment.Contains("confirmedBy")) payUpdate = payUpdate.Set("confirmedBy", adminId);
-                            MongoDatabase.Payments.UpdateOne(Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]), payUpdate);
-                            WriteAudit(adminId, "PAYMENT_SETTLED_FAVOR_LENDER", "PAYMENT", bookingId.Value,
-                                new BsonDocument { { "disputeId", disputeId }, { "adjudication", "FAVOR_LENDER" } });
                         }
                     }
                     else
                     {
-                        if (payment != null && String.Equals(ReadString(payment, "status"), "DISPUTED", StringComparison.OrdinalIgnoreCase))
-                        {
-                            MongoDatabase.Payments.UpdateOne(
-                                Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
-                                Builders<BsonDocument>.Update
-                                    .Set("status", paymentWasPaid ? "PAID" : "UNPAID")
-                                    .Set("adjudication", "MUTUAL_ACCORD")
-                                    .Set("settledBy", adminId)
-                                    .Set("settledAt", now)
-                                    .Set("updatedAt", now));
-                        }
+                        FinalizeDisputeBookingAndItem(booking, bookingId, rulingUsed, paymentWasPaid, fullReplacementAssessed, now);
                     }
-
-                    var targetBookingStatus = (rulingUsed == "FAVOR_BORROWER" && !paymentWasPaid && booking != null && !Bool(booking, "handoverConfirmed"))
-                        ? "CANCELLED"
-                        : "COMPLETED";
-                    var bookingUpdate = Builders<BsonDocument>.Update
-                        .Set("status", targetBookingStatus)
-                        .Set("disputeAdjudication", rulingUsed)
-                        .Set("disputeResolvedAt", now)
-                        .Set("updatedAt", now);
-                    bookingUpdate = targetBookingStatus == "CANCELLED"
-                        ? bookingUpdate.Set("cancelledAt", now).Set("cancelReason", "DISPUTE_FAVOR_BORROWER")
-                        : bookingUpdate.Set("completedAt", now);
-
-                    MongoDatabase.Bookings.UpdateOne(
-                        Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
-                        bookingUpdate);
-                    MongoDatabase.Rentals.UpdateOne(
-                        Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
-                        bookingUpdate);
-
-                    var itemValue = booking == null ? BsonNull.Value : booking.GetValue("itemId", BsonNull.Value);
-                    if (itemValue.IsObjectId)
-                        MongoDatabase.Items.UpdateOne(x => x.ItemId == itemValue.AsObjectId && x.AvailabilityStatus == "RENTED",
-                            Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "AVAILABLE").Set(x => x.UpdatedAt, now));
                 }
-            }
 
-            var auditDetails = new BsonDocument { { "notes", notes ?? "" } };
-            if (!String.IsNullOrEmpty(normalizedAdjudication)) auditDetails.Add("adjudication", normalizedAdjudication);
-            WriteAudit(adminId, "DISPUTE_" + status, "DISPUTE", disputeId, auditDetails);
-
-            var noteSuffix = String.IsNullOrWhiteSpace(notes) ? "" : " Admin notes: " + notes.Trim();
-            if (status == "RESOLVED")
-            {
-                NotifyDisputeResolution(rulingUsed, paymentWasPaid, itemName, noteSuffix, ownerId, borrowerId, reporterId, respondentId);
-            }
-            else
-            {
-                string notifTitle = status == "INFO_REQUESTED" ? "Additional Dispute Information Requested" : "Dispute Under Review";
-                string notifBody = status == "INFO_REQUESTED"
-                    ? "An administrator requested additional details regarding the dispute for \"" + itemName + "\"." + noteSuffix
-                    : "An administrator is now reviewing the dispute for \"" + itemName + "\"." + noteSuffix;
-                foreach (var target in new[] { reporterId, respondentId }.Where(x => x.HasValue && x.Value != ObjectId.Empty).Select(x => x.Value).Distinct())
+                WriteAudit(adminId, requiresSettlement ? "DISPUTE_RULING_ISSUED" : "DISPUTE_RESOLVED", "DISPUTE", disputeId, new BsonDocument
                 {
-                    NotificationService.Create(target, "DISPUTE_" + status, notifTitle, notifBody, "/MyRentals/Index");
+                    { "adjudication", rulingUsed },
+                    { "damageFineAmount", fineEligible ? (BsonValue)assessedDamageFine : BsonNull.Value },
+                    { "isDamageFineApplied", fineEligible },
+                    { "settlementType", settlementType },
+                    { "settlementAmount", settlementAmount },
+                    { "notes", notes ?? "" }
+                });
+
+                var noteSuffix = String.IsNullOrWhiteSpace(notes) ? "" : " Admin notes: " + notes.Trim();
+                if (requiresSettlement)
+                {
+                    NotifyRulingIssued(rulingUsed, settlementType, settlementAmount, settlementDueAt.Value, itemName, noteSuffix, ownerId, borrowerId);
+                    if (fineEligible && assessedDamageFine > 0m && borrowerId.HasValue && borrowerId.Value != ObjectId.Empty)
+                    {
+                        NotificationService.Create(
+                            borrowerId.Value,
+                            "DAMAGE_FINE_ASSESSED",
+                            "Replacement Fine Assessed",
+                            "An assessed replacement fine of ₱" + assessedDamageFine.ToString("N2", CultureInfo.InvariantCulture) + " was applied to the damage dispute for \"" + itemName + "\". Please submit settlement proof within 72 hours.",
+                            "/BorrowedItems/Index");
+                    }
                 }
+                else
+                {
+                    NotifyDisputeResolution(rulingUsed, paymentWasPaid, itemName, noteSuffix, ownerId, borrowerId, reporterId, respondentId);
+                }
+
+                return true;
             }
 
+            // UNDER_REVIEW or INFO_REQUESTED
+            var statusEvt = new BsonDocument
+            {
+                { "action", status },
+                { "adjudication", BsonNull.Value },
+                { "notes", notes ?? "" },
+                { "adminId", adminId },
+                { "createdAt", now }
+            };
+            var statusUpdate = Builders<BsonDocument>.Update
+                .Set("status", status)
+                .Set("adminNotes", notes ?? "")
+                .Set("updatedAt", now)
+                .Set("reviewedBy", adminId)
+                .Push("events", statusEvt);
+
+            var statusChanged = MongoDatabase.Disputes.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) &
+                Builders<BsonDocument>.Filter.In("status", new[] { "OPEN", "UNDER_REVIEW", "INFO_REQUESTED" }),
+                statusUpdate).ModifiedCount == 1;
+            if (!statusChanged) return false;
+
+            WriteAudit(adminId, "DISPUTE_" + status, "DISPUTE", disputeId, new BsonDocument { { "notes", notes ?? "" } });
+            var infoNoteSuffix = String.IsNullOrWhiteSpace(notes) ? "" : " Admin notes: " + notes.Trim();
+            string notifTitle = status == "INFO_REQUESTED" ? "Additional Dispute Information Requested" : "Dispute Under Review";
+            string notifBody = status == "INFO_REQUESTED"
+                ? "An administrator requested additional details regarding the dispute for \"" + itemName + "\"." + infoNoteSuffix
+                : "An administrator is now reviewing the dispute for \"" + itemName + "\"." + infoNoteSuffix;
+            foreach (var target in new[] { reporterId, respondentId }.Where(x => x.HasValue && x.Value != ObjectId.Empty).Select(x => x.Value).Distinct())
+            {
+                var targetIsBorrower = borrowerId.HasValue && target == borrowerId.Value;
+                NotificationService.Create(target, "DISPUTE_" + status, notifTitle, notifBody, targetIsBorrower ? "/BorrowedItems/Index" : "/MyRentals/Index");
+            }
             return true;
+        }
+
+        private static bool HasPayerRestriction(ObjectId? payerId, DateTime? sinceUtc)
+        {
+            if (!payerId.HasValue || payerId.Value == ObjectId.Empty) return false;
+            var now = DateTime.UtcNow;
+            var records = MongoDatabase.AccountRestrictions
+                .Find(Builders<BsonDocument>.Filter.Eq("userId", payerId.Value))
+                .ToList();
+            return records.Any(x =>
+            {
+                if (!IsRestrictionCurrent(x, now)) return false;
+                var type = ReadString(x, "type").ToUpperInvariant();
+                if (BlockingRestrictionTypes.Contains(type)) return true;
+                var created = ReadNullableDate(x, "createdAt");
+                return sinceUtc.HasValue && created.HasValue && created.Value >= sinceUtc.Value.AddMinutes(-1);
+            });
+        }
+
+        private static void ApplyRulingPaymentEffects(
+            ObjectId disputeId,
+            ObjectId bookingId,
+            ObjectId adminId,
+            string rulingUsed,
+            BsonDocument payment,
+            bool paymentWasPaid,
+            bool fineEligible,
+            decimal baseFee,
+            string notes,
+            DateTime now)
+        {
+            if (rulingUsed == "FAVOR_BORROWER")
+            {
+                var refundReason = String.IsNullOrWhiteSpace(notes)
+                    ? "Dispute adjudicated in favor of borrower."
+                    : notes.Trim();
+                if (refundReason.Length > 500) refundReason = refundReason.Substring(0, 500);
+
+                if (payment != null)
+                {
+                    if (paymentWasPaid)
+                    {
+                        PaymentFeeService.Refund(bookingId.ToString(), adminId, refundReason);
+                        MongoDatabase.Payments.UpdateOne(
+                            Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
+                            Builders<BsonDocument>.Update
+                                .Set("adjudication", "FAVOR_BORROWER")
+                                .Set("refundedAmount", Math.Round(baseFee, 2, MidpointRounding.AwayFromZero))
+                                .Set("updatedAt", now));
+                    }
+                    else
+                    {
+                        MongoDatabase.Payments.UpdateOne(
+                            Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
+                            Builders<BsonDocument>.Update
+                                .Set("status", "VOIDED")
+                                .Set("voidedAt", now)
+                                .Set("voidReason", "DISPUTE_FAVOR_BORROWER")
+                                .Set("adjudication", "FAVOR_BORROWER")
+                                .Set("updatedAt", now));
+                        WriteAudit(adminId, "PAYMENT_VOIDED_BY_DISPUTE", "PAYMENT", bookingId,
+                            new BsonDocument { { "disputeId", disputeId }, { "adjudication", "FAVOR_BORROWER" } });
+                    }
+                }
+
+                MongoDatabase.LateFees.UpdateMany(
+                    Builders<BsonDocument>.Filter.Eq("bookingId", bookingId) &
+                    Builders<BsonDocument>.Filter.Eq("status", "ESTIMATED"),
+                    Builders<BsonDocument>.Update.Set("finalAmount", 0d).Set("status", "FINALIZED")
+                        .Set("finalizedBy", adminId).Set("finalizedAt", now)
+                        .Set("finalizationNotes", "Waived due to dispute ruling in favor of borrower.")
+                        .Set("updatedAt", now));
+                return;
+            }
+
+            if (rulingUsed == "FAVOR_LENDER")
+            {
+                if (payment != null)
+                {
+                    var payUpdate = Builders<BsonDocument>.Update
+                        .Set("status", "PAID")
+                        .Set("adjudication", "FAVOR_LENDER")
+                        .Set("settledInFavorOf", "LENDER")
+                        .Set("settledBy", adminId)
+                        .Set("settledAt", now)
+                        .Set("updatedAt", now)
+                        .Unset("voidedAt")
+                        .Unset("voidReason");
+                    if (!payment.Contains("paidAt")) payUpdate = payUpdate.Set("paidAt", now);
+                    if (!payment.Contains("confirmedAt")) payUpdate = payUpdate.Set("confirmedAt", now);
+                    if (!payment.Contains("confirmedBy")) payUpdate = payUpdate.Set("confirmedBy", adminId);
+                    MongoDatabase.Payments.UpdateOne(Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]), payUpdate);
+                    WriteAudit(adminId, "PAYMENT_SETTLED_FAVOR_LENDER", "PAYMENT", bookingId,
+                        new BsonDocument { { "disputeId", disputeId }, { "adjudication", "FAVOR_LENDER" } });
+                }
+                return;
+            }
+
+            if (payment != null)
+            {
+                if (!fineEligible && !paymentWasPaid)
+                {
+                    MongoDatabase.Payments.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
+                        Builders<BsonDocument>.Update
+                            .Set("status", "VOIDED")
+                            .Set("voidedAt", now)
+                            .Set("voidReason", "DISPUTE_MUTUAL_ACCORD")
+                            .Set("adjudication", "MUTUAL_ACCORD")
+                            .Set("updatedAt", now));
+                    WriteAudit(adminId, "PAYMENT_VOIDED_BY_DISPUTE", "PAYMENT", bookingId,
+                        new BsonDocument { { "disputeId", disputeId }, { "adjudication", "MUTUAL_ACCORD" } });
+                }
+                else if (!fineEligible && paymentWasPaid)
+                {
+                    var splitRefund = Math.Round(baseFee * 0.5m, 2, MidpointRounding.AwayFromZero);
+                    var refundReason = String.IsNullOrWhiteSpace(notes) ? "Split / Mutual Accord 50% refund." : notes.Trim();
+                    if (refundReason.Length > 500) refundReason = refundReason.Substring(0, 500);
+                    MongoDatabase.Payments.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
+                        Builders<BsonDocument>.Update
+                            .Set("status", "PARTIALLY_REFUNDED")
+                            .Set("refundedAmount", splitRefund)
+                            .Set("refundReason", refundReason)
+                            .Set("refundedAt", now)
+                            .Set("refundedBy", adminId)
+                            .Set("adjudication", "MUTUAL_ACCORD")
+                            .Set("settledBy", adminId)
+                            .Set("settledAt", now)
+                            .Set("updatedAt", now));
+                    WriteAudit(adminId, "PAYMENT_PARTIAL_REFUND_BY_DISPUTE", "PAYMENT", bookingId,
+                        new BsonDocument { { "disputeId", disputeId }, { "adjudication", "MUTUAL_ACCORD" }, { "refundedAmount", splitRefund } });
+                }
+                else if (String.Equals(ReadString(payment, "status"), "DISPUTED", StringComparison.OrdinalIgnoreCase))
+                {
+                    MongoDatabase.Payments.UpdateOne(
+                        Builders<BsonDocument>.Filter.Eq("paymentId", payment["paymentId"]),
+                        Builders<BsonDocument>.Update
+                            .Set("status", paymentWasPaid ? "PAID" : "UNPAID")
+                            .Set("adjudication", "MUTUAL_ACCORD")
+                            .Set("settledBy", adminId)
+                            .Set("settledAt", now)
+                            .Set("updatedAt", now));
+                }
+            }
+        }
+
+        private static void FinalizeDisputeBookingAndItem(
+            BsonDocument booking,
+            ObjectId? bookingId,
+            string rulingUsed,
+            bool paymentWasPaid,
+            bool fullReplacementAssessed,
+            DateTime now)
+        {
+            if (!bookingId.HasValue) return;
+            var targetBookingStatus = (rulingUsed == "FAVOR_BORROWER" && !paymentWasPaid && booking != null && !Bool(booking, "handoverConfirmed"))
+                ? "CANCELLED"
+                : "COMPLETED";
+            var bookingUpdate = Builders<BsonDocument>.Update
+                .Set("status", targetBookingStatus)
+                .Set("disputeAdjudication", rulingUsed)
+                .Set("disputeResolvedAt", now)
+                .Set("updatedAt", now);
+            bookingUpdate = targetBookingStatus == "CANCELLED"
+                ? bookingUpdate.Set("cancelledAt", now).Set("cancelReason", "DISPUTE_FAVOR_BORROWER")
+                : bookingUpdate.Set("completedAt", now);
+
+            MongoDatabase.Bookings.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
+                bookingUpdate);
+            MongoDatabase.Rentals.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("bookingId", bookingId.Value) & Builders<BsonDocument>.Filter.Eq("status", "DISPUTED"),
+                bookingUpdate);
+
+            var itemValue = booking == null ? BsonNull.Value : booking.GetValue("itemId", BsonNull.Value);
+            if (itemValue.IsObjectId)
+            {
+                if (fullReplacementAssessed)
+                {
+                    MongoDatabase.Items.UpdateOne(
+                        x => x.ItemId == itemValue.AsObjectId,
+                        Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "DAMAGED").Set(x => x.UpdatedAt, now));
+                }
+                else
+                {
+                    MongoDatabase.Items.UpdateOne(
+                        x => x.ItemId == itemValue.AsObjectId && x.AvailabilityStatus == "RENTED",
+                        Builders<ItemDocument>.Update.Set(x => x.AvailabilityStatus, "AVAILABLE").Set(x => x.UpdatedAt, now));
+                }
+            }
+        }
+
+        private static void NotifyRulingIssued(
+            string rulingUsed,
+            string settlementType,
+            decimal settlementAmount,
+            DateTime dueAt,
+            string itemName,
+            string noteSuffix,
+            ObjectId? ownerId,
+            ObjectId? borrowerId)
+        {
+            var dueText = dueAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture);
+            var amtText = "₱" + settlementAmount.ToString("N2", CultureInfo.InvariantCulture);
+            var rulingLabel = rulingUsed == "FAVOR_BORROWER" ? "Favor Borrower"
+                : (rulingUsed == "FAVOR_LENDER" ? "Favor Lender" : "Split / Mutual Accord");
+
+            if (settlementType == "DAMAGE_FINE")
+            {
+                if (borrowerId.HasValue && borrowerId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        borrowerId.Value,
+                        "DISPUTE_RULING_ISSUED",
+                        "Dispute Ruling Issued — Settlement Due",
+                        "Admin issued a \"" + rulingLabel + "\" ruling for \"" + itemName + "\". Pay the " + amtText + " damage settlement and submit proof by " + dueText + "." + noteSuffix,
+                        "/BorrowedItems/Index");
+                }
+                if (ownerId.HasValue && ownerId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        ownerId.Value,
+                        "DISPUTE_RULING_ISSUED",
+                        "Dispute Ruling Issued — Awaiting Settlement",
+                        "Admin issued a \"" + rulingLabel + "\" ruling for \"" + itemName + "\". Confirm receipt once the borrower submits the " + amtText + " settlement (due " + dueText + ")." + noteSuffix,
+                        "/MyRentals/Index");
+                }
+                return;
+            }
+
+            if (ownerId.HasValue && ownerId.Value != ObjectId.Empty)
+            {
+                NotificationService.Create(
+                    ownerId.Value,
+                    "DISPUTE_RULING_ISSUED",
+                    "Dispute Ruling Issued — Refund Due",
+                    "Admin issued a \"" + rulingLabel + "\" ruling for \"" + itemName + "\". Refund " + amtText + " to the borrower and submit proof by " + dueText + "." + noteSuffix,
+                    "/MyRentals/Index");
+            }
+            if (borrowerId.HasValue && borrowerId.Value != ObjectId.Empty)
+            {
+                NotificationService.Create(
+                    borrowerId.Value,
+                    "DISPUTE_RULING_ISSUED",
+                    "Dispute Ruling Issued — Awaiting Refund",
+                    "Admin issued a \"" + rulingLabel + "\" ruling for \"" + itemName + "\". Confirm receipt once the lender completes the " + amtText + " refund (due " + dueText + ")." + noteSuffix,
+                    "/BorrowedItems/Index");
+            }
         }
 
         private static string NormalizeAdjudication(string adjudication, string notes)
@@ -965,6 +1347,11 @@ namespace UniShare.Services
                 { "respondentId", respondentObjectId.HasValue ? (BsonValue)respondentObjectId.Value : BsonNull.Value },
                 { "category", category ?? "Other" }, { "details", details ?? "" }, { "incidentStatement", String.IsNullOrWhiteSpace(details) ? category ?? "" : (category ?? "") + ": " + details.Trim() },
                 { "priority", "MEDIUM" }, { "status", "OPEN" }, { "evidenceUrls", new BsonArray((evidenceUrls ?? Enumerable.Empty<string>()).Select(x => (BsonValue)x)) }, { "events", new BsonArray() },
+                { "damageFineAmount", BsonNull.Value }, { "isDamageFineApplied", false },
+                { "settlementType", "NONE" }, { "settlementAmount", 0d }, { "settlementStatus", "NOT_REQUIRED" },
+                { "settlementDueAt", BsonNull.Value },
+                { "payerSettlementConfirmed", false }, { "recipientSettlementConfirmed", false },
+                { "settledAt", BsonNull.Value },
                 { "createdAt", now }, { "updatedAt", now }
             });
 
@@ -1106,6 +1493,278 @@ namespace UniShare.Services
             }
 
             return true;
+        }
+
+        public static bool ConfirmSettlementPaid(ObjectId actorId, string recordId, out string error)
+        {
+            BsonDocument updated;
+            return ConfirmSettlementParty(actorId, recordId, true, out updated, out error);
+        }
+
+        public static bool ConfirmSettlementReceived(ObjectId actorId, string recordId, string notes, out string error)
+        {
+            BsonDocument updated;
+            return ConfirmSettlementParty(actorId, recordId, false, out updated, out error);
+        }
+
+        internal static bool ConfirmSettlementParty(ObjectId actorId, string recordId, bool isPayerAction, out BsonDocument updatedDoc, out string error)
+        {
+            error = null;
+            updatedDoc = null;
+            var dispute = FindDisputeByRecordId(recordId);
+            if (dispute == null) { error = "Dispute record not found."; return false; }
+
+            var booking = FindDisputeBooking(dispute);
+            if (booking == null) { error = "Associated booking not found."; return false; }
+
+            var ownerId = ReadObjectId(booking, "ownerId");
+            var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
+            var settlementType = ReadString(dispute, "settlementType", "NONE").Trim().ToUpperInvariant();
+            var settlementStatus = ReadString(dispute, "settlementStatus", "NOT_REQUIRED").Trim().ToUpperInvariant();
+
+            if (settlementType != "DAMAGE_FINE" && settlementType != "REFUND")
+            {
+                error = "No two-party settlement is required for this dispute.";
+                return false;
+            }
+            if (settlementStatus != "PENDING_SETTLEMENT" && settlementStatus != "PROOF_SUBMITTED" && settlementStatus != "OVERDUE")
+            {
+                error = "This settlement is already settled or closed.";
+                return false;
+            }
+
+            var isPayer = (settlementType == "DAMAGE_FINE" && borrowerId.HasValue && borrowerId.Value == actorId) ||
+                          (settlementType == "REFUND" && ownerId.HasValue && ownerId.Value == actorId);
+            var isRecipient = (settlementType == "DAMAGE_FINE" && ownerId.HasValue && ownerId.Value == actorId) ||
+                              (settlementType == "REFUND" && borrowerId.HasValue && borrowerId.Value == actorId);
+
+            if (isPayerAction && !isPayer)
+            {
+                error = "Only the designated payer can confirm settlement paid.";
+                return false;
+            }
+            if (!isPayerAction && !isRecipient)
+            {
+                error = "Only the settlement recipient can confirm receipt.";
+                return false;
+            }
+
+            var confirmField = isPayerAction ? "payerSettlementConfirmed" : "recipientSettlementConfirmed";
+            var confirmAtField = isPayerAction ? "payerSettlementConfirmedAt" : "recipientSettlementConfirmedAt";
+            var eventType = isPayerAction ? "PAYER_SETTLEMENT_CONFIRMED" : "RECIPIENT_SETTLEMENT_CONFIRMED";
+
+            var now = DateTime.UtcNow;
+            var disputeId = dispute["disputeId"].AsObjectId;
+            var otherField = isPayerAction ? "recipientSettlementConfirmed" : "payerSettlementConfirmed";
+            var otherAlreadyConfirmed = Bool(dispute, otherField);
+
+            var update = Builders<BsonDocument>.Update
+                .Set(confirmField, true)
+                .Set(confirmAtField, now)
+                .Set("status", "AWAITING_SETTLEMENT")
+                .Set("updatedAt", now)
+                .Push("events", new BsonDocument
+                {
+                    { "type", eventType },
+                    { "actorId", actorId },
+                    { "createdAt", now }
+                });
+            if (otherAlreadyConfirmed)
+            {
+                update = update.Set("settlementStatus", "SETTLED").Set("settledAt", now);
+            }
+
+            updatedDoc = MongoDatabase.Disputes.FindOneAndUpdate(
+                Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) &
+                Builders<BsonDocument>.Filter.In("settlementStatus", new[] { "PENDING_SETTLEMENT", "PROOF_SUBMITTED", "OVERDUE" }) &
+                Builders<BsonDocument>.Filter.Ne(confirmField, true),
+                update,
+                new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After });
+
+            if (updatedDoc == null)
+            {
+                error = "Your confirmation was already recorded or settlement status changed. Refresh and try again.";
+                return false;
+            }
+
+            // Re-check atomically in case both parties confirmed concurrently.
+            var payerConfirmedNow = Bool(updatedDoc, "payerSettlementConfirmed");
+            var recipientConfirmedNow = Bool(updatedDoc, "recipientSettlementConfirmed");
+            var bothConfirmed = payerConfirmedNow && recipientConfirmedNow;
+            if (bothConfirmed && !String.Equals(ReadString(updatedDoc, "settlementStatus"), "SETTLED", StringComparison.OrdinalIgnoreCase))
+            {
+                updatedDoc = MongoDatabase.Disputes.FindOneAndUpdate(
+                    Builders<BsonDocument>.Filter.Eq("disputeId", disputeId),
+                    Builders<BsonDocument>.Update.Set("settlementStatus", "SETTLED").Set("settledAt", now).Set("updatedAt", now),
+                    new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After });
+            }
+
+            var bookingId = ReadObjectId(dispute, "bookingId") ?? ReadObjectId(booking, "bookingId") ?? disputeId;
+            var payment = MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingId)).FirstOrDefault();
+            var amount = ResolveSettlementAmount(updatedDoc, booking, payment);
+            var itemName = ReadString(booking, "itemName", ReadString(dispute, "itemName", "your rental item"));
+
+            WriteAudit(actorId, eventType, "DISPUTE", disputeId,
+                new BsonDocument { { "bookingId", bookingId }, { "settlementType", settlementType }, { "amount", Convert.ToDouble(amount) }, { "bothConfirmed", bothConfirmed } });
+
+            var otherPartyId = isPayerAction ? (settlementType == "DAMAGE_FINE" ? ownerId : borrowerId) : (settlementType == "DAMAGE_FINE" ? borrowerId : ownerId);
+            var otherUrl = (settlementType == "DAMAGE_FINE") == isPayerAction ? "/MyRentals/Index" : "/BorrowedItems/Index";
+            var actorUrl = otherUrl == "/MyRentals/Index" ? "/BorrowedItems/Index" : "/MyRentals/Index";
+
+            if (bothConfirmed)
+            {
+                if (otherPartyId.HasValue && otherPartyId.Value != ObjectId.Empty)
+                {
+                    NotificationService.Create(
+                        otherPartyId.Value,
+                        "SETTLEMENT_CONFIRMED",
+                        "Settlement Completed",
+                        "Both parties confirmed the ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " cash settlement for \"" + itemName + "\". Awaiting final case closure by QCU Admin.",
+                        otherUrl);
+                }
+
+                var admins = MongoDatabase.Users.Find(x => x.Role == "ADMIN" && x.Status == "ACTIVE").ToList();
+                foreach (var admin in admins)
+                {
+                    NotificationService.Create(
+                        admin.UserId,
+                        "SETTLEMENT_CONFIRMED",
+                        "Settlement Confirmed — Ready to Resolve",
+                        "Both parties confirmed the ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " settlement for \"" + itemName + "\". You can now click Resolve Case.",
+                        "/DisputeManagement/Index");
+                }
+            }
+            else if (otherPartyId.HasValue && otherPartyId.Value != ObjectId.Empty)
+            {
+                var title = isPayerAction ? "Cash Settlement Marked Paid" : "Settlement Receipt Confirmed";
+                var body = isPayerAction
+                    ? "The other party marked the ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " cash settlement for \"" + itemName + "\" as paid. Please confirm once received."
+                    : "The other party confirmed receipt of ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " for \"" + itemName + "\". Please click Confirm Settlement Paid to complete settlement.";
+                NotificationService.Create(otherPartyId.Value, eventType, title, body, otherUrl);
+            }
+
+            return true;
+        }
+
+        public static bool EscalateOverdueSettlement(ObjectId actorId, string recordId, string notes, out string error)
+        {
+            error = null;
+            var dispute = FindDisputeByRecordId(recordId);
+            if (dispute == null) { error = "Dispute record not found."; return false; }
+
+            var booking = FindDisputeBooking(dispute);
+            if (booking == null) { error = "Associated booking not found."; return false; }
+
+            var ownerId = ReadObjectId(booking, "ownerId");
+            var borrowerId = ReadObjectId(booking, "borrowerId") ?? ReadObjectId(booking, "renterId");
+            var settlementType = ReadString(dispute, "settlementType", "NONE").Trim().ToUpperInvariant();
+            var settlementStatus = ReadString(dispute, "settlementStatus", "NOT_REQUIRED").Trim().ToUpperInvariant();
+            var dueAt = ReadNullableDate(dispute, "settlementDueAt");
+
+            if (settlementType != "DAMAGE_FINE" && settlementType != "REFUND")
+            {
+                error = "No two-party settlement is required for this dispute.";
+                return false;
+            }
+            if (settlementStatus == "SETTLED" || settlementStatus == "NOT_REQUIRED")
+            {
+                error = "This settlement is already settled or not required.";
+                return false;
+            }
+            if (!dueAt.HasValue || DateTime.UtcNow < dueAt.Value)
+            {
+                error = "Settlement cannot be escalated before the 72-hour deadline passes.";
+                return false;
+            }
+            if (ReadNullableDate(dispute, "settlementEscalatedAt").HasValue)
+            {
+                error = "This overdue settlement has already been escalated to an administrator.";
+                return false;
+            }
+
+            var isRecipient = (settlementType == "DAMAGE_FINE" && ownerId.HasValue && ownerId.Value == actorId) ||
+                              (settlementType == "REFUND" && borrowerId.HasValue && borrowerId.Value == actorId);
+            if (!isRecipient)
+            {
+                error = "Only the settlement recipient can escalate non-payment.";
+                return false;
+            }
+
+            var now = DateTime.UtcNow;
+            var disputeId = dispute["disputeId"].AsObjectId;
+            var trimmedNotes = (notes ?? "").Trim();
+            if (trimmedNotes.Length > 1000) trimmedNotes = trimmedNotes.Substring(0, 1000);
+
+            var update = Builders<BsonDocument>.Update
+                .Set("settlementStatus", "OVERDUE")
+                .Set("status", "AWAITING_SETTLEMENT")
+                .Set("priority", "URGENT")
+                .Set("settlementEscalatedAt", now)
+                .Set("settlementEscalatedBy", actorId)
+                .Set("updatedAt", now)
+                .Push("events", new BsonDocument
+                {
+                    { "type", "SETTLEMENT_ESCALATED_OVERDUE" },
+                    { "actorId", actorId },
+                    { "createdAt", now },
+                    { "notes", trimmedNotes }
+                });
+            if (!String.IsNullOrWhiteSpace(trimmedNotes) && String.IsNullOrWhiteSpace(ReadString(dispute, "settlementNotes")))
+            {
+                update = update.Set("settlementNotes", trimmedNotes);
+            }
+
+            var result = MongoDatabase.Disputes.UpdateOne(
+                Builders<BsonDocument>.Filter.Eq("disputeId", disputeId) &
+                Builders<BsonDocument>.Filter.Ne("settlementStatus", "SETTLED"),
+                update);
+            if (result.ModifiedCount != 1)
+            {
+                error = "Unable to escalate this settlement. Refresh and try again.";
+                return false;
+            }
+
+            var bookingId = ReadObjectId(dispute, "bookingId") ?? ReadObjectId(booking, "bookingId") ?? disputeId;
+            var itemName = ReadString(booking, "itemName", ReadString(dispute, "itemName", "your rental item"));
+            var amount = ReadDecimal(dispute, "settlementAmount");
+            WriteAudit(actorId, "SETTLEMENT_ESCALATED", "DISPUTE", disputeId,
+                new BsonDocument { { "bookingId", bookingId }, { "settlementType", settlementType }, { "amount", amount } });
+
+            var payerId = settlementType == "DAMAGE_FINE" ? borrowerId : ownerId;
+            if (payerId.HasValue && payerId.Value != ObjectId.Empty)
+            {
+                NotificationService.Create(
+                    payerId.Value,
+                    "SETTLEMENT_ESCALATED",
+                    "Overdue Settlement Escalated",
+                    "Your overdue ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " settlement for \"" + itemName + "\" was escalated to QCU Admin for review.",
+                    settlementType == "DAMAGE_FINE" ? "/BorrowedItems/Index" : "/MyRentals/Index");
+            }
+
+            var admins = MongoDatabase.Users.Find(x => x.Role == "ADMIN" && x.Status == "ACTIVE").ToList();
+            foreach (var admin in admins)
+            {
+                NotificationService.Create(
+                    admin.UserId,
+                    "SETTLEMENT_ESCALATED",
+                    "Overdue Settlement Escalated",
+                    "Non-payment escalation filed for ₱" + amount.ToString("N2", CultureInfo.InvariantCulture) + " on \"" + itemName + "\". Review for account restriction.",
+                    "/DisputeManagement/Index");
+            }
+
+            return true;
+        }
+
+        private static BsonDocument FindDisputeByRecordId(string recordId)
+        {
+            ObjectId id;
+            if (!ObjectId.TryParse(recordId, out id)) return null;
+            var byDispute = MongoDatabase.Disputes.Find(Builders<BsonDocument>.Filter.Eq("disputeId", id)).FirstOrDefault();
+            if (byDispute != null) return byDispute;
+            return MongoDatabase.Disputes
+                .Find(Builders<BsonDocument>.Filter.Eq("bookingId", id))
+                .SortByDescending(x => x["createdAt"])
+                .FirstOrDefault();
         }
 
         private static void ImportLegacyDisputes()
@@ -1272,10 +1931,44 @@ namespace UniShare.Services
             }
             var itemId = ReadObjectId(booking, "itemId") ?? ReadObjectId(doc, "itemId");
             var item = itemId.HasValue ? MongoDatabase.Items.Find(x => x.ItemId == itemId.Value).FirstOrDefault() : null;
+            var replacementValue = ReadDecimal(booking, "replacementValue");
+            if (replacementValue <= 0m && item != null && item.RentalDetails != null) replacementValue = item.RentalDetails.ReplacementValue;
             var bookingReference = ReadString(doc, "requestId");
             if (String.IsNullOrWhiteSpace(bookingReference)) bookingReference = ReadString(booking, "requestId");
-            if (String.IsNullOrWhiteSpace(bookingReference)) bookingReference = booking == null ? ReadString(doc, "bookingId") : booking.GetValue("bookingId", BsonNull.Value).ToString();
+            if (String.IsNullOrWhiteSpace(bookingReference)) bookingReference = booking == null ? ReadString(doc, "bookingId") : ReadString(booking, "bookingId");
             var disputeObjectId = ReadObjectId(doc, "disputeId");
+            var rawStatus = ReadString(doc, "status", "OPEN").Trim().ToUpperInvariant();
+            var displayStatus = rawStatus == "OPEN" ? "Open"
+                : rawStatus == "UNDER_REVIEW" ? "Under Review"
+                : rawStatus == "INFO_REQUESTED" ? "Info Requested"
+                : rawStatus == "AWAITING_SETTLEMENT" ? "Awaiting Settlement"
+                : (rawStatus == "RESOLVED" || rawStatus == "CLOSED") ? "Resolved"
+                : ReadString(doc, "status", "Open");
+            var settlementType = ReadString(doc, "settlementType", "NONE").Trim().ToUpperInvariant();
+            var settlementStatus = ReadString(doc, "settlementStatus", "NOT_REQUIRED").Trim().ToUpperInvariant();
+            var settlementDueAt = ReadNullableDate(doc, "settlementDueAt");
+            var settledAt = ReadNullableDate(doc, "settledAt");
+            var escalatedAt = ReadNullableDate(doc, "settlementEscalatedAt");
+            if (settlementStatus == "PENDING_SETTLEMENT" && settlementDueAt.HasValue && DateTime.UtcNow >= settlementDueAt.Value)
+            {
+                settlementStatus = "OVERDUE";
+            }
+            var payerId = settlementType == "DAMAGE_FINE" ? borrowerId : (settlementType == "REFUND" ? ownerId : (ObjectId?)null);
+            var payerUser = payerId.HasValue ? MongoDatabase.Users.Find(x => x.UserId == payerId.Value).FirstOrDefault() : null;
+            var rulingIssuedAt = ReadNullableDate(doc, "rulingIssuedAt") ?? ReadNullableDate(doc, "updatedAt");
+            var hasPayerRestriction = HasPayerRestriction(payerId, rulingIssuedAt);
+            var hasRulingIssued = rawStatus == "AWAITING_SETTLEMENT" || rawStatus == "RESOLVED" || rawStatus == "CLOSED";
+            var canResolveCase = rawStatus == "AWAITING_SETTLEMENT" &&
+                (settlementStatus == "SETTLED" || (settlementStatus == "OVERDUE" && hasPayerRestriction) || settlementStatus == "NOT_REQUIRED" || settlementType == "NONE");
+            var payerConfirmed = Bool(doc, "payerSettlementConfirmed");
+            var recipientConfirmed = Bool(doc, "recipientSettlementConfirmed");
+            var borrowerConfirmed = settlementType == "DAMAGE_FINE" ? payerConfirmed : (settlementType == "REFUND" ? recipientConfirmed : false);
+            var lenderConfirmed = settlementType == "DAMAGE_FINE" ? recipientConfirmed : (settlementType == "REFUND" ? payerConfirmed : false);
+            var bookingIdVal = ReadObjectId(doc, "bookingId") ?? ReadObjectId(booking, "bookingId");
+            var paymentDoc = bookingIdVal.HasValue
+                ? MongoDatabase.Payments.Find(Builders<BsonDocument>.Filter.Eq("bookingId", bookingIdVal.Value)).FirstOrDefault()
+                : null;
+            var resolvedSettlementAmount = ResolveSettlementAmount(doc, booking, paymentDoc);
             return new DisputeViewModel
             {
                 Id = disputeObjectId.HasValue ? disputeObjectId.Value.ToString() : "", DisputeId = disputeObjectId.HasValue ? disputeObjectId.Value.ToString() : "",
@@ -1288,8 +1981,30 @@ namespace UniShare.Services
                 RespondentRole = ParticipantRole(booking, respondentId),
                 Category = ReadString(doc, "category"), IncidentStatement = ReadString(doc, "incidentStatement", ReadString(doc, "details")),
                 Priority = ReadString(doc, "priority", "MEDIUM").Replace("URGENT", "Urgent").Replace("HIGH", "High").Replace("MEDIUM", "Medium").Replace("LOW", "Low"),
-                Status = ReadString(doc, "status", "OPEN").Replace("OPEN", "Open").Replace("UNDER_REVIEW", "Under Review").Replace("INFO_REQUESTED", "Info Requested").Replace("RESOLVED", "Resolved"),
-                DateReported = ReadDate(doc, "createdAt", DateTime.UtcNow).ToLocalTime().ToString("MMM d, yyyy"), AdminNotes = ReadString(doc, "adminNotes"),
+                Status = displayStatus,
+                DateReported = ReadDate(doc, "createdAt", DateTime.UtcNow).ToLocalTime().ToString("MMM d, yyyy"), AdminNotes = ReadString(doc, "adminNotes", null),
+                ReplacementValue = replacementValue,
+                DamageFineAmount = ReadDecimal(doc, "damageFineAmount") > 0m ? (decimal?)ReadDecimal(doc, "damageFineAmount") : null,
+                IsDamageFineApplied = Bool(doc, "isDamageFineApplied"),
+                Adjudication = ReadString(doc, "adjudication", null),
+                HasRulingIssued = hasRulingIssued,
+                CanResolveCase = canResolveCase,
+                PayerUserOid = payerId.HasValue ? payerId.Value.ToString() : "",
+                PayerDisplayName = payerUser == null ? "" : FullName(payerUser),
+                HasPayerRestriction = hasPayerRestriction,
+                SettlementType = settlementType,
+                SettlementAmount = resolvedSettlementAmount,
+                SettlementStatus = settlementStatus,
+                SettlementDueAt = settlementDueAt,
+                SettlementDueAtFormatted = settlementDueAt.HasValue ? settlementDueAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "",
+                PayerSettlementConfirmed = payerConfirmed,
+                RecipientSettlementConfirmed = recipientConfirmed,
+                BorrowerSettlementConfirmed = borrowerConfirmed,
+                LenderSettlementConfirmed = lenderConfirmed,
+                SettledAt = settledAt,
+                SettledAtFormatted = settledAt.HasValue ? settledAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "",
+                SettlementEscalated = escalatedAt.HasValue,
+                SettlementEscalatedAtFormatted = escalatedAt.HasValue ? escalatedAt.Value.ToLocalTime().ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture) : "",
                 EvidenceUrls = ReadStringArray(doc, "evidenceUrls")
             };
         }
@@ -1411,6 +2126,74 @@ namespace UniShare.Services
         {
             if (doc == null || !doc.Contains(key) || doc[key].IsBsonNull) return fallback;
             return doc[key].ToString();
+        }
+
+        private static decimal ReadDecimal(BsonDocument doc, string key, decimal fallback = 0m)
+        {
+            if (doc == null || !doc.Contains(key) || doc[key].IsBsonNull) return fallback;
+            var val = doc[key];
+            if (val.IsNumeric) return val.ToDecimal();
+            decimal parsed;
+            return val.IsString && decimal.TryParse(val.AsString, NumberStyles.Any, CultureInfo.InvariantCulture, out parsed) ? parsed : fallback;
+        }
+
+        internal static decimal ResolveSettlementAmount(BsonDocument dispDoc, BsonDocument bookingDoc, BsonDocument paymentDoc, decimal baseFee = 0m)
+        {
+            if (dispDoc == null) return 0m;
+            var sType = ReadString(dispDoc, "settlementType", "NONE").Trim().ToUpperInvariant();
+            if (sType != "DAMAGE_FINE" && sType != "REFUND") return 0m;
+
+            var sAmount = ReadDecimal(dispDoc, "settlementAmount");
+            if (sAmount > 0m) return Math.Round(sAmount, 2, MidpointRounding.AwayFromZero);
+
+            if (sType == "DAMAGE_FINE")
+            {
+                var fineAmt = ReadDecimal(dispDoc, "damageFineAmount");
+                if (fineAmt > 0m) return Math.Round(fineAmt, 2, MidpointRounding.AwayFromZero);
+
+                if (Bool(dispDoc, "isDamageFineApplied") && bookingDoc != null)
+                {
+                    var repVal = ReadDecimal(bookingDoc, "replacementValue");
+                    if (repVal <= 0m)
+                    {
+                        var itemId = ReadObjectId(bookingDoc, "itemId");
+                        var item = itemId.HasValue ? MongoDatabase.Items.Find(x => x.ItemId == itemId.Value).FirstOrDefault() : null;
+                        if (item != null && item.RentalDetails != null) repVal = item.RentalDetails.ReplacementValue;
+                    }
+                    if (repVal > 0m)
+                    {
+                        var adj = ReadString(dispDoc, "adjudication", "").Trim().ToUpperInvariant();
+                        return Math.Round(adj == "MUTUAL_ACCORD" ? repVal / 2m : repVal, 2, MidpointRounding.AwayFromZero);
+                    }
+                }
+                return 0m;
+            }
+
+            var refunded = ReadDecimal(paymentDoc, "refundedAmount");
+            if (refunded > 0m) return Math.Round(refunded, 2, MidpointRounding.AwayFromZero);
+
+            if (baseFee <= 0m) baseFee = ReadDecimal(paymentDoc, "amount");
+            if (baseFee <= 0m && bookingDoc != null)
+            {
+                foreach (var k in new[] { "estimatedFee", "rentalFee", "totalFee", "totalAmount" })
+                {
+                    var v = ReadDecimal(bookingDoc, k);
+                    if (v > 0m) { baseFee = v; break; }
+                }
+            }
+            if (baseFee > 0m)
+            {
+                var adj = ReadString(dispDoc, "adjudication", "").Trim().ToUpperInvariant();
+                return Math.Round(adj == "MUTUAL_ACCORD" ? baseFee * 0.5m : baseFee, 2, MidpointRounding.AwayFromZero);
+            }
+            return 0m;
+        }
+
+        private static bool IsItemDamage(string category)
+        {
+            return !String.IsNullOrWhiteSpace(category) &&
+                (category.IndexOf("ITEM DAMAGE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 category.IndexOf("DAMAGE", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         private static ObjectId? ReadObjectId(BsonDocument doc, string key)

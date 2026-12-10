@@ -1098,6 +1098,11 @@
                                 <span>Rental Duration</span>
                                 <strong id="duration-label" class="tabular-nums">2 hours</strong>
                             </div>
+                            <div class="fee-row">
+                                <span>Replacement Value</span>
+                                <strong class="tabular-nums">₱@Model.ReplacementValue.ToString("N2")</strong>
+                            </div>
+                            <p class="small text-secondary mb-2">Not collected upfront; applies only if the item is damaged or lost.</p>
                             <div class="fee-total">
                                 <span>Estimated Rental Fee</span>
                                 <strong id="fee-total" class="tabular-nums">₱@((Model.HourlyRate * 2).ToString("0.00"))</strong>

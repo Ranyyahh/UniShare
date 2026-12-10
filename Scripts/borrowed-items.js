@@ -200,6 +200,7 @@
             row('Payment Method', esc(it.payment)) + row('Payment Status', payStatusPill(it.paymentStatus)) +
             row('Transaction ID', esc(it.txn)) +
             row('Rental Fee <small>(' + PESO + priceText(it.price) + '/hr x ' + (it.hours === -3 ? '3 mins' : it.hours + ' hrs') + ')</small>', PESO + fee.toFixed(2)) +
+            row('Replacement Value <small>(not collected upfront)</small>', money(Number(it.replacementValue) || 0)) +
             row('Overdue', overdue, overCls) +
             row('Late Fee' + calc, money(late.fee), late.over ? 'bi-facts__late' : '', late.over && late.live ? ' data-lfee="' + id + '"' : '') +
             '</dl>' +
@@ -280,7 +281,13 @@
             } else {
                 stt = s.d ? 'done' : (i === firstPending ? 'current' : 'todo');
                 when = esc(s.d || (stt === 'current' ? 'In progress' : 'Pending'));
-                if (it.status === 'Disputed' && i === last) { stt = 'bad'; label = 'Disputed'; when = 'Under review'; }
+                if (it.status === 'Disputed' && i === last) {
+                    stt = 'bad';
+                    label = 'Disputed';
+                    when = it.disputeStatus === 'AWAITING_SETTLEMENT'
+                        ? (it.settlementStatus === 'SETTLED' ? 'Settlement confirmed' : 'Awaiting settlement')
+                        : 'Under review';
+                }
                 if (stt === 'done') { dot = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 12l4 4 10-10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'; }
                 else if (stt === 'bad') { dot = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 6v8M12 17.5v.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>'; }
             }
@@ -296,6 +303,60 @@
             '<div class="bi-timer__main"><span class="bi-timer__label" data-tbox-label="' + it.id + '">' + t.label + '</span>' +
             '<strong class="bi-timer__value" data-tbox-value="' + it.id + '">' + t.value + '</strong></div>' +
             '<span class="bi-timer__note" data-tbox-note="' + it.id + '">' + esc(t.note) + '</span></div>';
+    }
+
+    function settlementBadgeMeta(status) {
+        var st = String(status || 'NOT_REQUIRED').toUpperCase();
+        if (st === 'SETTLED') return { cls: 'us-settle-badge--settled', label: 'Settled' };
+        if (st === 'OVERDUE') return { cls: 'us-settle-badge--overdue', label: 'Overdue' };
+        return { cls: 'us-settle-badge--pending', label: 'Pending Settlement' };
+    }
+
+    function settlementCardHTML(it) {
+        var sType = String(it.settlementType || 'NONE').toUpperCase();
+        if (sType !== 'DAMAGE_FINE' && sType !== 'REFUND') return '';
+
+        var badge = settlementBadgeMeta(it.settlementStatus);
+        var typeLabel = sType === 'DAMAGE_FINE' ? 'Damage Replacement Fine (Cash)' : 'Refund Settlement (Cash)';
+        var amt = PESO + Number(it.settlementAmount || 0).toFixed(2);
+        var bConf = !!it.borrowerSettlementConfirmed;
+        var lConf = !!it.lenderSettlementConfirmed;
+        var bRole = sType === 'DAMAGE_FINE' ? 'Payer' : 'Recipient';
+        var lRole = sType === 'DAMAGE_FINE' ? 'Recipient' : 'Payer';
+
+        var html = '<div class="us-settlement-card" id="bi-settlement-card">' +
+            '<div class="us-settlement-card__head">' +
+            '<span class="us-settlement-card__title">' + esc(typeLabel) + '</span>' +
+            '<span class="us-settle-badge ' + badge.cls + '">' + esc(badge.label) + '</span></div>' +
+            '<div class="us-settlement-meta">' +
+            '<div class="us-settlement-meta__item"><span>Amount Due</span><strong>' + esc(amt) + '</strong></div>' +
+            '<div class="us-settlement-meta__item"><span>' + (it.settledAt ? 'Settled On' : '72-Hour Deadline') + '</span><strong>' + esc(it.settledAt || it.settlementDueAt || '—') + '</strong></div>' +
+            '</div>' +
+            '<div class="us-settlement-parties">' +
+            '<span class="us-settle-party ' + (bConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
+            '<strong>Borrower (' + bRole + '):</strong> ' + (bConf ? 'Confirmed' : 'Pending') + '</span>' +
+            '<span class="us-settle-party ' + (lConf ? 'us-settle-party--ok' : 'us-settle-party--wait') + '">' +
+            '<strong>Lender (' + lRole + '):</strong> ' + (lConf ? 'Confirmed' : 'Pending') + '</span>' +
+            '</div>';
+
+        if (it.settlementEscalated) {
+            html += '<div class="bi-notice bi-notice--danger bi-notice--block" style="margin:8px 0;">' + SVG_ALERT + ' Escalated to QCU Admin Dispute Management due to overdue non-payment.</div>';
+        }
+        if (it.canConfirmSettlementPaid || it.canConfirmSettlementReceived || it.canEscalateSettlement) {
+            html += '<div class="us-settlement-actions">';
+            if (it.canConfirmSettlementPaid) {
+                html += '<button type="button" class="us-settlement-btn us-settlement-btn--primary" id="bi-settle-paid-btn">Confirm Settlement Paid</button>';
+            }
+            if (it.canConfirmSettlementReceived) {
+                html += '<button type="button" class="us-settlement-btn us-settlement-btn--success" id="bi-settle-confirm-btn">Confirm Settlement Received</button>';
+            }
+            if (it.canEscalateSettlement) {
+                html += '<button type="button" class="us-settlement-btn us-settlement-btn--danger" id="bi-settle-escalate-btn">Escalate Non-Payment</button>';
+            }
+            html += '</div>';
+        }
+        html += '</div>';
+        return html;
     }
 
     function detailHTML(it) {
@@ -363,15 +424,20 @@
                     '</form>';
             }
 
+            var disputeBoxTitle = it.disputeStatus === 'AWAITING_SETTLEMENT'
+                ? 'Admin Ruling Issued — Awaiting Settlement'
+                : 'Dispute Under Admin Review';
             actions = '<div class="bi-dispute-box">' +
-                '<div class="bi-dispute-box__head"><strong>Dispute Under Admin Review</strong><span class="bi-rep-badge">' + repBadge + '</span></div>' +
+                '<div class="bi-dispute-box__head"><strong>' + disputeBoxTitle + '</strong><span class="bi-rep-badge">' + repBadge + '</span></div>' +
                 (it.disputeCategory ? '<div class="bi-dispute-box__meta"><span>Category: <strong>' + esc(it.disputeCategory) + '</strong></span>' + (it.disputeSubmittedAt ? '<span>Submitted: <strong>' + esc(it.disputeSubmittedAt) + '</strong></span>' : '') + '</div>' : '') +
-                '<p class="bi-dispute-box__desc">' + esc(it.dispute || 'Issue reported and awaiting administrator review.') + '</p>' +
+                '<p class="bi-dispute-box__desc">' + esc(it.dispute || (it.disputeStatus === 'AWAITING_SETTLEMENT' ? 'Admin ruling issued.' : 'Issue reported and awaiting administrator review.')) + '</p>' +
                 (repEv ? '<div class="bi-ev-grid">' + repEv + '</div>' : '') +
                 '</div>' + counterHtml;
         }
 
-        return '<div class="bi-dialog__body"><aside class="bi-dialog__side">' + tile(it, true) +
+            var rulingLabel = (it.disputeRuling && it.disputeRuling !== 'BsonNull') ? it.disputeRuling : 'Admin Resolution';
+            var rulingPrefix = it.disputeStatus === 'AWAITING_SETTLEMENT' ? 'Dispute Ruling Issued — ' : 'Dispute Resolved — ';
+            return '<div class="bi-dialog__body"><aside class="bi-dialog__side">' + tile(it, true) +
             '<div class="bi-lender-card"><div class="bi-lender-card__top"><span class="us-avatar">' + esc(it.initials) + '</span>' +
             '<div style="flex:1; display:flex; justify-content:space-between; align-items:flex-start;">' +
             '<div><strong>' + esc(it.lender) + '</strong><small>Lender &bull; ' + esc(it.program) + '</small></div>' +
@@ -385,10 +451,11 @@
             '</h3>' +
             '<div class="bi-dialog__price">' + PESO + priceText(it.price) + '<small>/hr</small></div>' +
             '<div class="bi-factbox">' + factsFull(it) + '</div>' + timerPanel(it) +
-            (it.disputeStatus === 'RESOLVED' || it.disputeRuling
-                ? '<div class="us-dispute-res-card"><div class="us-dispute-res-card__head"><span class="us-dispute-res-card__code">' + esc(it.disputeCode || 'DISPUTE') + '</span><span class="us-dispute-res-card__ruling">Dispute Resolved' + (it.disputeRuling ? ' — ' + esc(it.disputeRuling) : '') + '</span></div>' +
-                  (it.disputeResolutionSummary ? '<p class="us-dispute-res-card__body">' + esc(it.disputeResolutionSummary) + '</p>' : '') + '</div>'
+            (it.disputeStatus === 'RESOLVED' || it.disputeStatus === 'AWAITING_SETTLEMENT' || (it.disputeRuling && it.disputeRuling !== 'BsonNull')
+                ? '<div class="us-dispute-res-card"><div class="us-dispute-res-card__head"><span class="us-dispute-res-card__code">' + esc(it.disputeCode || 'DISPUTE') + '</span><span class="us-dispute-res-card__ruling">' + rulingPrefix + esc(rulingLabel) + '</span></div>' +
+                  (it.disputeResolutionSummary && it.disputeResolutionSummary !== 'BsonNull' ? '<p class="us-dispute-res-card__body">' + esc(it.disputeResolutionSummary) + '</p>' : '') + '</div>'
                 : '') +
+            settlementCardHTML(it) +
             '<h4 class="bi-h4">Rental Progress</h4>' + stepsHTML(it) + actions + '</section></div>';
     }
 
@@ -426,6 +493,81 @@
         if (it) {
             detailBody.innerHTML = detailHTML(it);
             bindDetailCounterForm(it);
+            bindDetailSettlementControls(it);
+        }
+    }
+
+    function bindDetailSettlementControls(it) {
+        var bookingId = it.bookingId || it.id;
+        var tokenEl = root.querySelector('input[name="__RequestVerificationToken"]');
+        var tokenVal = tokenEl ? tokenEl.value : '';
+
+        function sendPartyConfirm(btnEl, urlAttr, isPayerAction) {
+            if (!btnEl) return;
+            btnEl.addEventListener('click', function () {
+                btnEl.disabled = true;
+                var body = new URLSearchParams();
+                if (tokenVal) body.append('__RequestVerificationToken', tokenVal);
+                body.append('id', bookingId);
+                fetch(root.getAttribute(urlAttr), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: body.toString()
+                })
+                    .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Could not confirm settlement.'); return res; }); })
+                    .then(function (res) {
+                        it.settlementStatus = res.settlementStatus || it.settlementStatus;
+                        it.payerSettlementConfirmed = !!res.payerSettlementConfirmed;
+                        it.recipientSettlementConfirmed = !!res.recipientSettlementConfirmed;
+                        it.borrowerSettlementConfirmed = !!res.borrowerSettlementConfirmed;
+                        it.lenderSettlementConfirmed = !!res.lenderSettlementConfirmed;
+                        if (res.settledAtFormatted) it.settledAt = res.settledAtFormatted;
+                        if (isPayerAction) it.canConfirmSettlementPaid = false;
+                        else {
+                            it.canConfirmSettlementReceived = false;
+                            it.canEscalateSettlement = false;
+                        }
+                        renderDetail();
+                        toast(res.message || 'Settlement confirmation saved.');
+                    })
+                    .catch(function (err) {
+                        btnEl.disabled = false;
+                        toast(err.message || 'Could not confirm settlement.');
+                    });
+            });
+        }
+
+        sendPartyConfirm($('bi-settle-paid-btn'), 'data-settlement-paid-url', true);
+        sendPartyConfirm($('bi-settle-confirm-btn'), 'data-settlement-confirm-url', false);
+
+        var escalateBtn = $('bi-settle-escalate-btn');
+        if (escalateBtn) {
+            escalateBtn.addEventListener('click', function () {
+                escalateBtn.disabled = true;
+                var body = new URLSearchParams();
+                if (tokenVal) body.append('__RequestVerificationToken', tokenVal);
+                body.append('id', bookingId);
+                body.append('notes', '72-hour settlement deadline passed without confirmed payment.');
+                fetch(root.getAttribute('data-settlement-escalate-url'), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: body.toString()
+                })
+                    .then(function (r) { return r.json().then(function (res) { if (!r.ok || !res.ok) throw new Error(res.message || 'Could not escalate settlement.'); return res; }); })
+                    .then(function (res) {
+                        it.settlementStatus = 'OVERDUE';
+                        it.settlementEscalated = true;
+                        it.canEscalateSettlement = false;
+                        renderDetail();
+                        toast(res.message || 'Non-payment escalated to QCU Admin.');
+                    })
+                    .catch(function (err) {
+                        escalateBtn.disabled = false;
+                        toast(err.message || 'Could not escalate settlement.');
+                    });
+            });
         }
     }
 

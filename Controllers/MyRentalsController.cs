@@ -233,6 +233,10 @@ namespace UniShare.Controllers
             var status = booking.GetValue("status", "PENDING").ToString();
             var feeValue = booking.GetValue("estimatedFee", booking.GetValue("rentalFee", booking.GetValue("totalFee", BsonInt32.Create(0))));
             decimal fee = feeValue.IsNumeric ? feeValue.ToDecimal() : 0m;
+            var replacementValueValue = booking.GetValue("replacementValue", BsonNull.Value);
+            var replacementValue = replacementValueValue.IsNumeric
+                ? replacementValueValue.ToDecimal()
+                : (item == null || item.RentalDetails == null ? 0m : item.RentalDetails.ReplacementValue);
             var fullName = borrower == null ? "Student" : (borrower.FirstName + " " + borrower.LastName).Trim();
             if (String.IsNullOrWhiteSpace(fullName)) fullName = booking.GetValue("borrowerName", "Student").ToString();
             var hourlyRate = item == null ? 0d : RentalPricing.GetHourlyRate(item.RentalDetails);
@@ -243,7 +247,7 @@ namespace UniShare.Controllers
                 hourlyRate = savedRate.IsNumeric ? savedRate.ToDouble() : (effectiveHours > 0 ? (double)fee / effectiveHours : 0d);
             }
             var ownerName = owner == null ? booking.GetValue("ownerName", "Owner").ToString() : FirstAvailableOr("Owner", (owner.FirstName + " " + owner.LastName).Trim(), owner.Username, booking.GetValue("ownerName", "Owner").ToString());
-            var isDisputed = String.Equals(status, "DISPUTED", StringComparison.OrdinalIgnoreCase) || booking.Contains("disputedAt");
+            var isDisputed = String.Equals(status, "DISPUTED", StringComparison.OrdinalIgnoreCase) || booking.Contains("disputedAt") || booking.Contains("disputeAdjudication") || booking.Contains("disputeResolvedAt");
             BsonDocument disputeDoc = null;
             if (isDisputed)
             {
@@ -360,9 +364,10 @@ namespace UniShare.Controllers
 
             string payStatusLabel, dispCode, dispStatusFromHelper, dispRuling, dispSummary;
             decimal refundedAmt, finalChargedAmt;
-            BorrowedItemsService.PopulatePaymentAndDisputeSummary(
+            var settlement = BorrowedItemsService.PopulatePaymentAndDisputeSummary(
                 booking,
                 bookingIdOid,
+                viewerId,
                 fee,
                 out payStatusLabel,
                 out refundedAmt,
@@ -385,6 +390,26 @@ namespace UniShare.Controllers
                 DisputeCode = dispCode,
                 DisputeRuling = dispRuling,
                 DisputeResolutionSummary = dispSummary,
+                DamageFineAmount = disputeDoc == null || !disputeDoc.GetValue("damageFineAmount", BsonNull.Value).IsNumeric
+                    ? (decimal?)null : disputeDoc["damageFineAmount"].ToDecimal(),
+                IsDamageFineApplied = disputeDoc != null && disputeDoc.GetValue("isDamageFineApplied", false).ToBoolean(),
+                SettlementType = settlement.SettlementType,
+                SettlementAmount = settlement.SettlementAmount,
+                SettlementStatus = settlement.SettlementStatus,
+                SettlementDueAt = settlement.SettlementDueAt,
+                SettlementDueAtFormatted = settlement.SettlementDueAtFormatted,
+                SettledAt = settlement.SettledAt,
+                SettledAtFormatted = settlement.SettledAtFormatted,
+                SettlementEscalated = settlement.SettlementEscalated,
+                PayerSettlementConfirmed = settlement.PayerSettlementConfirmed,
+                RecipientSettlementConfirmed = settlement.RecipientSettlementConfirmed,
+                BorrowerSettlementConfirmed = settlement.BorrowerSettlementConfirmed,
+                LenderSettlementConfirmed = settlement.LenderSettlementConfirmed,
+                IsSettlementPayer = settlement.IsSettlementPayer,
+                IsSettlementRecipient = settlement.IsSettlementRecipient,
+                CanConfirmSettlementPaid = settlement.CanConfirmSettlementPaid,
+                CanConfirmSettlementReceived = settlement.CanConfirmSettlementReceived,
+                CanEscalateSettlement = settlement.CanEscalateSettlement,
                 CanManageRequest = isOwnerViewer,
                 PaymentMethod = String.Equals(rawPayMethod, "CASH", StringComparison.OrdinalIgnoreCase) ? "Cash" : rawPayMethod,
                 PaymentStatus = rawPayStatus,
@@ -402,7 +427,7 @@ namespace UniShare.Controllers
                 Duration = hours == -3 ? "3 mins" : hours + " hour" + (hours == 1 ? "" : "s"), DurationHours = hours,
                 GracePeriodMinutes = 0,
                 GracePeriodSeconds = RentalPricing.DefaultGraceSeconds,
-                RentalFee = fee, RentalFeeFormatted = "₱" + fee.ToString("N2"), Status = ToDisplayStatus(status),
+                RentalFee = fee, RentalFeeFormatted = "₱" + fee.ToString("N2"), ReplacementValue = replacementValue, Status = ToDisplayStatus(status),
                 ReturnedAtFormatted = FormatDate(booking, "returnedAt", "returnRequestedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
                 CompletedAtFormatted = FormatDate(booking, "completedAt", "returnedAt", "actualReturnAt", "actualReturnDate", "returnDate"),
                 OwnerReturnConditionConfirmed = booking.GetValue("ownerReturnConditionConfirmed", false).ToBoolean(),
@@ -411,7 +436,7 @@ namespace UniShare.Controllers
                 OwnerName = ownerName,
                 DisputeCategory = disputeCategory,
                 DisputeDescription = disputeDescription,
-                DisputeStatus = disputeDoc == null ? "" : disputeDoc.GetValue("status", "OPEN").ToString(),
+                DisputeStatus = !string.IsNullOrWhiteSpace(dispStatusFromHelper) ? dispStatusFromHelper : (disputeDoc != null && disputeDoc.GetValue("status", BsonNull.Value).IsString ? disputeDoc["status"].AsString.Trim().ToUpperInvariant() : ""),
                 DisputeSubmittedAtFormatted = disputeSubmittedAt,
                 DisputeEvidenceUrls = disputeEvidence,
                 IsDisputeReporter = !viewerId.Equals(ObjectId.Empty) && reporterValue.IsObjectId && reporterValue.AsObjectId == viewerId,
