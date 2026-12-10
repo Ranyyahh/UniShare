@@ -90,10 +90,8 @@
                 <div class="filter-group">
                     <h3>Availability</h3>
                     <div class="filter-row">
-                        <div class="form-check m-0">
-                            <input class="form-check-input" type="checkbox" id="available-now-only">
-                            <label class="form-check-label" for="available-now-only">Available Now Only</label>
-                        </div>
+                        <input class="form-check-input" type="checkbox" id="available-now-only">
+                        <label for="available-now-only">Available Now Only</label>
                     </div>
                 </div>
 
@@ -350,7 +348,8 @@
                     campuses: checkedValues("campus-filter"),
                     conditions: checkedValues("condition-filter"),
                     min: lo,
-                    max: hi
+                    max: hi,
+                    availableOnly: !!$("available-now-only").checked
                 };
             }
 
@@ -362,6 +361,7 @@
                         el.checked = list.indexOf(el.value) !== -1;
                     });
                 });
+                $("available-now-only").checked = !!a.availableOnly;
                 setPrice(a.min, a.max);
             }
 
@@ -397,7 +397,7 @@
                     $("banner-count").textContent = results.length + (results.length === 1 ? " item" : " items") + " found matching your query across QCU campuses";
                 }
 
-                renderTabs(applied);
+                renderTabs(applied && !a.availableOnly);
                 renderChips(chips);
 
                 // Control bar
@@ -443,10 +443,10 @@
                     '<div class="item-media">' +
                     (i.img ? '<img src="' + esc(i.img) + '" data-photo-candidates="' + esc(JSON.stringify(i.imgs || [])) + '" onerror="unishareImageError(this)" alt="' + esc(i.name) + '" loading="lazy">' : '<div class="item-photo-empty" role="img" aria-label="No photo uploaded"><i class="bi bi-camera"></i><span>No photo uploaded</span></div>') +
                     '<span class="cond-pill">Condition: ' + esc(i.condition) + '</span>' +
-                    (i.isOwner ? '<span class="cond-pill" style="top:12px;right:12px;left:auto;background:rgba(245,158,11,0.22);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;">Your Listing</span>' : '') +
+                    (i.isOwner ? '<span class="cond-pill owner-pill your-listing-badge">Your Listing</span>' : '') +
                     (i.isCurrentlyRented
                         ? '<span class="rented-pill" style="background:rgba(245,158,11,0.9);color:#0f172a;font-weight:700;">Currently Rented</span>'
-                        : '<span class="rented-pill" style="background:rgba(16,185,129,0.9);color:#06281e;font-weight:700;">Available Now</span>') +
+                        : '<span class="rented-pill availability-badge availability-badge--available">Available Now</span>') +
                     '</div>' +
                     '<div class="item-body">' +
                     '<h3 class="item-title">' + esc(i.name) + '</h3>' +
@@ -455,8 +455,8 @@
                     '<div class="item-campus"><i class="bi bi-geo-alt-fill"></i> ' + esc(i.campus) + ' Campus</div>' +
                     '<div class="item-rating">' + (i.rating == null ? '<span class="text-secondary">No owner ratings yet</span>' : '<i class="bi bi-star-fill"></i> <strong>' + Number(i.rating).toFixed(1) + '</strong> (' + i.reviews + ' reviews)') + '</div>' +
                     (i.isOwner
-                        ? '<a class="btn btn-soft view-details" href="' + MANAGE_URL.replace("__ID__", i.id) + '">Manage <i class="bi bi-arrow-right"></i></a>'
-                        : '<a class="btn btn-soft view-details" href="' + DETAILS_URL.replace("__ID__", i.id) + '">View Details <i class="bi bi-arrow-right"></i></a>') +
+                        ? '<a class="btn btn-soft view-details" href="' + MANAGE_URL.replace("__ID__", i.id) + '">Manage</a>'
+                        : '<a class="btn btn-soft view-details" href="' + DETAILS_URL.replace("__ID__", i.id) + '">View Details</a>') +
                     '</div></article></div>';
             }
 
@@ -579,16 +579,13 @@
             });
 
             $("apply-filters").addEventListener("click", function () {
-                var availChk = $("available-now-only");
-                if (availChk) state.applied.availableOnly = !!availChk.checked;
                 applyFilters();
             });
             var availNowToggle = $("available-now-only");
             if (availNowToggle) {
                 availNowToggle.addEventListener("change", function () {
-                    state.applied.availableOnly = !!this.checked;
-                    state.page = 1;
-                    render();
+                    // Capture the other checked facets and the current rate range too.
+                    applyFilters();
                 });
             }
             $("clear-filters").addEventListener("click", function () {

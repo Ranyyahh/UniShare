@@ -542,6 +542,36 @@ body {
     font-weight: 650;
 }
 
+.your-listing-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: .15rem .55rem;
+    border: 1px solid #818cf8;
+    border-radius: 999px;
+    background: #4f46e5;
+    color: #fff;
+    font-size: .76rem;
+    font-weight: 650;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.availability-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: .15rem .55rem;
+    border-radius: 999px;
+    font-size: .76rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.availability-badge.availability-badge--available {
+    background: rgba(16, 185, 129, .9);
+    color: #06281e;
+}
+
 .account-chevron {
     width: 14px;
     height: 14px;

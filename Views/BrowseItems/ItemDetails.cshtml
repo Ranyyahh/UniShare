@@ -169,7 +169,7 @@
                         }
                         else if (ViewBag.IsStudentVerified == true)
                         {
-                            <a id="d-rent-form" class="btn btn-brand w-100 py-2" href="@Url.Action("RequestToRent", "BrowseItems", new { id = Model.ItemId })">@(Model.IsCurrentlyRented ? "Schedule Future Rental" : "Request to Rent") <i class="bi bi-arrow-right ms-1"></i></a>
+                            <a id="d-rent-form" class="btn btn-brand w-100 py-2" href="@Url.Action("RequestToRent", "BrowseItems", new { id = Model.ItemId })">@(Model.IsCurrentlyRented ? "Schedule Future Rental" : "Request to Rent")</a>
                         }
                         else if (ViewBag.IsAuthenticated == true)
                         {
