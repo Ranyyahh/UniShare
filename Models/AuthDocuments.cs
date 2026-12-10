@@ -178,6 +178,8 @@ namespace UniShare.Models
         [BsonElement("hourlyRate")] public double HourlyRate { get; set; }
         [BsonElement("dailyRate")] public double DailyRate { get; set; }
         [BsonElement("pricingUnitHours")] public int PricingUnitHours { get; set; }
+        [BsonElement("rentalDurationMode")] public string RentalDurationMode { get; set; }
+        [BsonElement("is24HourOnly")] public bool Is24HourOnly { get; set; }
         [BsonElement("replacementValue")]
         [BsonRepresentation(BsonType.Double)]
         [Range(typeof(decimal), "0", "10000000")]

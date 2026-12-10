@@ -205,6 +205,9 @@ namespace UniShare.Services
             var details = item.RentalDetails ?? new ItemRentalDetailsDocument();
             var location = item.Location ?? new ItemLocationDocument();
             var rate = (decimal)RentalPricing.GetHourlyRate(details);
+            var is24HourOnly = details.Is24HourOnly ||
+                string.Equals(details.RentalDurationMode, "24_HOURS", StringComparison.OrdinalIgnoreCase) ||
+                details.PricingUnitHours == 24;
             var ownerName = owner == null ? null : (owner.FirstName + " " + owner.LastName).Trim();
             var images = GetListingImageUrls(item);
             var rating = GetOwnerRatingSummary(item.OwnerId);
@@ -225,6 +228,9 @@ namespace UniShare.Services
                 Description = item.Description,
                 HourlyRate = rate,
                 DailyRate = (decimal)(details.DailyRate > 0 ? details.DailyRate : details.PricePerDay),
+                PricingUnitHours = details.PricingUnitHours,
+                Is24HourOnly = is24HourOnly,
+                RentalDurationMode = is24HourOnly ? "24_HOURS" : "HOURLY",
                 IsAvailable = string.Equals(item.AvailabilityStatus, "AVAILABLE", StringComparison.OrdinalIgnoreCase),
                 ListedText = item.CreatedAt == default(DateTime) ? null : item.CreatedAt.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture),
                 AvailableHours = FormatHandoverWindow(item.EarliestHandoverTime, item.LatestReturnTime),

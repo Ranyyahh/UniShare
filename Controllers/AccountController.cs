@@ -180,10 +180,21 @@ namespace UniShare.Controllers
                 Session["UserStatus"] = user.Status;
                 Session["VerificationStatus"] = user.VerificationStatus;
                 var role = (user.Role ?? "STUDENT").Trim().ToUpperInvariant();
+                var isPersistent = model.RememberMe;
                 var ticket = new FormsAuthenticationTicket(1, user.UserId.ToString(), DateTime.Now,
-                    DateTime.Now.Add(model.RememberMe ? TimeSpan.FromDays(14) : TimeSpan.FromHours(8)), model.RememberMe, role);
-                Response.Cookies.Add(new HttpCookie(FormsAuthentication.FormsCookieName, FormsAuthentication.Encrypt(ticket))
-                { Path = FormsAuthentication.FormsCookiePath, HttpOnly = true, Secure = Request.IsSecureConnection, SameSite = SameSiteMode.Lax });
+                    DateTime.Now.Add(isPersistent ? TimeSpan.FromDays(14) : TimeSpan.FromHours(8)), isPersistent, role);
+                var authCookie = new HttpCookie(FormsAuthentication.FormsCookieName, FormsAuthentication.Encrypt(ticket))
+                {
+                    Path = FormsAuthentication.FormsCookiePath,
+                    HttpOnly = true,
+                    Secure = Request.IsSecureConnection,
+                    SameSite = SameSiteMode.Lax
+                };
+                if (isPersistent)
+                {
+                    authCookie.Expires = ticket.Expiration;
+                }
+                Response.Cookies.Add(authCookie);
                 return RedirectToSignedInLanding(returnUrl, role, user.VerificationStatus);
             }
             catch (Exception ex) when (ex is MongoException || ex is InvalidOperationException)

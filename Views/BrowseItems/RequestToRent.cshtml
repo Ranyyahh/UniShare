@@ -958,7 +958,7 @@
 
         @Html.AntiForgeryToken()
         <input type="hidden" name="id" value="@Model.ItemId" />
-        <input type="hidden" name="duration" id="duration" value="2" />
+        <input type="hidden" name="duration" id="duration" value="@(Model.Is24HourOnly ? 24 : 2)" />
         <input type="hidden" name="handoverDate" id="handover-date" value="@today.ToString("yyyy-MM-dd")" />
         <input type="hidden" name="handoverTime" id="handover-time" value="09:00 AM" />
 
@@ -991,10 +991,17 @@
                         <div class="availability-hint">Paid usage period (Max. 24 hours per booking)</div>
                     </div>
                     <div class="duration-grid">
-                        <button type="button" class="duration-btn" data-hours="-3">3m</button>
-                        @foreach (var hours in new[] { 1, 2, 3, 4, 6, 8, 12, 24 })
+                        @if (Model.Is24HourOnly)
                         {
-                            <button type="button" class="duration-btn @(hours == 2 ? "active" : "")" data-hours="@hours">@hours h</button>
+                            <button type="button" class="duration-btn active" data-hours="24">24 h</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="duration-btn" data-hours="-3">3m</button>
+                            foreach (var hours in new[] { 1, 2, 3, 4, 6, 8, 12, 24 })
+                            {
+                                <button type="button" class="duration-btn @(hours == 2 ? "active" : "")" data-hours="@hours">@hours h</button>
+                            }
                         }
                     </div>
 
@@ -1096,7 +1103,7 @@
                             </div>
                             <div class="fee-row">
                                 <span>Rental Duration</span>
-                                <strong id="duration-label" class="tabular-nums">2 hours</strong>
+                                <strong id="duration-label" class="tabular-nums">@(Model.Is24HourOnly ? "24 hours" : "2 hours")</strong>
                             </div>
                             <div class="fee-row">
                                 <span>Replacement Value</span>

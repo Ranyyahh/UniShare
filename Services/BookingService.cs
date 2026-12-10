@@ -48,6 +48,12 @@ namespace UniShare.Services
                 throw new BookingException("This item is not available for rental.");
             if (!GetHandoverSlots(item).Any(x => string.Equals(x, handoverTime.Trim(), StringComparison.OrdinalIgnoreCase)))
                 throw new BookingException("Choose one of the handover times in the owner's schedule.");
+            var is24HourOnly = item.RentalDetails != null &&
+                (item.RentalDetails.Is24HourOnly ||
+                 string.Equals(item.RentalDetails.RentalDurationMode, "24_HOURS", StringComparison.OrdinalIgnoreCase) ||
+                 item.RentalDetails.PricingUnitHours == 24);
+            if (is24HourOnly && durationHours != 24)
+                throw new BookingException("This listing is only available for 24-hour rentals.");
             var end = RentalPricing.AddDuration(start, durationHours);
             var rate = RentalPricing.GetHourlyRate(item.RentalDetails);
             if (!IsWithinListingSchedule(item, start, end))

@@ -253,6 +253,8 @@ namespace UniShare.Controllers
                     DailyRate = (double)dailyRate,
                     HourlyRate = (double)(rate / unitSpan),
                     PricingUnitHours = unitHours,
+                    RentalDurationMode = unitHours == 24 ? "24_HOURS" : "HOURLY",
+                    Is24HourOnly = unitHours == 24,
                     ReplacementValue = model.ReplacementValue.GetValueOrDefault(),
                     MinimumRentalDays = 1,
                     MaximumRentalDays = 7,

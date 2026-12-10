@@ -17,6 +17,9 @@ namespace UniShare.Models
         public string Description { get; set; }
         public decimal HourlyRate { get; set; }
         public decimal DailyRate { get; set; }
+        public int PricingUnitHours { get; set; }
+        public bool Is24HourOnly { get; set; }
+        public string RentalDurationMode { get; set; }
         public double? Rating { get; set; }
         public int ReviewCount { get; set; }
         public bool IsAvailable { get; set; }
